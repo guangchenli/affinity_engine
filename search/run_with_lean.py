@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Single entrypoint: cold external search, generated Lean sources, kernel gate.
+
+Prove a selected retained output of an unsigned 32 × 32 multiplier.
+"""
+import argparse,json,subprocess,sys
+from hashlib import sha256
+from pathlib import Path
+from aigio import read
+HERE=Path(__file__).resolve().parent
+
+def command(file,*args,check=True):
+    return subprocess.run([sys.executable,str(HERE/file),*(str(x)for x in args)],check=check)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('raw',type=Path);p.add_argument('--solver',type=Path,required=True)
+    p.add_argument('--affine-extractor',type=Path,required=True);p.add_argument('--lean',type=Path,required=True)
+    p.add_argument('--lean-path',type=Path,action='append',default=[])
+    p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--product-bit',type=int,choices=range(64),metavar='0..63')
+    p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
+    p.add_argument('--jobs',type=int,default=4)
+    p.add_argument('--solver-seconds',type=int,default=16)
+    p.add_argument('--refine-attempts',type=int,default=1)
+    p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
+    p.add_argument('--lean-seconds',type=int,default=225)
+    p.add_argument('--lean-memory-mib',type=int,default=4160)
+    p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed cold receipts')
+    a=p.parse_args()
+    if a.solver_seconds <= 0:p.error('--solver-seconds must be positive')
+    if a.jobs <= 0:p.error('--jobs must be positive')
+    if a.recovery_rounds < 0:p.error('--recovery-rounds must be nonnegative')
+    raw=a.raw.resolve();d=a.out.resolve()
+    if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
+    cold=d/'cold'
+    if a.resume_lean:
+        spec=json.loads((cold/'frontier/summary.json').read_text())
+        target=spec['product_bit']
+        order=spec['output_index']
+        if a.product_bit not in (None,target) or a.output_index not in (None,order):
+            p.error('output selection does not match the saved search')
+    else:
+        target=63 if a.product_bit is None else a.product_bit
+        order=0 if a.output_index is None else a.output_index
+    n,_,outputs=read(raw)
+    if n!=64 or not 0<=order<len(outputs):
+        p.error('expected 64 inputs and an output index present in the AIG')
+    if not a.resume_lean:
+        d.mkdir(exist_ok=False,parents=True)
+        result=command('run_cold_search.py',raw,'--a-width',32,'--b-width',32,'--product-bit',target,'--output-index',order,
+                '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
+                '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',cold,
+                '--recovery-rounds',a.recovery_rounds,
+                '--external-only',check=False)
+        if result.returncode and not (cold/'status.json').is_file():
+            result.check_returncode()
+    evidence=json.loads((cold/'status.json').read_text())
+    if evidence['sha256']!=sha256(raw.read_bytes()).hexdigest():
+        p.error('the external result was not linked to this raw AIG')
+    if evidence['external_terminal']!='screened':
+        if evidence['external_terminal'] in ('unclosed','no_certified_exact_terminal_carry',
+                                             'no_exact_carry_in_terminal_window'):
+            reason=evidence.get('terminal_reason',evidence['external_terminal'])
+            print(f'Proof search did not close PO{order} = product[{target}] ({reason}). '
+                  f'See {cold}/status.json and {cold}/terminal/result.json.',file=sys.stderr)
+            return 2
+        if not a.resume_lean:
+            result.check_returncode()
+        p.error(f'no completed search to resume; see {cold}/status.json')
+    if not a.resume_lean:
+        result.check_returncode()
+    # The search gives an index of proved edges; the assembler reads its receipts
+    # rather than any saved cut IDs, guard IDs or case-specific proof artifacts.
+    if a.resume_lean:
+        from tempfile import mkdtemp
+        replay=Path(mkdtemp(prefix='lean-rebuild-',dir=d))
+    else:
+        replay=d
+    proof=replay/'proof-source'
+    command('prepare_cold_lean.py',raw,cold,proof,'--solver',a.solver.resolve())
+    m=json.loads((proof/'build-manifest.json').read_text())
+    paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
+    result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
+            '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],
+            '--jobs',a.jobs,'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
+    audit=replay/'lean-audit/index.json'
+    if result.returncode not in (0,2) or not audit.is_file():
+        result.check_returncode()
+    v=json.loads(audit.read_text())
+    if not v['independently_audited']:
+        print(f'Lean did not complete the audit for PO{order} = product[{target}]. See {audit}.',
+              file=sys.stderr)
+        return 2
+    evidence['lean_end_to_end']='audited'
+    evidence.update(product_bit=target,output_index=order)
+    evidence['audit_theorem']=m['audit_theorem']
+    evidence['lean_audit']=str(replay/'lean-audit/index.json')
+    (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())

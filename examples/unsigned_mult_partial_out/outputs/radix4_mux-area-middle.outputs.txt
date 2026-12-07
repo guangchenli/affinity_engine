@@ -1,0 +1,11 @@
+用例：radix4_mux-area-middle
+AIG：radix4_mux-area-middle.aig
+规格：32 位无符号 × 32 位无符号乘法；输入 A 在前、B 在后，各自最低位在前。
+裁剪类别：middle；AIG 输出个数：4
+SHA-256：d832cc5c3dd28bb22eda0f023212100fb5a458677b8f1f117bbab4184c4c5271
+
+按 AIG 的实际端口顺序（乘积位从 0 开始）：
+PO0 = (A × B)[27]    AIGER literal: 5547
+PO1 = (A × B)[3]    AIGER literal: 5555
+PO2 = (A × B)[19]    AIGER literal: 5564
+PO3 = (A × B)[31]    AIGER literal: 7258

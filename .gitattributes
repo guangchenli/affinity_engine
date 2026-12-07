@@ -1,0 +1,3 @@
+*.aig binary
+*.olean binary
+examples/unsigned_mult_partial_out/outputs.csv -text whitespace=cr-at-eol

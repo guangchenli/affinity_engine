@@ -1,0 +1,19 @@
+{
+  "source_aig_sha256": "e1c510458a707e1f16c75255fe44895f585cb56d29e3d4e4b87d4c244bf3c5e9",
+  "only_product_bit": 63,
+  "retained_output_index": 0,
+  "lean_toolchain": "4.31.0",
+  "cold_search_seconds": {
+    "candidates": 188.381,
+    "edges": 260.414,
+    "endpoint": 71.849,
+    "frontier": 5.205,
+    "tail": 22.844,
+    "terminal": 0.465
+  },
+  "audit_theorem": "PowerSCA.OneShotEndToEnd.exact",
+  "checked_certificate_roots": 39,
+  "generated_lean_modules": 131,
+  "no_sorryAx": true,
+  "replayed_with": "--resume-lean from the same run\u2019s newly produced cold receipts"
+}

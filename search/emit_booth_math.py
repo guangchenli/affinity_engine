@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Generate certificates for radix-8 rows: only local logic plus exact word arithmetic."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+from aigio import Builder,read
+from p63_cold_booth_candidates import control_pins
+from p63_cold_booth_splice import make_rows, operand_layout
+
+def array(xs):
+    return '#['+', '.join(map(str,xs))+']'
+def liste(xs):
+    return '['+', '.join(map(str,xs))+']'
+def gates_builder(n,g):
+    b=Builder(n)
+    b.gates=g[:];b.canon={v:2*(n+i+1) for i,v in enumerate(g)}
+    return b
+def ast(N,G,pins,l):
+    if l==0:return '.ff','false'
+    if l==1:return '(.neg .ff)','true'
+    if l in pins:return f'(.arg {pins.index(l)})',f'(F.denote i {l})'
+    if l^1 in pins:
+        j=pins.index(l^1)
+        return f'(.invArg {j})',f'(!F.denote i {l^1})'
+    if l&1:
+        e,b=ast(N,G,pins,l^1)
+        return f'(.neg {e})',f'(!{b})'
+    a,b=G[l//2-N-1] if l//2>N else (None,None)
+    if a is None:
+        raise ValueError(f'Incomplete local cut at {l} and pins {pins}')
+    x,f=ast(N,G,pins,a)
+    y,h=ast(N,G,pins,b)
+    return f'(.and {x} {y})',f'({f} && {h})'
+def mkAnd(p,q):return f'(.and {p} {q})'
+def mkNot(p):return f'(.neg {p})'
+def mkOr(p,q):return mkNot(mkAnd(mkNot(p),mkNot(q)))
+def mkXor(x,y):return mkOr(mkAnd(x,mkNot(y)),mkAnd(mkNot(x),y))
+def chip(l):return f'(F.denote i {l})'
+
+PRE='''open scoped BigOperators
+open PacSat PowerSCA.FreeCutTruth PowerSCA.Original PowerSCA.P63WeightedTraceGeneric
+open PowerSCA.P63ColdCarryArithmetic PowerSCA.P63ColdBoothArithmetic
+open PowerSCA.P63ColdFreshBoothBase
+set_option maxHeartbeats 0
+set_option maxRecDepth 40000
+set_option linter.unusedSimpArgs false
+'''
+
+def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field):
+    W=nb+3
+    w1=[2*(data+k+1) if k<nb else 0 for k in range(W)]
+    w2=[0]+w1[:-1]
+    w4=[0,0]+w1[:-2]
+    w3=[];actual=[(k,l) for ws in [w1,w2] for k,l in enumerate(ws) if l]
+    S=actual[:]
+    carry=0;rows=[]
+    for k,(x,y) in enumerate(zip(w1,w2)):
+        s,c=b.full_adder(x,y,carry)
+        pins=[x,y,carry]
+        for z in pins:
+            if z:actual.remove((k,z))
+        actual[0:0]=[(k,s),(k+1,c)]
+        rows.append(f'⟨{array(pins)}, {s}, {c}, {ast(n,G,pins,s)[0]}, {ast(n,G,pins,c)[0]}⟩')
+        w3.append(s);carry=c
+    assert carry==0 and len(b.gates)==len(G)
+    words=list(zip(w1,w2,w3,w4))
+    s=f'''import {base_module}
+import P63ColdFreshBoothBase
+import P63ColdFiniteMux
+import P63ColdLinearBinding
+'''+PRE+'''
+open PowerSCA.P63ColdLinearBinding
+open PowerSCA.P63ColdLinearTrace PowerSCA.P63ColdFiniteMux
+namespace PowerSCA.P63ColdFreshWord
+abbrev F := PowerSCA.'''+base_module+'.'+base_field+'''
+theorem inputCount : F.ninputs = '''+str(n)+''' := by native_decide
+
+theorem pi (i : Nat → Bool) (l : Nat) (even : l%2=0) (nn : l≠0) (b : l≤'''+str(2*n)+''') :
+  F.denote i l = i l := Aig.denote_input F i even nn (inputCount.symm ▸ b)
+
+def inputNat (i : Nat → Bool) (off width : Nat) : Nat :=
+  ∑ k ∈ Finset.range width, bitN (i (2*(off+k+1))) * 2^k
+'''
+    for j,w in enumerate((w1,w2,w3,w4),1): s+=f'def w{j} : List Nat := {w}\n'
+    s+=f'def rows : List Row := [\n  '+',\n  '.join(rows)+f'\n]\ndef moves : List P63WeightedTraceGeneric.Move := {[(k,k) for k in range(W)]}\n'
+    s+=f'def initial : List Term := {S}\ndef final : List Term := {actual}\n'
+    s+=f'''
+private theorem rowsCheck : rows.all (Row.check F) = true := by native_decide
+private theorem replayCheck : replay rows moves initial = some final := by native_decide
+private theorem triple (i : Nat → Bool) : total F i initial = total F i final :=
+  replaySound F rows (fun r hr => List.all_eq_true.mp rowsCheck r hr) i moves initial final replayCheck
+
+def aInput (i : Nat → Bool) (k : Nat) : Bool :=
+    if k < {na} then i (2*({recoder}+k+1)) else false
+
+theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat (inputNat i {data} {nb}) := by
+'''
+    s+='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)' for k,l in enumerate(w1) if l)
+    # Use local numeral expansions to prevent recursor reduction of AIG data.
+    s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
+    s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
+    s+='  norm_num [show bi false = 0 by decide]\n  ring\n'
+    for j,k in [(2,1),(4,2)]:
+        s+=f'''
+theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by
+  have e := sameTotal F i (cols w{j} 0) (cols w1 {k}) (by native_decide)
+  have c := congrArg Int.ofNat e
+  rw [valTotal, valTotal] at c
+  norm_num [wh] at c ⊢
+  exact c
+'''
+    s+='''
+theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
+  have u := sameTotal F i (cols w1 0 ++ cols w2 0) initial (by native_decide)
+  have v := sameTotal F i final (cols w3 0) (by native_decide)
+  have c := congrArg Int.ofNat (u.trans ((triple i).trans v))
+  rw [totalAppend] at c
+  change Int.ofNat (total F i (cols w1 0)) + Int.ofNat (total F i (cols w2 0)) =
+    Int.ofNat (total F i (cols w3 0)) at c
+  rw [valTotal,valTotal,valTotal] at c
+  simp only [pow_zero,one_mul] at c
+  change wh F i w1 + wh F i w2 = wh F i w3 at c
+  rw [m2 i] at c
+  omega
+'''
+    s+='def dataLits : List QuadLit := ['+', '.join('⟨'+', '.join(map(str,w))+'⟩'for w in words)+']'+chr(10)
+    s+='def data (i : Nat → Bool) : List Quad := dataLits.map (QuadLit.read F i)'+chr(10)
+    for j in range(4):
+        s+=f'''
+theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
+  simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
+'''
+    s+='end PowerSCA.P63ColdFreshWord\n'
+    (folder/'P63ColdFreshWord.lean').write_text(s)
+    return words
+
+def emit_row(j,n,G,na,recoder,words,out,row,math_sign):
+    J=f'P63ColdFreshRow{j}'
+    W=len(words)
+    pins0=control_pins(na,j,recoder)
+    neg=row['sign']
+    ref_sign=row.get('reference_sign',neg)
+    extra_import='import BoothMathSign\n' if math_sign else ''
+    s=f'''import P63ColdFreshWord
+import P63ColdFreshAlias{j}
+import P63ColdFiniteMux
+import P63ColdListAlias
+{extra_import}{PRE}
+open PowerSCA.P63ColdFreshWord PowerSCA.P63ColdFiniteMux
+namespace PowerSCA.{J}
+def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
+def control (i : Nat → Bool) : Quad := ctlLit.read F i
+'''
+    c=[x for x in pins0 if x]
+    def local_receipt(d,r):
+        keys=list(dict.fromkeys(l for l in [*pins0,*d] if l>1))
+        e,_=ast(n,G,keys,r)
+        def q(ls):
+            return "⟨"+", ".join(ast(n,G,keys,l)[0] for l in ls)+"⟩"
+        return f"⟨{array(keys)}, {r}, {e}, {q(pins0)}, {q(d)}⟩"
+    receipts=[local_receipt(d,r) for d,r in zip(words,row['reference_bits'])]
+    nl=chr(10)
+    s+=nl+"private def localChecks : List Local := ["+nl+"  "+(","+nl+"  ").join(receipts)+nl+"]"+nl
+    orig=row['reference_bits']
+    aliases=dict(row['aliases'])
+    rep=[aliases.get(l,l) for l in orig]
+    s+=f'def allBits : List Nat := {orig}\ndef aliases : List Nat := {rep}\ndef sign : Nat := {neg}\n'
+    nd=f'PowerSCA.P63ColdFreshAlias{j}'
+    check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
+    sound='BoothMathSign.mathRowSound' if math_sign else 'checkRowSound'
+    mux_fn='BoothMathSign.muxMath' if math_sign else 'mux'
+    pick='BoothMathSign.pickWordMath' if math_sign else 'pickWord'
+    s+=f'''
+private theorem aliasChecks : PowerSCA.P63ColdListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+
+theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
+  have h := PowerSCA.P63ColdListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  exact congrArg val h.symm
+
+private theorem localOK : {check} F ctlLit dataLits allBits localChecks = true := by native_decide
+
+theorem bitsVal (i : Nat → Bool) : wh F i allBits = vw (data i) ({mux_fn} (control i)) :=
+  congrArg val ({sound} F i ctlLit dataLits allBits localChecks localOK)
+'''
+    if math_sign:
+        sign_cert=local_receipt([0,0,0,0],ref_sign)
+        s+=f'''
+private def signCheck : Local := {sign_cert}
+
+theorem signEq (i : Nat → Bool) : BoothMathSign.sign (control i) = F.denote i sign := by
+  have H := BoothMathSign.signSound F i ctlLit {ref_sign} signCheck (by native_decide)
+  exact H.trans (PowerSCA.P63ColdListAlias.slotEq F i {nd}.pairs {ref_sign} sign
+    ({nd}.exact i) (by native_decide))
+'''
+    else:
+        assert neg==ref_sign==pins0[-1]
+        s+='\ntheorem signEq (i : Nat → Bool) : (control i).p3 = F.denote i sign := rfl\n'
+    s+=f'''
+theorem valSigned (i : Nat → Bool) :
+  wh F i aliases + bi (F.denote i sign) - {1<<W} * bi (F.denote i sign) =
+  code (control i) * wh F i w1 := by
+  have H := {pick} (control i) (data i) (wh F i w1)
+    ((data1 i).trans rfl) ((data2 i).trans (m2 i)) ((data3 i).trans (m3 i)) ((data4 i).trans (m4 i))
+  have L : (data i).length = {W} := by unfold data; rw [List.length_map]; decide
+  rw [L,signEq i] at H
+  change vw (data i) ({mux_fn} (control i)) + bi (F.denote i sign) -
+    {1<<W} * bi (F.denote i sign) = _ at H
+  have K := (aliasVal i).trans (bitsVal i)
+  exact (congrArg (fun x => x + bi (F.denote i sign) - {1<<W} * bi (F.denote i sign)) K).trans H
+
+theorem digitEq (i : Nat → Bool) : code (control i) = digit (aInput i) {j} := by
+'''
+    for l in c:
+        s+=f'  have b{l} := pi i {l} (by decide) (by decide) (by decide)\n'
+    names=['control','ctlLit','QuadLit.read','code','digit','overlap','aInput','bval','bitN','Aig.denote_zero']+[f'b{l}'for l in c]
+    s+=f'  norm_num [{",".join(names)}]\n'
+    s+=f'end PowerSCA.{J}\n'
+    (out/f'{J}.lean').write_text(s)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
+    p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--base-module',default='P63ColdCarryCut9Final')
+    p.add_argument('--base-field',default='frontier')
+    p.add_argument('--swap-operands',action='store_true')
+    p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
+    a=p.parse_args();n,G,_=read(a.prefix)
+    assert n==a.a_width+a.b_width
+    b=gates_builder(n,G)
+    na,nb,recoder,data=operand_layout(a.a_width,a.b_width,a.swap_operands)
+    words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field)
+    source=json.loads(a.rows.read_text())
+    assert make_rows(b,a.a_width,a.b_width,a.swap_operands,a.math_sign_rows)==[
+        (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
+    assert len(b.gates)==len(G)
+    for j,row in enumerate(source):
+        emit_row(j,n,G,na,recoder,words,a.out,row,j in a.math_sign_rows)
+
+if __name__=='__main__':
+    main()

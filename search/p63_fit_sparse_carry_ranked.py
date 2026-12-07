@@ -1,0 +1,153 @@
+"""Sample-only candidate discovery for sparse signed carry amounts.
+
+Find affine integer combinations of *original* gate values, then test on
+independent inputs and feed survivors to exact certificate generation.
+No solver status or simulation result here is a proof.
+"""
+from pathlib import Path
+from collections import defaultdict
+from hashlib import sha256
+import argparse, json,random
+import numpy as np
+from scipy.optimize import milp, LinearConstraint, Bounds
+from scipy.sparse import csc_matrix
+from aigio import read
+
+def bits(n,g,points):
+ m=(1<<len(points))-1
+ u=[0]+[sum(((p>>i)&1)<<j for j,p in enumerate(points)) for i in range(n)]
+ support=[0]+[1<<k for k in range(n)]
+ for a,b in g:
+  u.append((u[a//2]^(m if a&1 else 0))&(u[b//2]^(m if b&1 else 0)))
+  support.append(support[a//2]|support[b//2])
+ return u,m,support
+
+def vec(b,v):
+ return np.frombuffer(int.to_bytes(b,(v+7)//8,'little'),dtype=np.uint8).copy()
+
+def arr(u,n):
+ return np.unpackbits(vec(u,n),bitorder='little')[:n].astype(np.int64)
+
+def makepoints(n,dim,seed):
+ rng=random.Random(seed);m=(1<<n)-1
+ special=[0,m,*[1<<i for i in range(n)],*[m^(1<<i) for i in range(n)]]
+ return special+[rng.getrandbits(n) for _ in range(max(0,dim-len(special)))]
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('original',type=Path); p.add_argument('augmented',type=Path);p.add_argument('frontier',type=Path)
+p.add_argument('--first',type=int,default=4);p.add_argument('--last',type=int,default=20)
+p.add_argument('--only',type=int,nargs='+')
+p.add_argument('--pool',type=int,default=384)
+p.add_argument('--omp-steps',type=int,default=18)
+p.add_argument('--max-coeff',type=int,default=2);p.add_argument('--max-l1',type=int,default=16)
+p.add_argument('--seconds',type=float,default=1.5)
+p.add_argument('--out',type=Path,required=True)
+o=p.parse_args()
+n,g,outs=read(o.original);na,ga,_=read(o.augmented)
+assert n==na and ga[:len(g)]==g
+frontier=json.loads(o.frontier.read_text()); terms=frontier['after']
+assert all(w>=0 and w<frontier['width'] and 0<=l<2*(n+len(ga)+1) and c>0 for w,l,c in terms if w<o.last)
+pts=makepoints(n,512,190917)+makepoints(n,512,923106)
+u,mask,support=bits(n,ga,pts)
+def literal(l):return u[l//2]^(mask if l&1 else 0)
+N=len(pts)
+train=512
+records=[]
+# Exact column recurrence on sampled inputs avoids large-word overflow:
+# floor((fraction_less_than_one + q + count)/2) = floor((q+count)/2).
+queued={}
+target=np.zeros(N,dtype=np.int64)
+scope=0; bycolumn=defaultdict(list)
+for w,l,c in terms:bycolumn[w].append((l,c))
+for j in range(o.last):
+ C=np.zeros(N,dtype=np.int64)
+ for l,c in bycolumn[j]:
+  C+=arr(literal(l),N)*c; scope|=support[l//2]
+ target=(target+C)>>1
+ queued[j+1]=(target.copy(),scope)
+for k in (o.only or range(o.first,o.last+1)):
+ y,bound=queued[k]
+ if int(max(y))<=1 and int(min(y))>=0:
+  wanted=int.from_bytes(np.packbits(y.astype(np.uint8),bitorder='little').tobytes(),'little')
+  aliases=[2*v+o0 for v in range(1,n+len(g)+1) if not support[v]&~bound for o0 in (0,1) if (u[v]^(mask if o0 else 0))==wanted]
+  if aliases:
+   l=min(aliases,key=lambda k:(support[k//2].bit_count(),k))
+   row=dict(cut=k,pool=len(aliases),status=0,samples=N,errors=0,offset=l%2,terms=[(l&~1,-1 if l&1 else 1)],direct=True)
+   records.append(row);print(row,flush=True);continue
+ # Normalize sign through coefficients and deduplicate sampled signatures only.
+ by={}
+ for v in range(1,n+len(g)+1):
+  if support[v]&~bound or u[v] in (0,mask):continue
+  key=min(u[v],u[v]^mask)
+  if key not in by or (support[v].bit_count(),v)<(support[by[key]].bit_count(),by[key]):
+   by[key]=v
+ ids=sorted(by.values())
+ if not ids:
+  records.append(dict(cut=k,pool=0,status='no_candidates'));continue
+ X=np.array([arr(u[j],N) for j in ids]).T
+ original_pool=len(ids)
+ if len(ids)>o.pool:
+  T=X[:train].astype(np.float64)
+  T-=T.mean(axis=0)
+  norm=np.linalg.norm(T,axis=0)
+  den=np.maximum(norm,1e-12)
+  obs=y[:train].astype(np.float64)
+  obs-=obs.mean()
+  base=np.abs(T.T@obs)/den
+  order=np.argsort(-base,kind='stable')
+  best={}
+  result=None
+  rem=obs.copy();choose=[]
+  for i in range(o.omp_steps):
+   sc=(T.T@rem)/den
+   sel=np.argsort(-np.abs(sc),kind='stable')
+   for rank,j in enumerate(sel[:30]):
+    if int(j) not in best:best[int(j)]=(rank,i)
+    else:best[int(j)]=min(best[int(j)],(rank,i))
+   j=next(int(j)for j in sel if int(j) not in choose)
+   choose.append(j)
+   U=T[:,choose]
+   beta=np.linalg.lstsq(U,obs,rcond=None)[0]
+   rem=obs-U@beta
+   coeff=np.rint(beta).astype(np.int64)
+   offset=int(np.rint(y[:train].mean()-X[:train,choose].mean(axis=0)@coeff))
+   if np.sum(abs(coeff))<=o.max_l1 and all(abs(x)<=o.max_coeff for x in coeff) and np.all(X[:,choose]@coeff+offset==y):
+    result=dict(cut=k,pool=len(choose),status=0,samples=N,errors=0,offset=offset,
+                terms=[(2*ids[q],int(v)) for q,v in zip(choose,coeff) if v], method='greedy-integer')
+    break
+   if np.linalg.norm(rem)<1e-9:break
+  else:
+   result=None
+  if 'result' in locals() and result is not None:
+   records.append(result);print(result,flush=True)
+   del result
+   continue
+  # Keep OMP basis, its alternatives, and ranked correlation as independent sources.
+  pick=list(dict.fromkeys(choose+[int(k)for k in order[:o.pool//3]]+
+          [i for i,_ in sorted(best.items(),key=lambda z:z[1])]+list(map(int,order))))
+  pick=sorted(pick[:o.pool])
+  X=X[:,pick];ids=[ids[j]for j in pick]
+ # Split coefficients into positive and negative parts for a true L1 budget.
+ W=np.c_[np.ones(N,dtype=np.int64),X,-X]
+ weights=np.r_[0.,np.ones(2*len(ids))]
+ cap=np.r_[o.max_l1+int(max(y)),np.full(2*len(ids),o.max_coeff)]
+ lo=np.r_[-cap[0],np.zeros(2*len(ids))]
+ selected=list(range(train));res=None
+ for turn in range(3):
+  Z=np.r_[W[selected],weights[None,:]]
+  c=LinearConstraint(csc_matrix(Z),np.r_[y[selected],-np.inf],np.r_[y[selected],o.max_l1])
+  res=milp(weights,integrality=np.ones(len(weights)),bounds=Bounds(lo,cap),constraints=c,
+           options={'time_limit':o.seconds,'mip_rel_gap':0.0})
+  if res.x is None:break
+  coef=np.rint(res.x).astype(np.int64)
+  bad=np.flatnonzero(W@coef!=y)
+  if not len(bad):break
+  selected+=bad.tolist()[:128]
+ row=dict(cut=k,pool=len(ids),original_pool=original_pool,max_quantile=int(max(y)),status=int(res.status),samples=N)
+ if res.x is not None:
+  coef=np.rint(res.x).astype(np.int64)
+  d=coef[1:1+len(ids)]-coef[1+len(ids):]
+  row.update(errors=int(np.sum(W@coef!=y)),offset=int(coef[0]),terms=[(2*j,int(v)) for j,v in zip(ids,d) if v])
+ records.append(row)
+ print(row,flush=True)
+o.out.write_text(json.dumps(dict(input_sha=sha256(o.original.read_bytes()).hexdigest(),records=records,qualification='sample candidates only'),indent=2)+'\n')

@@ -1,0 +1,8 @@
+/.git-local/
+/.agents/
+/.aws/
+/.codex/
+/affine-extract
+__pycache__/
+*.py[cod]
+.lake/

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Generate the end-to-end Lean source from a successful fresh unsigned multiplier search run.
+
+This wrapper only prepares source and proof inputs. An independent
+lean_build_graph.py invocation must compile and audit the result.
+"""
+import argparse,hashlib,json,subprocess,sys
+from pathlib import Path
+from shutil import copyfile
+from emit_screened_lrat import check_artifact, leaf_name
+from emit_edge_bound import generate
+from receipt_route import read_route
+from aigio import Builder, read
+from p63_cold_booth_splice import make_rows
+
+HERE=Path(__file__).resolve().parent
+def load(path):return json.loads(path.read_text())
+def invoke(name,*arguments):
+    subprocess.run([sys.executable,str(HERE/name),*(str(x)for x in arguments)],check=True)
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('aig',type=Path);p.add_argument('evidence',type=Path)
+    p.add_argument('out',type=Path);p.add_argument('--solver',type=Path,required=True)
+    a=p.parse_args();E=a.evidence.resolve();out=a.out.resolve();src=a.aig.resolve()
+    out.mkdir(exist_ok=False,parents=True)
+    floor=load(E/'frontier/summary.json')
+    bit,order=floor['product_bit'],floor['output_index']
+    if floor['input_widths']!=[32,32] or not 0<=bit<64:
+        p.error('Lean arithmetic assembly expects unsigned 32 × 32 and a product bit in 0..63')
+    sha=hashlib.sha256(src.read_bytes()).hexdigest()
+    if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
+    W=E/'frontier/weighted-frontiers.json'
+    terminal,route=read_route(E)
+    leaf=E/'terminal'/terminal['path']
+    if terminal['output_index']!=order or terminal['candidate']['cut']+terminal['window_width']!=bit+1:
+        p.error('terminal receipt does not match the selected bit and output')
+    paths=[step.folder for step in route if not step.bridge]
+    bridges=[step.folder for step in route if step.bridge]
+    L=out/'direct-paths.json';L.write_text(json.dumps([str(x) for x in paths],indent=2))
+    raw=out/'original-source.hex';raw.write_text(src.read_bytes().hex())
+    proof_leaves=paths+bridges+[leaf]
+    checked=[]
+    for f in proof_leaves:
+        for q in sorted(f.rglob('receipt.json')):
+            if load(q).get('status')=='rup_checked':
+                checked.append(check_artifact(q.parent,out,raw))
+    ar=E/'frontier/augmented.aig'
+    ro=out/'rows'
+    ir=out/'arithmetic-rows.json'
+    rows=load(E/'frontier/row-aliases.json')
+    n,gates,_=read(ar)
+    builder=Builder(n)
+    builder.gates=gates[:]
+    builder.canon={gate:2*(n+i+1) for i,gate in enumerate(gates)}
+    swapped=floor.get('swap_operands',False)
+    math_rows=floor.get('math_sign_rows',[])
+    references=make_rows(builder,32,32,swapped,math_rows)
+    if builder.gates!=gates:
+        raise ValueError('Booth reference gates are missing from the augmented AIG')
+    # Rows above the selected bit vanish modulo 2^(bit+1). Keep their
+    # reference words for the full product identity without finding aliases.
+    for j in range(len(rows),len(references)):
+        sign,bits=references[j]
+        rows.append(dict(row=j,sign=sign,reference_bits=bits,aliases=[]))
+    ir.write_text(json.dumps(rows))
+    fi=E/'frontier/affine.jsonl';wide=E/'frontier/affine-four.jsonl'
+    invoke('emit_frontier_bound.py',src,E/'frontier',out/'P63FreshRawInput.lean')
+    invoke('emit_direct_chain.py',L,W,out,fi,wide)
+    for bridge in bridges:
+        invoke('emit_guard_selectors.py',bridge,out,wide,fi)
+        for p1 in sorted(bridge.rglob('receipt.json')):
+            h1=p1.parent;x=load(p1)
+            if x.get('status')=='rup_checked' and 'comparison' in x:
+                nm=leaf_name(h1)
+                generate(h1,[wide,fi],nm,out/('Bound_'+nm.removeprefix('ColdRun_')+'.lean'))
+        name='OneShotGuardBridge_'+bridge.name.replace('-','_')
+        invoke('emit_guard_bridge.py',E,out/(name+'.lean'),'--endpoint-path',bridge.name)
+    invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),out/'OneShotRawTerminal.lean')
+    invoke('emit_weighted_chain.py',E,out/'OneShotWeightedChain.lean')
+    invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','P63FreshRawInput','--base-field','F')
+    swap_args=['--swap-operands'] if swapped else []
+    if math_rows:
+        copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
+    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',32,'--b-width',32,
+        '--base-module','P63FreshRawInput','--base-field','F',
+        *swap_args,'--math-sign-rows',*math_rows)
+    invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','P63FreshRawInput',
+        '--product-bit',bit,*swap_args)
+    top=out/'OneShotEndToEnd.lean'
+    top.write_text(f'''import OneShotWeightedChain
+import OneShotInputSpec
+import P63ColdModularWeights
+open PacSat PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric PowerSCA.P63ColdModularWeights
+namespace PowerSCA.OneShotEndToEnd
+set_option maxRecDepth 60000
+
+abbrev inputAig := PowerSCA.OneShotWeightedChain.source
+
+private theorem bitOfModulo (x y : Nat) (h : x % {1<<(bit+1)} = y % {1<<(bit+1)}) :
+    x / {1<<bit} % 2 = y / {1<<bit} % 2 := by omega
+
+theorem exact (i : Nat → Bool) :
+    (inputAig.outputs[{order}]?).map (inputAig.denote i) =
+      some (decide ((PowerSCA.OneShotInputSpec.product i / {1<<bit}) % 2 = 1)) := by
+  have H := PowerSCA.OneShotWeightedChain.retained i
+  have N := bitOfModulo _ _ (PowerSCA.OneShotInputSpec.normalized i)
+  exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)
+
+#print axioms exact
+end PowerSCA.OneShotEndToEnd
+''')
+    desc=dict(source_sha256=sha,entry=str(top),roots=[str(out),str(ro)],
+              audit_theorem='PowerSCA.OneShotEndToEnd.exact',
+              root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
+    (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
+    print(json.dumps(desc,indent=2))
+if __name__=='__main__':main()

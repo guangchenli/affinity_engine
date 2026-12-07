@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""One fresh entry point. Reports proof search separately from Lean acceptance."""
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+from time import monotonic
+
+from carry_edges import Carry, Rewriter, run_edge
+from carry_recovery import recover
+from aigio import read
+from run_raw_frontier import HERE,load,save,stage
+
+def encode(x,path):
+    return dict(x.encode(),path=path)
+
+def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam):
+    n,raw_g,_=read(raw);m,g,_=read(front/'augmented.aig')
+    assert n==m and g[:len(raw_g)]==raw_g
+    F=load(front/'weighted-frontiers.json')
+    rules=[json.loads(l)for p in sorted(front.glob('affine*.jsonl'))for l in p.read_text().splitlines()if l]
+    rw=Rewriter(rules)
+    ctx=load(scr)
+    states={Carry.from_record(dict(x,bracket_only=x['width'])):x['path'] for x in ctx['verified_up_to_screen_only']}
+    connect=[]
+    out.mkdir(exist_ok=False,parents=True)
+    for i,p in enumerate(refine):
+        for item in load(p)['attempts']:
+            if item['status']=='screened':
+                x=item['dst']
+                d=Carry.from_record(dict(x,bracket_only=x['width']))
+                states[d]=str(p.parent/item['path'])
+                connect.append(item)
+    for item in load(roster)['exact']:
+        candidate=Carry.from_record(item)
+        if candidate in states:
+            continue
+        opts=sorted((x for x in states if x.width==0 and 0<candidate.cut-x.cut<=9),
+                    key=lambda x:(candidate.cut-x.cut,x.terms))
+        for j,pre in enumerate(opts[:2]):
+            folder=out/f'cut{candidate.cut}-via{pre.cut}-{j}'
+            accepted,result=run_edge(n,g,F['after'],pre,candidate,folder,rw,solver,checker,seconds,beam)
+            connect.append(dict(path=str(folder),source=pre.encode(),dest=candidate.encode(),
+                                checks=result,status='screened' if accepted else 'unclosed'))
+            if accepted:
+                states[candidate]=str(folder)
+                break
+    index={'original_sha256':sha256(raw.read_bytes()).hexdigest(),'refinements_and_tail_edges':connect,
+           'verified_up_to_screen_only':[encode(x,p)for x,p in states.items()],
+           'qualification':'externally screened carry states; not Lean proofs'}
+    save(out/'index.json',index)
+    return index
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('raw',type=Path);p.add_argument('--a-width',type=int,required=True)
+    p.add_argument('--b-width',type=int,required=True);p.add_argument('--output-index',type=int,default=0)
+    p.add_argument('--product-bit',type=int,required=True);p.add_argument('--solver',type=Path,required=True)
+    p.add_argument('--affine-extractor',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--jobs',type=int,default=4);p.add_argument('--seconds',type=int,default=25)
+    p.add_argument('--refine-attempts',type=int,default=2)
+    p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
+    p.add_argument('--external-only',action='store_true',help='return success for the external certificate screen, not Lean')
+    a=p.parse_args()
+    if a.recovery_rounds<0:
+        p.error('--recovery-rounds must be nonnegative')
+    out=a.out.resolve();raw=a.raw.resolve();solver=a.solver.resolve()
+    aff=a.affine_extractor.resolve();check=HERE/'p63_screen_rup.py'
+    out.mkdir(parents=True,exist_ok=False)
+    front=out/'frontier';cand=out/'candidates';edges=out/'edges';tail=out/'tail';refine=out/'endpoint'
+    layout=['--a-width',a.a_width,'--b-width',a.b_width,'--product-bit',a.product_bit,
+            '--output-index',a.output_index]
+    status={'sha256':sha256(raw.read_bytes()).hexdigest(),'lean_end_to_end':'not_run',
+            'external_terminal':'not_run','steps':{}}
+    def run(name,path,*args,timeout=800,env=None):
+        try:
+            status['steps'][name]=stage(out,name,sys.executable,HERE/path,*args,timeout=timeout,env=env)
+            return True
+        finally:
+            save(out/'status.json',status)
+    run('frontier','run_raw_frontier.py',raw,*layout,'--out',front,'--solver',solver,
+        '--affine-extractor',aff)
+    run('candidates','run_carry_discovery.py',raw,front,'--out',cand,'--jobs',a.jobs)
+    wide=front/'affine-four.jsonl'
+    with wide.open('w') as f:
+        subprocess.run([str(aff),str(raw),'--four'],check=True,timeout=120,stdout=f)
+    roster=cand/'candidate-roster.json'
+    run('edges','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
+        '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,timeout=1800)
+    endpoint=[]
+    if not any(r['cut']==a.product_bit and r['width']==0
+               for r in load(edges/'index.json')['verified_up_to_screen_only']):
+        if a.refine_attempts:
+            run('endpoint','carry_refine.py',raw,front,roster,edges/'index.json','--out',refine,
+                '--solver',solver,'--checker',check,'--prefer-short-chain','--seconds',max(60,a.seconds),
+                '--attempts',a.refine_attempts,timeout=1800)
+            path=refine/'index.json'
+            if path.exists(): endpoint.append(path)
+    measured=monotonic()
+    final_edges(raw,front,roster,edges/'index.json',tail,endpoint,solver,check,a.seconds,24)
+    status['steps']['tail']=round(monotonic()-measured,3)
+    def terminal(name):
+        current=out/'terminal'
+        if current.is_dir():
+            history=out/'terminal-attempts'
+            history.mkdir(exist_ok=True)
+            current.rename(history/name)
+        try:
+            run(name,'check_terminal.py',raw,front,tail/'index.json','--out',current,
+                '--solver',solver,'--checker',check,'--seconds',a.seconds)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode!=2 or not (current/'result.json').is_file():
+                raise
+        return load(current/'result.json')['closed_by_external_screen']
+
+    if not terminal('terminal') and a.recovery_rounds:
+        recover(a,out,raw,front,cand,edges,tail,refine,solver,check,run,terminal)
+    R=out/'terminal/result.json'
+    if R.exists() and load(R).get('closed_by_external_screen'):
+        status['external_terminal']='screened'
+    elif R.exists():
+        status['external_terminal']='unclosed'
+        status['terminal_reason']=load(R).get('status','terminal_queries_unclosed')
+    else:
+        status['external_terminal']='error'
+    save(out/'status.json',status)
+    print(json.dumps(status,indent=2))
+    # Neither sampled candidates nor external certificates stand in for Lean.
+    return 0 if a.external_only and status['external_terminal']=='screened' else 2
+
+if __name__=='__main__':
+    raise SystemExit(main())

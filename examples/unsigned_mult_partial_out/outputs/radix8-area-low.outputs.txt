@@ -1,0 +1,11 @@
+用例：radix8-area-low
+AIG：radix8-area-low.aig
+规格：32 位无符号 × 32 位无符号乘法；输入 A 在前、B 在后，各自最低位在前。
+裁剪类别：low；AIG 输出个数：4
+SHA-256：94fab216232ca3f4de28cbccfb2b827309a6616098441844922b4ce7aeba9060
+
+按 AIG 的实际端口顺序（乘积位从 0 开始）：
+PO0 = (A × B)[8]    AIGER literal: 736
+PO1 = (A × B)[16]    AIGER literal: 2148
+PO2 = (A × B)[11]    AIGER literal: 2163
+PO3 = (A × B)[0]    AIGER literal: 688

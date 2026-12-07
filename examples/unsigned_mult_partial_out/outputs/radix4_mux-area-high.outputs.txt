@@ -1,0 +1,11 @@
+用例：radix4_mux-area-high
+AIG：radix4_mux-area-high.aig
+规格：32 位无符号 × 32 位无符号乘法；输入 A 在前、B 在后，各自最低位在前。
+裁剪类别：high；AIG 输出个数：4
+SHA-256：0a86f820d3a11c9962d2ecf09d9f6b0edd30dcb67a150dcf00b37721cf25394d
+
+按 AIG 的实际端口顺序（乘积位从 0 开始）：
+PO0 = (A × B)[63]    AIGER literal: 14853
+PO1 = (A × B)[29]    AIGER literal: 14871
+PO2 = (A × B)[8]    AIGER literal: 14878
+PO3 = (A × B)[17]    AIGER literal: 14891

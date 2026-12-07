@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Discover a radix-8 weighted frontier from a combinational AIG, without hints.
+
+The artifact is an intermediate discovery result. NOT a Lean checked proof.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import itertools
+import json
+from pathlib import Path
+import platform
+import subprocess
+import sys
+from time import monotonic
+
+from aigio import Builder, read
+from p63_cold_booth_candidates import samples, signed_eval
+from p63_cold_booth_splice import make_rows, parity_vector
+from p63_cold_peel_miter import verify_step
+from p63_cold_sign_tail import modular_signature, normalize_weighted_frontier
+
+HERE = Path(__file__).resolve().parent
+
+def load(path):
+    return json.loads(path.read_text())
+
+def save(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
+
+def stage(out, name, *args, timeout=360, env=None):
+    with (out / f'{name}.log').open('w') as log:
+        t = monotonic()
+        subprocess.run([str(x) for x in args], check=True, timeout=timeout, stdout=log,
+                       stderr=subprocess.STDOUT, cwd=HERE, env=env)
+        return round(monotonic()-t, 3)
+
+def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target):
+    n, gates, outputs = read(raw)
+    b = Builder(n)
+    b.gates = gates[:]
+    b.canon = {g: 2*(n+i+1) for i,g in enumerate(gates)}
+    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'])
+    physical = {(j,k):l for gr in splice['group_records'] if gr['status']=='exact_RUP' for j,k,l,_ in gr['group']}
+    repaired = {}
+    valid = {(j,k) for gr in repairs['group_records'] if gr['status']=='exact_RUP' for j,k,_,_ in gr['group']}
+    for item in repairs['candidates']:
+        j,k = item['row'],item['slot']
+        if (j,k) not in valid:
+            continue
+        kind,*ls = item['choice']
+        if kind == 'wire':
+            lit = ls[0]
+        elif kind == 'xor':
+            lit = b.lxor(*ls)
+        else:
+            raise ValueError(f'Unsupported recertified expression {kind}')
+        repaired[j,k] = lit
+    width = target+1
+    before = Counter()
+    mat = []
+    for j,(neg,row) in enumerate(rows):
+        shift=3*j
+        if shift >= width:
+            break
+        sign=physical.get((j,-1),neg)
+        if sign:
+            before[shift,sign]+=1
+        aliases = []
+        for col in range(shift,width):
+            k=col-shift
+            if k >= len(row):
+                lit=sign
+            else:
+                dst=physical.get((j,k),repaired.get((j,k),row[k]))
+                if row[k]!=dst:
+                    aliases.append([row[k],dst])
+                lit=dst
+            if lit:
+                before[col,lit]+=1
+        mat.append({'row':j,'sign':sign,'reference_sign':neg,'reference_bits':row,'aliases':aliases})
+    rules = [json.loads(line) for line in rules_path.read_text().splitlines() if line.strip()]
+    for step in trace['steps']:
+        verify_step(gates,n,step,rules[step['source_rule']])
+        col=step['column']
+        for lit in step['consumed']:
+            if before[col,lit]<=0:
+                raise ValueError('Compressor consumes unavailable token')
+            before[col,lit]-=1
+        before[col,step['sum']]+=1
+        if col+1<width:
+            for c in step['carry_terms']:
+                before[col+1,c]+=1
+    before=+before
+    after=normalize_weighted_frontier(before,width)
+    if modular_signature(after,width)!=modular_signature(before,width):
+        raise ValueError('Non-preserving modular rewrite')
+    def serial(t):
+        return [[c,l,m] for (c,l),m in sorted(t.items())]
+    save(out / 'weighted-frontiers.json',{'width':width,'before':serial(before),'after':serial(after)})
+    save(out / 'row-aliases.json',mat)
+    heap=[[] for _ in range(width+1)]
+    for (col,lit),m in sorted(after.items()):
+        heap[col].extend(itertools.repeat(lit,m))
+    for col in range(width):
+        while len(heap[col])>2:
+            q=heap[col]
+            s,c=b.full_adder(q.pop(),q.pop(),q.pop())
+            if s:
+                q.append(s)
+            if c:
+                heap[col+1].append(c)
+    spec=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:width])[-1]
+    orig=outputs[po]
+    cases=samples(na,nb,900,287386)
+    mask=(1<<len(cases))-1
+    vals=signed_eval(n,b.gates,parity_vector((na,nb),cases,n),mask)
+    predicted=vals[spec//2]^(mask if spec&1 else 0)
+    expected=sum((((a*b)>>target)&1)<<i for i,(a,b) in enumerate(cases))
+    if predicted!=expected:
+        raise ValueError('Arithmetic reconstruction failed independent simulation')
+    (out / 'augmented.aig').write_bytes(b.encode([orig,spec,b.lxor(orig,spec)]))
+    return {'physical_slots':sum(k>=0 for _,k in physical),'repaired_slots':len(repaired),
+            'compressor_steps':len(trace['steps']), 'total_before':sum(before.values()),
+            'total_after':sum(after.values()),'original_output_literal':orig,
+            'reference_output_literal':spec,'independent_simulations':len(cases)}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('raw',type=Path); p.add_argument('--a-width',type=int,required=True)
+    p.add_argument('--b-width',type=int,required=True); p.add_argument('--product-bit',type=int,required=True)
+    p.add_argument('--output-index',type=int,default=0)
+    p.add_argument('--solver',type=Path,required=True); p.add_argument('--affine-extractor',type=Path,required=True)
+    p.add_argument('--checker',type=Path,default=HERE/'p63_screen_rup.py')
+    p.add_argument('--out',type=Path,required=True)
+    a=p.parse_args()
+    for prop in ('raw','solver','affine_extractor','checker','out'):
+        setattr(a,prop,getattr(a,prop).resolve())
+    if not 0<=a.product_bit<a.a_width+a.b_width:
+        p.error('product bit is outside declared unsigned multiplication width')
+    n,_,po=read(a.raw)
+    if n != a.a_width+a.b_width or not 0<=a.output_index<len(po):
+        p.error('operand width or output selection disagrees with AIG')
+    out=a.out
+    out.mkdir(parents=True,exist_ok=False)
+    layout=['--a-width',a.a_width,'--b-width',a.b_width]
+    t={}
+    t['signatures']=stage(out,'signatures',sys.executable,HERE/'p63_cold_booth_candidates.py',a.raw,
+                         *layout,'--out',out/'candidates')
+    t['splice']=stage(out,'splice',sys.executable,HERE/'p63_cold_booth_splice.py',a.raw,out/'candidates/results.json',
+                     *layout,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,'--product-bit',a.product_bit,
+                     '--output-index',a.output_index,'--out',out/'splice')
+    t['repair']=stage(out,'repair',sys.executable,HERE/'p63_cold_row_pairs.py',a.raw,out/'splice/summary.json',
+                      '--solver',a.solver,'--check',a.checker,'--out',out/'repairs')
+    aff=out/'affine.jsonl'
+    with aff.open('w') as candidates,(out/'affine.log').open('w') as log:
+        subprocess.run([str(a.affine_extractor),str(a.raw)],check=True,timeout=120,stdout=candidates,stderr=log)
+    trace=out/'compressors.json'
+    t['compressors']=stage(out,'compressors',sys.executable,HERE/'p63_cold_column_peel.py',a.raw,
+                           out/'splice/summary.json',aff,'--out',trace)
+    splice=load(out/'splice/summary.json')
+    s=make_frontier(a.raw,splice,load(out/'repairs/summary.json'),aff,
+                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit)
+    s.update(original_sha256=hashlib.sha256(a.raw.read_bytes()).hexdigest(), output_index=a.output_index,
+             input_widths=[a.a_width,a.b_width],product_bit=a.product_bit, stage_wall_seconds=t,
+             swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
+             status='frontier_rebuilt_not_end_to_end_proved', python=platform.python_version())
+    save(out/'summary.json',s)
+    print(json.dumps(s,indent=2))
+
+if __name__=='__main__':
+    main()

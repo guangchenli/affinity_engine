@@ -1,0 +1,8 @@
+用例：radix8-speed-high
+AIG：radix8-speed-high.aig
+规格：32 位无符号 × 32 位无符号乘法；输入 A 在前、B 在后，各自最低位在前。
+裁剪类别：high；AIG 输出个数：1
+SHA-256：b2c9170c27d0ecf296a1ab048e6b8301439f9454e7070a03455bd2fd33dce87c
+
+按 AIG 的实际端口顺序（乘积位从 0 开始）：
+PO0 = (A × B)[60]    AIGER literal: 13188

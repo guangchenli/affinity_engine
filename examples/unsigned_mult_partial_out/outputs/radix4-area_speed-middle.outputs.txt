@@ -1,0 +1,11 @@
+用例：radix4-area_speed-middle
+AIG：radix4-area_speed-middle.aig
+规格：32 位无符号 × 32 位无符号乘法；输入 A 在前、B 在后，各自最低位在前。
+裁剪类别：middle；AIG 输出个数：4
+SHA-256：080d22492afc9c3b55149a706eaa702f2c9b37e9205e5b9768534dbe5bc1c5b7
+
+按 AIG 的实际端口顺序（乘积位从 0 开始）：
+PO0 = (A × B)[27]    AIGER literal: 5700
+PO1 = (A × B)[3]    AIGER literal: 5708
+PO2 = (A × B)[19]    AIGER literal: 5719
+PO3 = (A × B)[31]    AIGER literal: 7438
