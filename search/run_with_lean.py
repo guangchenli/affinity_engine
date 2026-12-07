@@ -7,6 +7,7 @@ import argparse,json,subprocess,sys
 from hashlib import sha256
 from pathlib import Path
 from aigio import read
+from partial_product_model import MODELS
 HERE=Path(__file__).resolve().parent
 
 def command(file,*args,check=True):
@@ -24,6 +25,7 @@ def main():
     p.add_argument('--solver-seconds',type=int,default=16)
     p.add_argument('--refine-attempts',type=int,default=1)
     p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
+    p.add_argument('--model',choices=('auto',*MODELS),default='auto')
     p.add_argument('--lean-seconds',type=int,default=225)
     p.add_argument('--lean-memory-mib',type=int,default=4160)
     p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed cold receipts')
@@ -40,6 +42,8 @@ def main():
         order=spec['output_index']
         if a.product_bit not in (None,target) or a.output_index not in (None,order):
             p.error('output selection does not match the saved search')
+        if a.model not in ('auto',spec.get('model','radix8')):
+            p.error('partial product model does not match the saved search')
     else:
         target=63 if a.product_bit is None else a.product_bit
         order=0 if a.output_index is None else a.output_index
@@ -52,6 +56,7 @@ def main():
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',cold,
                 '--recovery-rounds',a.recovery_rounds,
+                '--model',a.model,
                 '--external-only',check=False)
         if result.returncode and not (cold/'status.json').is_file():
             result.check_returncode()

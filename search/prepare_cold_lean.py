@@ -54,7 +54,8 @@ def main():
     builder.canon={gate:2*(n+i+1) for i,gate in enumerate(gates)}
     swapped=floor.get('swap_operands',False)
     math_rows=floor.get('math_sign_rows',[])
-    references=make_rows(builder,32,32,swapped,math_rows)
+    model=floor.get('model','radix8')
+    references=make_rows(builder,32,32,swapped,math_rows,model)
     if builder.gates!=gates:
         raise ValueError('Booth reference gates are missing from the augmented AIG')
     # Rows above the selected bit vanish modulo 2^(bit+1). Keep their
@@ -79,13 +80,15 @@ def main():
     invoke('emit_weighted_chain.py',E,out/'OneShotWeightedChain.lean')
     invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','P63FreshRawInput','--base-field','F')
     swap_args=['--swap-operands'] if swapped else []
-    if math_rows:
+    if math_rows or model!='radix8':
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
+    if model!='radix8':
+        copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
     invoke('emit_booth_math.py',ar,ir,ro,'--a-width',32,'--b-width',32,
         '--base-module','P63FreshRawInput','--base-field','F',
-        *swap_args,'--math-sign-rows',*math_rows)
+        *swap_args,'--model',model,'--math-sign-rows',*math_rows)
     invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','P63FreshRawInput',
-        '--product-bit',bit,*swap_args)
+        '--product-bit',bit,'--model',model,*swap_args)
     top=out/'OneShotEndToEnd.lean'
     top.write_text(f'''import OneShotWeightedChain
 import OneShotInputSpec

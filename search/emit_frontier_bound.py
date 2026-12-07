@@ -4,6 +4,7 @@ import argparse,json
 from pathlib import Path
 from aigio import read
 from emit_booth_math import array,ast
+from partial_product_model import STRIDE
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -17,11 +18,12 @@ def main():
     n,G,O=read(ar);nr,g0,p0=read(a.original)
     assert n==nr and G[:len(g0)]==g0
     m=json.loads((d/'summary.json').read_text()); width=m['product_bit']+1
+    stride=STRIDE[m.get('model','radix8')]
     rows=json.loads((d/'row-aliases.json').read_text());ints=json.loads((d/'compressors.json').read_text())
     ws=json.loads((d/'weighted-frontiers.json').read_text())
     orig=[]
     for j,row in enumerate(rows):
-        k=3*j; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
+        k=stride*j; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
         if k>=width:break
         if sign:orig.append((k,sign))
         for col in range(k,width):

@@ -3,7 +3,7 @@
 import argparse,json
 from pathlib import Path
 from aigio import Builder,read
-from emit_booth_math import ast,array
+from emit_pack_replay import pack_replay
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -25,25 +25,23 @@ def main():
     b=Builder(n);b.gates=g[:];b.canon={f:2*(n+j+1)for j,f in enumerate(g)}
     h1=b.land(src,target^1);h2=b.land(src^1,target)
     assert b.lor(h1,h2)==bad and g==b.gates
-    active=[tuple(t)for t in r['normalized_terms']];ps=active[:];rows=[];moves=[]
+    active=[tuple(t)for t in r['normalized_terms']];ps=active[:]
     for w,l,m,c,s,k in r['pack_trace']:
         X=[l,m,c]
         for u in X:
             if u:active.remove((w,u))
         active[0:0]=[(w,s),(w+1,k)]
-        moves.append((len(rows),w))
-        rows.append(f'⟨{array(X)}, {s}, {k}, {ast(n,g,X,s)[0]}, {ast(n,g,X,k)[0]}⟩')
     mod=a.out.stem;cnf=a.cnf_module
     carry=r['candidate']['terms']
     carry=[(0,r['candidate']['offset'])]+list(map(tuple,carry))
     wc=list(enumerate(r['word']))
-    wc_rows='[\n  '+',\n  '.join(rows)+'\n]'
     name=f'PowerSCA.{cnf}'
     S=f'''import {cnf}
 import P63ColdSearchArithmetic
 import P63ColdModularWeights
 import P63ColdLinearBinding
 import P63ColdPairCheck
+import P63ColdAffineCertificate
 open PacSat PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric PowerSCA.Original
 open PowerSCA.P63ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
 open PowerSCA.P63ColdModularWeights PowerSCA.P63ColdLinearTrace PowerSCA.P63ColdLinearBinding
@@ -60,12 +58,9 @@ def carryLin : Linear := {carry}
 def start : List Term := {ps}
 def finish : List Term := {active}
 def wordTerms : List Term := {wc}
-def localRows : List Row := {wc_rows}
-def moves : List P63WeightedTraceGeneric.Move := {moves}
-
-private theorem rowsOK : localRows.all (Row.check G) = true := by native_decide
-private theorem route (i : Nat → Bool) : total G i start = total G i finish :=
-  replaySound G localRows (fun r h => List.all_eq_true.mp rowsOK r h) i moves start finish (by native_decide)
+'''
+    S+=pack_replay(n,g,r['pack_trace'],'start','finish','G','route')
+    S+=f'''
 
 private theorem split (i : Nat → Bool) :
   total G i frontier = total G i lowTokens + 2^{cut} * total G i midTokens := by

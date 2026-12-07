@@ -8,6 +8,7 @@ from collections import defaultdict
 from aigio import Builder, read
 from p63_cold_booth_candidates import samples, signed_eval
 from p63_cold_booth_splice import make_rows, parity_vector, solve_group
+from partial_product_model import STRIDE
 
 def main():
     p=argparse.ArgumentParser()
@@ -26,7 +27,8 @@ def main():
     b=Builder(n)
     b.gates=g[:]
     b.canon={k:2*(n+i+1) for i,k in enumerate(g)}
-    rows=make_rows(b,wa,wb,cfg.get('swap_operands',False),cfg.get('math_sign_rows',[]))
+    model=cfg.get('model','radix8')
+    rows=make_rows(b,wa,wb,cfg.get('swap_operands',False),cfg.get('math_sign_rows',[]),model)
     P=samples(wa,wb,640,0x9ea33577)+samples(wa,wb,640,0x2373eb92)
     mask=(1<<len(P))-1
     v=signed_eval(n,b.gates,parity_vector((wa,wb),P,n),mask)
@@ -45,7 +47,7 @@ def main():
         group=[]
         info=[]
         for k,w in enumerate(row):
-            if (j,k) in prior or 3*j+k>cfg['product_bit']:
+            if (j,k) in prior or STRIDE[model]*j+k>cfg['product_bit']:
                 continue
             target=v[w//2]^(mask if w&1 else 0)
             pairs=[]

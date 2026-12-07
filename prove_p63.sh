@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-usage='Usage: prove_p63.sh INPUT.aig [/tmp/NEW-OUTPUT] [--output-index N] [--product-bit K]'
+usage='Usage: prove_p63.sh INPUT.aig [/tmp/NEW-OUTPUT] [--output-index N] [--product-bit K] [--model auto|radix8|radix4|simple]'
 if [[ "${1:-}" == --help ]]; then
     printf '%s\n' "$usage"
     exit 0

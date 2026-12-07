@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover a radix-8 weighted frontier from a combinational AIG, without hints.
+"""Discover a weighted multiplier frontier from a combinational AIG, without hints.
 
 The artifact is an intermediate discovery result. NOT a Lean checked proof.
 """
@@ -19,6 +19,7 @@ from p63_cold_booth_candidates import samples, signed_eval
 from p63_cold_booth_splice import make_rows, parity_vector
 from p63_cold_peel_miter import verify_step
 from p63_cold_sign_tail import modular_signature, normalize_weighted_frontier
+from partial_product_model import MODELS, STRIDE
 
 HERE = Path(__file__).resolve().parent
 
@@ -40,7 +41,8 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
     b = Builder(n)
     b.gates = gates[:]
     b.canon = {g: 2*(n+i+1) for i,g in enumerate(gates)}
-    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'])
+    model = splice.get('model','radix8')
+    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'],model)
     physical = {(j,k):l for gr in splice['group_records'] if gr['status']=='exact_RUP' for j,k,l,_ in gr['group']}
     repaired = {}
     valid = {(j,k) for gr in repairs['group_records'] if gr['status']=='exact_RUP' for j,k,_,_ in gr['group']}
@@ -60,7 +62,7 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
     before = Counter()
     mat = []
     for j,(neg,row) in enumerate(rows):
-        shift=3*j
+        shift=STRIDE[model]*j
         if shift >= width:
             break
         sign=physical.get((j,-1),neg)
@@ -132,6 +134,7 @@ def main():
     p.add_argument('--output-index',type=int,default=0)
     p.add_argument('--solver',type=Path,required=True); p.add_argument('--affine-extractor',type=Path,required=True)
     p.add_argument('--checker',type=Path,default=HERE/'p63_screen_rup.py')
+    p.add_argument('--model',choices=('auto',*MODELS),default='auto')
     p.add_argument('--out',type=Path,required=True)
     a=p.parse_args()
     for prop in ('raw','solver','affine_extractor','checker','out'):
@@ -146,7 +149,7 @@ def main():
     layout=['--a-width',a.a_width,'--b-width',a.b_width]
     t={}
     t['signatures']=stage(out,'signatures',sys.executable,HERE/'p63_cold_booth_candidates.py',a.raw,
-                         *layout,'--out',out/'candidates')
+                         *layout,'--model',a.model,'--product-bit',a.product_bit,'--out',out/'candidates')
     t['splice']=stage(out,'splice',sys.executable,HERE/'p63_cold_booth_splice.py',a.raw,out/'candidates/results.json',
                      *layout,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,'--product-bit',a.product_bit,
                      '--output-index',a.output_index,'--out',out/'splice')
@@ -164,6 +167,7 @@ def main():
     s.update(original_sha256=hashlib.sha256(a.raw.read_bytes()).hexdigest(), output_index=a.output_index,
              input_widths=[a.a_width,a.b_width],product_bit=a.product_bit, stage_wall_seconds=t,
              swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
+             model=splice['model'],model_coverage=splice['model_coverage'],
              status='frontier_rebuilt_not_end_to_end_proved', python=platform.python_version())
     save(out/'summary.json',s)
     print(json.dumps(s,indent=2))

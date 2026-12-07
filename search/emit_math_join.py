@@ -2,6 +2,7 @@
 """Join certified Booth rows with a checked original-frontier P63 theorem."""
 import argparse
 from pathlib import Path
+from partial_product_model import MODELS, STRIDE, row_count, row_width
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -9,10 +10,20 @@ def main():
     p.add_argument('--fresh-input-module')
     p.add_argument('--product-bit',type=int,choices=range(64),default=63)
     p.add_argument('--swap-operands',action='store_true')
+    p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args()
-    if a.product_bit!=63 and not a.fresh_input_module:
-        p.error('a fresh input module is required for non-P63 arithmetic')
-    w=32;n=11
+    if (a.product_bit!=63 or a.model!='radix8') and not a.fresh_input_module:
+        p.error('a fresh input module is required for this arithmetic')
+    w=32
+    n=row_count(a.model,w)
+    stride=STRIDE[a.model]
+    digit,overlap,product_columns={
+        'radix8':('digit','overlap','productColumns'),
+        'radix4':('digit4','overlap4','productColumns4'),
+        'simple':('bval',None,'productColumnsSimple'),
+    }[a.model]
+    extra='import PartialProductModels\n' if a.model!='radix8' else ''
+    model_open='open PowerSCA.PartialProductModels\n' if extra else ''
     x_offset=w if a.swap_operands else 0
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
@@ -20,7 +31,7 @@ def main():
     names=[f'PowerSCA.P63ColdFreshRow{j}' for j in range(n)]
     base= a.fresh_input_module or 'P63ColdFrontierOrigin'
     s=f'''import {base}
-'''+''.join(f'import P63ColdFreshRow{j}\n' for j in range(n))+'''
+{extra}'''+''.join(f'import P63ColdFreshRow{j}\n' for j in range(n))+model_open+'''
 open scoped BigOperators
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric
 open PowerSCA.P63ColdCarryArithmetic PowerSCA.P63ColdBoothArithmetic
@@ -33,15 +44,15 @@ set_option linter.unusedSimpArgs false
 '''
     rterm=[]
     for j,x in enumerate(names):
-        rterm.append(f'signedLinear {3*j} {x}.sign {x}.aliases')
+        rterm.append(f'signedLinear {stride*j} {x}.sign {x}.aliases')
         s+=f'''
 private theorem r{j} (i : Nat → Bool) :
   eval (valuation F i) ({rterm[-1]}) =
-    (digit (aInput i) {j} * (8:Int)^{j}) * wh F i w1 := by
+    ({digit} (aInput i) {j} * ({1<<stride}:Int)^{j}) * wh F i w1 := by
   rw [signedValue]
-  change (2:Int)^{3*j} *
+  change (2:Int)^{stride*j} *
     (wh F i {x}.aliases + bi (F.denote i {x}.sign) -
-     34359738368 * bi (F.denote i {x}.sign)) = _
+     {1<<row_width(a.model,w)} * bi (F.denote i {x}.sign)) = _
   rw [{x}.valSigned i, {x}.digitEq i]
   norm_num <;> ring
 '''
@@ -52,14 +63,22 @@ abbrev product (i : Nat → Bool) := inputNat i 0 {w} * inputNat i {w} {w}
 
 private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
-private theorem padded (i : Nat → Bool) : overlap (aInput i) {n} = 0 := by
-  norm_num [overlap,aInput,bval]
+'''
+    if overlap:
+        s+=f'''private theorem padded (i : Nat → Bool) : {overlap} (aInput i) {n} = 0 := by
+  norm_num [{overlap},aInput,bval]
 
-private theorem xSpec (i : Nat → Bool) : word (aInput i) {3*n} = Int.ofNat (inputNat i {x_offset} {w}) := by
+'''
+    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat (inputNat i {x_offset} {w}) := by
   unfold word
-  rw [show ({3*n}:Nat) = {w}+1 by decide,Finset.sum_range_succ]
-  have X : bval (aInput i) {w} = 0 := by norm_num [bval,aInput]
-  rw [X,zero_mul,add_zero]
+'''
+    pad=stride*n-w
+    if pad:
+        s+=f'  rw [show ({stride*n}:Nat) = {w}'+ '+1'*pad+' by decide'+ ',Finset.sum_range_succ'*pad+']\n'
+        for k in range(pad):
+            s+=f'  have X{k} : bval (aInput i) ({w}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
+        s+='  simp only ['+', '.join(f'X{k}' for k in range(pad))+', zero_mul, add_zero]\n'
+    s+=f'''
   change (∑ j ∈ Finset.range {w}, bval (aInput i) j * (2:Int)^j) =
     ((∑ j ∈ Finset.range {w}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
   push_cast
@@ -70,13 +89,13 @@ private theorem xSpec (i : Nat → Bool) : word (aInput i) {3*n} = Int.ofNat (in
   cases i (2*({x_index})) <;> rfl
 
 private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
-    ∑ j ∈ Finset.range {n}, (digit (aInput i) j * (8:Int)^j) * wh F i w1 := by
+    ∑ j ∈ Finset.range {n}, ({digit} (aInput i) j * ({1<<stride}:Int)^j) * wh F i w1 := by
   simp only [grouped,evalAppend,{','.join(f'r{j}'for j in range(n))},Finset.sum_range_succ,
     Finset.sum_range_zero,zero_add] <;> ring
 
 private theorem arith (i : Nat → Bool) : eval (valuation F i) grouped =
     Int.ofNat (product i) := by
-  rw [expandRows,productColumns (aInput i) (wh F i w1) {n} (padded i),xSpec i,ySpec i]
+  rw [expandRows,{product_columns} (aInput i) (wh F i w1) {n}{' (padded i)' if overlap else ''},xSpec i,ySpec i]
   {arith_finish}
 
 private theorem spliceMod (i : Nat → Bool) :
@@ -108,7 +127,7 @@ end PowerSCA.P63ColdRestoredOriginal
     if a.fresh_input_module:
         f=f'PowerSCA.{a.fresh_input_module}'
         beg=s.index('private theorem prefixF')
-        end=s.index('private theorem padded',beg)
+        end=s.index('private theorem padded' if overlap else 'private theorem xSpec',beg)
         s=s[:beg]+s[end:]
         s=s.replace(f'{tail}.spliced',f'{f}.start')
         pos=s.index('private theorem rawBit')

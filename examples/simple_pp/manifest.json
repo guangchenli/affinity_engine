@@ -1,0 +1,49 @@
+{
+  "source": "optimize_for_area__mult_arch_and__adder_radix_2.aig",
+  "source_sha256": "0f760505633dca531ebb6ae418069b15798acdb9615206be11b73777216a11f1",
+  "flow": "strash",
+  "cases": [
+    {
+      "name": "simple-area-p8",
+      "aig": "simple-area-p8.aig",
+      "input_sha256": "92e5b31a9a2f2a6d64abfbe96318ceccdd02dbc89a3c4e85de0ae0d928790431",
+      "and_gates": 288,
+      "output_bits": [
+        8
+      ],
+      "a_width": 32,
+      "b_width": 32,
+      "signed_a": false,
+      "signed_b": false,
+      "stratum": "simple"
+    },
+    {
+      "name": "simple-area-p27",
+      "aig": "simple-area-p27.aig",
+      "input_sha256": "b9cc4ee97fe0b99290fc5d435e3afbf67be9681ae325de0a9c6aec145c5e3c44",
+      "and_gates": 3869,
+      "output_bits": [
+        27
+      ],
+      "a_width": 32,
+      "b_width": 32,
+      "signed_a": false,
+      "signed_b": false,
+      "stratum": "simple"
+    },
+    {
+      "name": "simple-area-p63",
+      "aig": "simple-area-p63.aig",
+      "input_sha256": "c285b9f99350a8b8c26a8bd34299d4d0de3023a926f589c97ef5697ad12a9dac",
+      "and_gates": 10750,
+      "output_bits": [
+        63
+      ],
+      "a_width": 32,
+      "b_width": 32,
+      "signed_a": false,
+      "signed_b": false,
+      "stratum": "simple"
+    }
+  ]
+}

@@ -18,6 +18,8 @@
 python3 run_example.py --list
 python3 run_example.py radix8-area_speed-high --output-index 1 --sat-seconds 30 --jobs 4
 python3 run_example.py radix8-area_speed-low --product-bit 0
+python3 run_example.py radix4-area_speed-low
+python3 run_example.py simple-area-p8
 ```
 
 选择脚本根据清单匹配输出端口与乘积位并核对文件哈希。可以指定 `--output-index` 或 `--product-bit`，两者都从 0 开始。省略时选 PO0。运行自己的 AIG 时，显式指定对应关系：
@@ -31,11 +33,21 @@ python3 run_example.py radix8-area_speed-low --product-bit 0
 ## 什么才算证明通过
 - `cold/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
 - 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `PowerSCA.OneShotEndToEnd.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
-- 证明规格是 **unsigned 32×32**，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 63 位。搜索仍使用 Booth8 加权前沿，能否完成取决于具体网表和搜索预算。
-- Booth8 搜索自动判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
+- 证明规格是 **unsigned 32×32**，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 63 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
+- Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
 - 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `cold/terminal/result.json`。
 - 初次搜索未闭合时，程序会尝试补搜断档附近的区间进位。区间细化得到精确进位后，程序会用它继续验证后续候选，并在有新的终端进位时重试输出检查。默认最多进行 4 轮。可给 `prove_p63.sh` 加 `--recovery-rounds 0` 来跳过这一步。恢复过程的日志名以 `recovery-` 开头。
 - 算法细节见 `search/PROOF_DESIGN.md`，分阶段入口见 `search/README.md`。
 
 ### 输出目录与恢复
 如果一次运行已完成外部搜索，可用 `./prove_p63.sh 原始输入.aig /tmp/原输出目录 --resume-lean` 恢复。脚本从已有搜索记录读取输出索引和乘积位，并在新的子目录重新生成、构建和审计证明。顶层 `status.json` 的 `lean_audit` 指向实际审计索引。
+
+### 从完整乘法器构建普通部分积样例
+
+`examples/simple_pp` 包含从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令可以在新的目录复建。输入文件的 64 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。
+
+```bash
+python3 search/build_simple_examples.py \
+  ~/development/dc_synth/aigs_32/area/optimize_for_area__mult_arch_and__adder_radix_2.aig \
+  --abc ~/development/abc/abc --out /tmp/simple-pp-examples --bits 8 27 63
+```

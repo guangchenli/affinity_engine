@@ -12,6 +12,7 @@ from carry_edges import Carry, Rewriter, run_edge
 from carry_recovery import recover
 from aigio import read
 from run_raw_frontier import HERE,load,save,stage
+from partial_product_model import MODELS
 
 def encode(x,path):
     return dict(x.encode(),path=path)
@@ -62,6 +63,7 @@ def main():
     p.add_argument('--jobs',type=int,default=4);p.add_argument('--seconds',type=int,default=25)
     p.add_argument('--refine-attempts',type=int,default=2)
     p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
+    p.add_argument('--model',choices=('auto',*MODELS),default='auto')
     p.add_argument('--external-only',action='store_true',help='return success for the external certificate screen, not Lean')
     a=p.parse_args()
     if a.recovery_rounds<0:
@@ -81,7 +83,8 @@ def main():
         finally:
             save(out/'status.json',status)
     run('frontier','run_raw_frontier.py',raw,*layout,'--out',front,'--solver',solver,
-        '--affine-extractor',aff)
+        '--affine-extractor',aff,'--model',a.model)
+    status['model']=load(front/'summary.json')['model']
     run('candidates','run_carry_discovery.py',raw,front,'--out',cand,'--jobs',a.jobs)
     wide=front/'affine-four.jsonl'
     with wide.open('w') as f:

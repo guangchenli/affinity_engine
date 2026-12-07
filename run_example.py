@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-EXAMPLES = ROOT / 'examples' / 'unsigned_mult_partial_out'
+CORPORA = ('unsigned_mult_partial_out', 'simple_pp')
 
 
 def positive_int(value):
@@ -31,12 +31,19 @@ def main():
     parser.add_argument('--sat-seconds', type=positive_int, default=16,
                         help='SAT time limit in seconds for edges, tail and terminal (default: 16)')
     parser.add_argument('--jobs', type=positive_int, default=4, help='parallel jobs (default: 4)')
+    parser.add_argument('--model', choices=('auto', 'radix8', 'radix4', 'simple'), default='auto',
+                        help='partial product model (default: detect from the AIG)')
     args = parser.parse_args()
 
-    with (EXAMPLES / 'outputs.csv').open(encoding='utf-8-sig', newline='') as f:
-        cases = {}
-        for row in csv.DictReader(f):
-            cases.setdefault(row['case'], {})[int(row['po_index_0_based'])] = row
+    cases = {}
+    for corpus in CORPORA:
+        folder = ROOT / 'examples' / corpus
+        if not (folder / 'outputs.csv').is_file():
+            continue
+        with (folder / 'outputs.csv').open(encoding='utf-8-sig', newline='') as f:
+            for row in csv.DictReader(f):
+                row['path'] = folder / row['aig']
+                cases.setdefault(row['case'], {})[int(row['po_index_0_based'])] = row
     if args.list:
         for name, outputs in sorted(cases.items()):
             ports = ', '.join(f"PO{i} = product[{row['product_bit_0_based']}]"
@@ -60,7 +67,7 @@ def main():
             parser.error(f'{name} does not have a unique output for bit {args.product_bit}; use --list')
         index = indices[0]
     row = outputs[index]
-    aig = EXAMPLES / (name + '.aig')
+    aig = row['path']
     if hashlib.sha256(aig.read_bytes()).hexdigest() != row['input_sha256']:
         parser.error(f'{aig} does not match the corpus manifest')
     env = os.environ.copy()
@@ -68,7 +75,8 @@ def main():
     script = ROOT / 'prove_p63.sh'
     bit = row['product_bit_0_based']
     print(f'{name}: PO{index} = product[{bit}]', flush=True)
-    os.execve(script, [str(script), str(aig), '--output-index', str(index), '--product-bit', bit], env)
+    os.execve(script, [str(script), str(aig), '--output-index', str(index), '--product-bit', bit,
+                      '--model', args.model], env)
 
 
 if __name__ == '__main__':

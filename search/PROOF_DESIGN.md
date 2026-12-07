@@ -1,4 +1,4 @@
-# From a cropped Booth8 AIG to an arithmetic proof
+# From a cropped multiplier AIG to an arithmetic proof
 
 ## Inputs and acceptance
 
@@ -21,14 +21,17 @@ We distinguish four results:
 
 ## Recovering a weighted frontier
 
-For Booth radix 8, each row is selected by four overlapping bits of one
-operand and represents a signed multiple of the other operand in the
-range −4…4. Discovery tests both operand orders. For each order, it
-compares rows inverted by the highest control bit and rows inverted
-only for a negative digit. The two representations differ for the zero
-digit encoded by `1111`. The search ranks the representations by the
+Booth radix 8 uses four overlapping bits and multiples in the range
+−4…4. Radix 4 uses three overlapping bits and multiples in the range
+−2…2. The plain partial product model uses an AND for each pair of
+operand bits. Discovery ranks the models by the fraction of expected
+slots found in the AIG simulation. For the selected Booth model,
+discovery tests both operand orders and compares inversion by the
+highest control bit with inversion only for negative digits. The two
+representations differ for the zero digit encoded by all ones.
+The search ranks the representations by the
 number of slots confirmed by the local certificate checker.
-The generator constructs the small reference rows from the specification.
+The generator constructs the reference rows from the specification.
 A bit-parallel simulation of the raw AIG and the new reference locates
 possible aliases. SAT rejects spurious aliases, and a checked LRAT proof
 decides each accepted group. Missing gates can be represented as a proven

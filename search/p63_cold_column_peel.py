@@ -3,6 +3,7 @@ import argparse, json, hashlib
 from collections import Counter,defaultdict
 from pathlib import Path
 from p63_cold_booth_splice import operand_layout
+from partial_product_model import STRIDE, row_count, row_width
 
 def orient(row):
     t=dict(row['row']); const=t.pop(-1,0)
@@ -29,7 +30,9 @@ def run():
     a=p.parse_args()
     S=json.loads(a.splice_summary.read_text())
     na,nb,recoder,_=operand_layout(*S['input_widths'],S.get('swap_operands',False))
-    W=nb+3
+    model=S.get('model','radix8')
+    stride=STRIDE[model]
+    W=row_width(model,nb)
     assert S['original_sha256']==hashlib.sha256(a.aig.read_bytes()).hexdigest()
     n=na+nb; bound=S['product_bit']+1
     raw=[json.loads(x)for x in a.affine.read_text().splitlines() if x.strip()]
@@ -46,8 +49,8 @@ def run():
                 assert (j,k) not in selected or selected[j,k]==lit
                 selected[j,k]=lit
     opaque=0
-    for j in range((na+3)//3):
-        shift=3*j; kSign=shift+2
+    for j in range(row_count(model,na)):
+        shift=stride*j; kSign=shift+stride-1
         if shift>=bound:continue
         sign=S['signs'][j] if 'signs' in S else (2*(recoder+kSign+1) if kSign<na else 0)
         if sign:tokens[shift,sign]+=1

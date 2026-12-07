@@ -9,6 +9,24 @@ from aigio import Builder,read
 from p63_certify_sparse_carry import dimacs
 
 def build(i,row,n,G,d,solver,base_module,base_field):
+    aliases=row['aliases'][:]
+    if row.get('reference_sign',row['sign'])!=row['sign']:
+        aliases.append([row['reference_sign'],row['sign']])
+    module=d/f'P63ColdFreshAlias{i}.lean'
+    if not aliases:
+        module.write_text(f'''
+import P63ColdPairCheck
+import {base_module}
+open PacSat PowerSCA.P63ColdPairCheck
+namespace PowerSCA.P63ColdFreshAlias{i}
+abbrev F := PowerSCA.{base_module}.{base_field}
+def pairs : List Pair := []
+theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
+    F.denote i p.left = F.denote i p.right := by
+  simp [pairs] at h
+end PowerSCA.P63ColdFreshAlias{i}
+''')
+        return
     root=0
     tree='(.leaf 0)'
     pairs=[]
@@ -17,9 +35,6 @@ def build(i,row,n,G,d,solver,base_module,base_field):
     b=Builder(n)
     b.gates=G[:]
     b.canon={p:2*(n+j+1) for j,p in enumerate(G)}
-    aliases=row['aliases'][:]
-    if row.get('reference_sign',row['sign'])!=row['sign']:
-        aliases.append([row['reference_sign'],row['sign']])
     for l,r in aliases:
         x=b.land(l,r^1);y=b.land(l^1,r);z=b.lor(x,y)
         pairs.append((l,r,z,x,y))
@@ -42,7 +57,7 @@ def build(i,row,n,G,d,solver,base_module,base_field):
                           timeout=35,stdout=log,stderr=subprocess.STDOUT).returncode
     if rc!=20:
         raise ValueError(f'row {i} solver status {rc}')
-    (d/f'P63ColdFreshAlias{i}.lean').write_text(f'''
+    module.write_text(f'''
 import P63TseitinLast
 import P63ColdPairCheck
 import {base_module}

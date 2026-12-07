@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate certificates for radix-8 rows: only local logic plus exact word arithmetic."""
+"""Generate certificates for partial product rows from local logic and word arithmetic."""
 import argparse
-from collections import Counter
 import json
 from pathlib import Path
 from aigio import Builder,read
-from p63_cold_booth_candidates import control_pins
+from p63_cold_booth_candidates import control_pins, lp
 from p63_cold_booth_splice import make_rows, operand_layout
+from partial_product_model import MODELS, STRIDE, row_width
 
 def array(xs):
     return '#['+', '.join(map(str,xs))+']'
@@ -16,7 +16,11 @@ def gates_builder(n,g):
     b=Builder(n)
     b.gates=g[:];b.canon={v:2*(n+i+1) for i,v in enumerate(g)}
     return b
-def ast(N,G,pins,l):
+def ast(N,G,pins,l,budget=None):
+    if budget is not None:
+        budget[0]-=1
+        if budget[0]<0:
+            raise ValueError('Local expression exceeds the expansion budget')
     if l==0:return '.ff','false'
     if l==1:return '(.neg .ff)','true'
     if l in pins:return f'(.arg {pins.index(l)})',f'(F.denote i {l})'
@@ -24,13 +28,13 @@ def ast(N,G,pins,l):
         j=pins.index(l^1)
         return f'(.invArg {j})',f'(!F.denote i {l^1})'
     if l&1:
-        e,b=ast(N,G,pins,l^1)
+        e,b=ast(N,G,pins,l^1,budget)
         return f'(.neg {e})',f'(!{b})'
     a,b=G[l//2-N-1] if l//2>N else (None,None)
     if a is None:
         raise ValueError(f'Incomplete local cut at {l} and pins {pins}')
-    x,f=ast(N,G,pins,a)
-    y,h=ast(N,G,pins,b)
+    x,f=ast(N,G,pins,a,budget)
+    y,h=ast(N,G,pins,b,budget)
     return f'(.and {x} {y})',f'({f} && {h})'
 def mkAnd(p,q):return f'(.and {p} {q})'
 def mkNot(p):return f'(.neg {p})'
@@ -47,15 +51,15 @@ set_option maxRecDepth 40000
 set_option linter.unusedSimpArgs false
 '''
 
-def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field):
-    W=nb+3
+def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field,model):
+    W=row_width(model,nb)
     w1=[2*(data+k+1) if k<nb else 0 for k in range(W)]
     w2=[0]+w1[:-1]
-    w4=[0,0]+w1[:-2]
+    w4=[0,0]+w1[:-2] if model=='radix8' else [0]*W
     w3=[];actual=[(k,l) for ws in [w1,w2] for k,l in enumerate(ws) if l]
     S=actual[:]
     carry=0;rows=[]
-    for k,(x,y) in enumerate(zip(w1,w2)):
+    for k,(x,y) in enumerate(zip(w1,w2) if model=='radix8' else ()):
         s,c=b.full_adder(x,y,carry)
         pins=[x,y,carry]
         for z in pins:
@@ -64,7 +68,7 @@ def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field):
         rows.append(f'⟨{array(pins)}, {s}, {c}, {ast(n,G,pins,s)[0]}, {ast(n,G,pins,c)[0]}⟩')
         w3.append(s);carry=c
     assert carry==0 and len(b.gates)==len(G)
-    words=list(zip(w1,w2,w3,w4))
+    words=list(zip(w1,w2,w3 if model=='radix8' else [0]*W,w4))
     s=f'''import {base_module}
 import P63ColdFreshBoothBase
 import P63ColdFiniteMux
@@ -83,14 +87,17 @@ def inputNat (i : Nat → Bool) (off width : Nat) : Nat :=
   ∑ k ∈ Finset.range width, bitN (i (2*(off+k+1))) * 2^k
 '''
     for j,w in enumerate((w1,w2,w3,w4),1): s+=f'def w{j} : List Nat := {w}\n'
-    s+=f'def rows : List Row := [\n  '+',\n  '.join(rows)+f'\n]\ndef moves : List P63WeightedTraceGeneric.Move := {[(k,k) for k in range(W)]}\n'
-    s+=f'def initial : List Term := {S}\ndef final : List Term := {actual}\n'
-    s+=f'''
+    if model=='radix8':
+        s+=f'def rows : List Row := [\n  '+',\n  '.join(rows)+f'\n]\ndef moves : List P63WeightedTraceGeneric.Move := {[(k,k) for k in range(W)]}\n'
+        s+=f'def initial : List Term := {S}\ndef final : List Term := {actual}\n'
+        s+='''
 private theorem rowsCheck : rows.all (Row.check F) = true := by native_decide
 private theorem replayCheck : replay rows moves initial = some final := by native_decide
 private theorem triple (i : Nat → Bool) : total F i initial = total F i final :=
   replaySound F rows (fun r hr => List.all_eq_true.mp rowsCheck r hr) i moves initial final replayCheck
+'''
 
+    s+=f'''
 def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
 
@@ -101,7 +108,7 @@ theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat (inputNat i {data} {nb}
     s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
     s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
     s+='  norm_num [show bi false = 0 by decide]\n  ring\n'
-    for j,k in [(2,1),(4,2)]:
+    for j,k in {'radix8':[(2,1),(4,2)],'radix4':[(2,1)],'simple':[]}[model]:
         s+=f'''
 theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by
   have e := sameTotal F i (cols w{j} 0) (cols w1 {k}) (by native_decide)
@@ -110,7 +117,8 @@ theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by
   norm_num [wh] at c ⊢
   exact c
 '''
-    s+='''
+    if model=='radix8':
+        s+='''
 theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
   have u := sameTotal F i (cols w1 0 ++ cols w2 0) initial (by native_decide)
   have v := sameTotal F i final (cols w3 0) (by native_decide)
@@ -126,7 +134,7 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 '''
     s+='def dataLits : List QuadLit := ['+', '.join('⟨'+', '.join(map(str,w))+'⟩'for w in words)+']'+chr(10)
     s+='def data (i : Nat → Bool) : List Quad := dataLits.map (QuadLit.read F i)'+chr(10)
-    for j in range(4):
+    for j in range({'radix8':4,'radix4':2,'simple':1}[model]):
         s+=f'''
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
@@ -135,19 +143,22 @@ theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := 
     (folder/'P63ColdFreshWord.lean').write_text(s)
     return words
 
-def emit_row(j,n,G,na,recoder,words,out,row,math_sign):
+def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
     J=f'P63ColdFreshRow{j}'
     W=len(words)
-    pins0=control_pins(na,j,recoder)
+    pins0=control_pins(na,j,recoder,STRIDE[model]) if model!='simple' else [lp(recoder+j),0,0,0]
     neg=row['sign']
     ref_sign=row.get('reference_sign',neg)
-    extra_import='import BoothMathSign\n' if math_sign else ''
+    extra_import=('import PartialProductModels\n' if model!='radix8' else
+                  'import BoothMathSign\n' if math_sign else '')
+    model_open='open PowerSCA.PartialProductModels\n' if model!='radix8' else ''
     s=f'''import P63ColdFreshWord
 import P63ColdFreshAlias{j}
 import P63ColdFiniteMux
 import P63ColdListAlias
 {extra_import}{PRE}
 open PowerSCA.P63ColdFreshWord PowerSCA.P63ColdFiniteMux
+{model_open}
 namespace PowerSCA.{J}
 def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
 def control (i : Nat → Bool) : Quad := ctlLit.read F i
@@ -167,10 +178,19 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
     rep=[aliases.get(l,l) for l in orig]
     s+=f'def allBits : List Nat := {orig}\ndef aliases : List Nat := {rep}\ndef sign : Nat := {neg}\n'
     nd=f'PowerSCA.P63ColdFreshAlias{j}'
-    check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
-    sound='BoothMathSign.mathRowSound' if math_sign else 'checkRowSound'
-    mux_fn='BoothMathSign.muxMath' if math_sign else 'mux'
-    pick='BoothMathSign.pickWordMath' if math_sign else 'pickWord'
+    phase='true' if math_sign else 'false'
+    if model=='radix8':
+        check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
+        sound='BoothMathSign.mathRowSound' if math_sign else 'checkRowSound'
+        mux_fn='BoothMathSign.muxMath' if math_sign else 'mux'
+        pick='BoothMathSign.pickWordMath' if math_sign else 'pickWord'
+        code, digit='code', 'digit'
+    else:
+        mux_fn=f'(mux4 {phase})' if model=='radix4' else 'muxSimple'
+        check=f'BoothMathSign.checkRowWith {mux_fn}'
+        sound=f'BoothMathSign.rowSoundWith {mux_fn}'
+        pick=f'pickWord4 {phase}' if model=='radix4' else 'pickWordSimple'
+        code,digit=('code4','digit4') if model=='radix4' else ('codeSimple','bval')
     s+=f'''
 private theorem aliasChecks : PowerSCA.P63ColdListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
 
@@ -183,37 +203,55 @@ private theorem localOK : {check} F ctlLit dataLits allBits localChecks = true :
 theorem bitsVal (i : Nat → Bool) : wh F i allBits = vw (data i) ({mux_fn} (control i)) :=
   congrArg val ({sound} F i ctlLit dataLits allBits localChecks localOK)
 '''
-    if math_sign:
+    if model=='simple':
+        assert neg==ref_sign==0
+    elif math_sign:
         sign_cert=local_receipt([0,0,0,0],ref_sign)
+        neg_fn='BoothMathSign.sign' if model=='radix8' else '(negative4 true)'
+        sign_sound=('BoothMathSign.signSound' if model=='radix8' else
+                    'BoothMathSign.signSoundWith (mux4 true) (negative4 true) (zero4 true)')
         s+=f'''
 private def signCheck : Local := {sign_cert}
 
-theorem signEq (i : Nat → Bool) : BoothMathSign.sign (control i) = F.denote i sign := by
-  have H := BoothMathSign.signSound F i ctlLit {ref_sign} signCheck (by native_decide)
+theorem signEq (i : Nat → Bool) : {neg_fn} (control i) = F.denote i sign := by
+  have H := {sign_sound} F i ctlLit {ref_sign} signCheck (by native_decide)
   exact H.trans (PowerSCA.P63ColdListAlias.slotEq F i {nd}.pairs {ref_sign} sign
     ({nd}.exact i) (by native_decide))
 '''
     else:
         assert neg==ref_sign==pins0[-1]
         s+='\ntheorem signEq (i : Nat → Bool) : (control i).p3 = F.denote i sign := rfl\n'
-    s+=f'''
+    if model=='simple':
+        s+=f'''
 theorem valSigned (i : Nat → Bool) :
   wh F i aliases + bi (F.denote i sign) - {1<<W} * bi (F.denote i sign) =
-  code (control i) * wh F i w1 := by
+  {code} (control i) * wh F i w1 := by
+  simp only [sign,Aig.denote_zero,show bi false = 0 by decide,add_zero,mul_zero,sub_zero]
+  rw [aliasVal i,bitsVal i,pickWordSimple,data1 i]
+'''
+    else:
+        tail_args=' ((data3 i).trans (m3 i)) ((data4 i).trans (m4 i))' if model=='radix8' else ''
+        neg_def='' if math_sign or model=='radix8' else '  change _ + bi (control i).p3 - _ = _ at H\n'
+        s+=f'''
+theorem valSigned (i : Nat → Bool) :
+  wh F i aliases + bi (F.denote i sign) - {1<<W} * bi (F.denote i sign) =
+  {code} (control i) * wh F i w1 := by
   have H := {pick} (control i) (data i) (wh F i w1)
-    ((data1 i).trans rfl) ((data2 i).trans (m2 i)) ((data3 i).trans (m3 i)) ((data4 i).trans (m4 i))
+    ((data1 i).trans rfl) ((data2 i).trans (m2 i)){tail_args}
   have L : (data i).length = {W} := by unfold data; rw [List.length_map]; decide
-  rw [L,signEq i] at H
+{neg_def}  rw [L,signEq i] at H
   change vw (data i) ({mux_fn} (control i)) + bi (F.denote i sign) -
     {1<<W} * bi (F.denote i sign) = _ at H
   have K := (aliasVal i).trans (bitsVal i)
   exact (congrArg (fun x => x + bi (F.denote i sign) - {1<<W} * bi (F.denote i sign)) K).trans H
 
-theorem digitEq (i : Nat → Bool) : code (control i) = digit (aInput i) {j} := by
 '''
+    s+=f'\ntheorem digitEq (i : Nat → Bool) : {code} (control i) = {digit} (aInput i) {j} := by\n'
     for l in c:
         s+=f'  have b{l} := pi i {l} (by decide) (by decide) (by decide)\n'
-    names=['control','ctlLit','QuadLit.read','code','digit','overlap','aInput','bval','bitN','Aig.denote_zero']+[f'b{l}'for l in c]
+    names=['control','ctlLit','QuadLit.read',code,digit,'aInput','bval','bitN','Aig.denote_zero']+[f'b{l}'for l in c]
+    if model!='simple':
+        names.append('overlap4' if model=='radix4' else 'overlap')
     s+=f'  norm_num [{",".join(names)}]\n'
     s+=f'end PowerSCA.{J}\n'
     (out/f'{J}.lean').write_text(s)
@@ -226,17 +264,18 @@ def main():
     p.add_argument('--base-field',default='frontier')
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
+    p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args();n,G,_=read(a.prefix)
     assert n==a.a_width+a.b_width
     b=gates_builder(n,G)
     na,nb,recoder,data=operand_layout(a.a_width,a.b_width,a.swap_operands)
-    words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field)
+    words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field,a.model)
     source=json.loads(a.rows.read_text())
-    assert make_rows(b,a.a_width,a.b_width,a.swap_operands,a.math_sign_rows)==[
+    assert make_rows(b,a.a_width,a.b_width,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
     for j,row in enumerate(source):
-        emit_row(j,n,G,na,recoder,words,a.out,row,j in a.math_sign_rows)
+        emit_row(j,n,G,na,recoder,words,a.out,row,j in a.math_sign_rows,a.model)
 
 if __name__=='__main__':
     main()

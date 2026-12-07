@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 from aigio import Builder,read
 from p63_cold_booth_splice import make_rows,parity_vector
+from partial_product_model import STRIDE
 from p63_cold_booth_candidates import samples,signed_eval,cnf
 
 def table(n,g,stop,lit):
@@ -40,13 +41,14 @@ def run():
     h=json.loads(q.peel.read_text());m=[json.loads(x)for x in q.affine.read_text().splitlines()if x.strip()]
     bound=book['product_bit']+1
     b=Builder(n);b.gates=G[:];b.canon={x:2*(n+j+1) for j,x in enumerate(G)}
-    rows=make_rows(b,na,nb,book.get('swap_operands',False),book.get('math_sign_rows',[])); fixed={}
+    model=book.get('model','radix8')
+    rows=make_rows(b,na,nb,book.get('swap_operands',False),book.get('math_sign_rows',[]),model); fixed={}
     for group in book['group_records']:
         if group['status']=='exact_RUP':
             for j,k,l,_ in group['group']:fixed[j,k]=l
     vals=Counter();unmatched=0
     for j,(neg,ds) in enumerate(rows):
-        shift=3*j
+        shift=STRIDE[model]*j
         if shift>=bound:continue
         neg=fixed.get((j,-1),neg)
         if neg:vals[shift,neg]+=1

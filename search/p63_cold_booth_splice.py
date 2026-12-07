@@ -3,36 +3,41 @@ import argparse,json,hashlib,subprocess
 from pathlib import Path
 from collections import Counter,defaultdict
 from aigio import Builder,read
-from p63_cold_booth_candidates import (VALUES,lp,selectors,cnf,signed_eval,samples)
+from p63_cold_booth_candidates import lp,selectors,cnf,signed_eval,samples
+from partial_product_model import STRIDE, row_count, row_width
 
 def operand_layout(na,nb,swap_operands=False):
     return (nb,na,na,0) if swap_operands else (na,nb,0,na)
 
-def make_rows(b,na,nb,swap_operands=False,math_sign_rows=()):
+def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
     na,nb,recoder,data=operand_layout(na,nb,swap_operands)
-    W=nb+3
+    W=row_width(model,nb)
     x=[lp(data+i) if i<nb else 0 for i in range(W)]
+    if model=='simple':
+        return [(0,[b.land(lp(recoder+j),l) for l in x]) for j in range(na)]
+    stride=STRIDE[model]
     x2=[0]+x[:-1]; x4=[0,0]+x[:-2]
-    x3=b.ripple(zip(x,x2))
+    words=(x,x2,b.ripple(zip(x,x2)),x4) if model=='radix8' else (x,x2)
     rows=[]
-    for j in range((na+3)//3):
-        select,negative=selectors(b,na,j,recoder)
+    for j in range(row_count(model,na)):
+        select,negative=selectors(b,na,j,recoder,stride)
         if j in math_sign_rows:
             negative=0
-            for digit in range(-4,0):
+            for digit in range(-len(words),0):
                 negative=b.lor(negative,select[digit])
         mag=[0]*W
-        for weight,word in enumerate((x,x2,x3,x4),1):
+        for weight,word in enumerate(words,1):
             pred=b.lor(select[weight],select[-weight])
             mag=[b.lor(old,b.land(pred,l)) for old,l in zip(mag,word)]
         rows.append((negative,[b.lxor(l,negative) for l in mag]))
     return rows
 
-def reference(b,na,nb,rows,bound,alts):
+def reference(b,na,nb,rows,bound,alts,model='radix8',swap_operands=False):
     heap=[[]for _ in range(bound+1)]
-    W=nb+3
+    _,data_width,_,_=operand_layout(na,nb,swap_operands)
+    W=row_width(model,data_width)
     for j,(sign,bits) in enumerate(rows):
-        shift=3*j
+        shift=STRIDE[model]*j
         if shift>=bound:continue
         sign=alts.get((j,-1),sign)
         if sign:heap[shift].append(sign)
@@ -94,6 +99,8 @@ def run():
     digest=hashlib.sha256(a.aig.read_bytes()).hexdigest()
     cand=json.loads(a.candidates.read_text())
     assert cand['original_sha256']==digest and cand['outputs']==O
+    model_name=cand.get('model','radix8')
+    stride=STRIDE[model_name]
     b=Builder(n);b.gates=G[:];b.canon={g:2*(n+i+1)for i,g in enumerate(G)}
     grouped=defaultdict(list)
     models={}
@@ -101,13 +108,13 @@ def run():
         recoder_width,_,_,_=operand_layout(na,nb,swapped)
         for math_sign in (False,True):
             models[swapped,math_sign]=make_rows(b,na,nb,swapped,
-                range((recoder_width+3)//3) if math_sign else ())
+                range(row_count(model_name,recoder_width)) if math_sign else (),model_name)
         for c in features:
             feature=c['feature']
             if feature[0]!='row':
                 continue
             _,j,kind,k=feature
-            if 3*j+k>a.product_bit:
+            if stride*j+max(k,0)>a.product_bit:
                 continue
             lit=c['literal']
             if kind in ('bit_inverted_control','bit_inverted_math'):
@@ -140,7 +147,7 @@ def run():
     def best_rows(swapped):
         recoder_width,_,_,_=operand_layout(na,nb,swapped)
         return [(swapped,j,matches[swapped,j,True]>matches[swapped,j,False])
-                for j in range((recoder_width+3)//3)]
+                for j in range(row_count(model_name,recoder_width))]
 
     choices=[best_rows(swapped) for swapped in (False,True)]
     winning=max(choices,key=lambda ms:sum(matches[m] for m in ms))
@@ -149,7 +156,7 @@ def run():
     logs=[log for model in winning for log in checked[model]]
     accepted={(j,k):lit for log in logs if log['status']=='exact_RUP' for j,k,lit,_ in log['group']}
     rows=[models[swapped,math_sign][j] for _,j,math_sign in winning]
-    ref=reference(b,na,nb,rows,a.product_bit+1,accepted)[a.product_bit]
+    ref=reference(b,na,nb,rows,a.product_bit+1,accepted,model_name,swapped)[a.product_bit]
     P=samples(na,nb,640,0x14B8ED)
     mask=(1<<len(P))-1
     vv=signed_eval(n,b.gates,parity_vector((na,nb),P,n),mask)
@@ -169,6 +176,7 @@ def run():
                 references_spliced=sum(k>=0 for _,k in accepted),
                 original_row_matches=sum(sum(k>=0 for _,k,_,_ in grouped[m]) for m in winning),
                 swap_operands=swapped,math_sign_rows=math_rows,
+                model=model_name,model_coverage=cand.get('model_coverage',{}),
                 model_scores=[sum(matches[m] for m in ms) for ms in choices],
                 signs=[accepted.get((j,-1),s) for j,(s,_) in enumerate(rows)],group_records=logs,
                 reference_simulation=640, top_status=top)

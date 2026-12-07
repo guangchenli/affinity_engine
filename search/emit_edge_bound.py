@@ -5,6 +5,23 @@ from pathlib import Path
 from aigio import Builder,read
 from carry_edges import linear
 from emit_booth_math import array,ast,chip
+from emit_pack_replay import pack_replay
+from p63_cold_peel_miter import table
+
+def finite_threshold_body(n,g,pins,root,coefficients,offset,threshold,side):
+    """Use a truth-table certificate only when pins can be treated independently."""
+    # A cut with few leaves can still unfold a large shared AIG.
+    try:
+        body,_=ast(n,g,pins,root,budget=[512])
+        actual=table(n,g,pins,root)
+    except (AssertionError, ValueError):
+        return None
+    for assignment in range(1<<len(pins)):
+        value=offset+sum(c*((assignment>>i)&1) for i,c in coefficients)
+        expected=value<threshold if side=='lower' else value>=threshold
+        if bool((actual>>assignment)&1)!=expected:
+            return None
+    return body
 
 def fmt(t):
     return str([(0 if l==-1 else l,c) for l,c in t])
@@ -155,13 +172,10 @@ end PowerSCA.{name}
         return
     ps=[l for l,c in r['reduced'] if l!=-1]
     if len(ps)<=10 and not bind_only:
-        try:
-            body,_=ast(n,G,ps,root)
-        except ValueError:
-            body=None
+        coef=[(ps.index(l),c)for l,c in r['reduced']if l!=-1]
+        bias=dict(r['reduced']).get(-1,0)
+        body=finite_threshold_body(n,G,ps,root,coef,bias,target,side)
         if body is not None:
-            coef=[(ps.index(l),c)for l,c in r['reduced']if l!=-1]
-            bias=dict(r['reduced']).get(-1,0)
             be='true' if side=='lower'else 'false'
             s+=f"""
 def finite : PowerSCA.P63ColdFiniteThreshold.Cert :=
@@ -185,22 +199,12 @@ end PowerSCA.{name}
 """
             write_source()
             return
-    form=[]
-    for c,x,y,z,l,k in Z['seq']:
-        ps=[x,y,z]
-        form.append(f'⟨{array(ps)}, {l}, {k}, {ast(n,G,ps,l)[0]}, {ast(n,G,ps,k)[0]}⟩')
     s+=f'''
-def pRows : List Row := [
-  {(", "+chr(10)+"  ").join(form)}
-]
-def pMoves : List P63WeightedTraceGeneric.Move := {[(i,x[0]) for i,x in enumerate(Z['seq'])]}
 def packIn : List Term := {list(map(tuple,Z['initial']))}
-def packOut : List Term := {list(map(tuple,Z['final']))}
 def wordTerms : List Term := {list(enumerate(Z['bits']))}
-private theorem packCheck : pRows.all (Row.check F) = true := by native_decide
-private theorem packReplay (i : Nat → Bool) : total F i packIn = total F i wordTerms :=
-  (replaySound F pRows (fun r h => List.all_eq_true.mp packCheck r h) i pMoves packIn packOut (by native_decide)).trans
-   (sameTotal F i packOut wordTerms (by native_decide))
+'''
+    s+=pack_replay(n,G,Z['seq'],'packIn','wordTerms','F','packReplay')
+    s+=f'''
 private theorem reducedVal (i : Nat → Bool) :
     eval (valuation F i) reduced = Int.ofNat (total F i wordTerms) + ({X['offset']} : Int) := by
   rw [← packReplay i, ← wpPack F i packIn {X['offset']} reduced]
@@ -213,13 +217,10 @@ private theorem reducedVal (i : Nat → Bool) :
     packed=linear([(l,1<<i) for i,l in enumerate(Z['bits'])])
     wpins=sorted(l for l in packed if l!=-1)
     if len(wpins)<=15:
-        try:
-            wbody,_=ast(n,G,wpins,root)
-        except ValueError:
-            wbody=None
+        wcoeff=[(wpins.index(l),packed[l]) for l in wpins]
+        wbias=packed.get(-1,0)
+        wbody=finite_threshold_body(n,G,wpins,root,wcoeff,wbias,T,side)
         if wbody is not None:
-            wcoeff=[(wpins.index(l),packed[l]) for l in wpins]
-            wbias=packed.get(-1,0)
             be='true' if side=='lower' else 'false'
             cmp=f"number < ({T}:Int)" if side=='lower' else f"({T}:Int) ≤ number"
             s+=f"""
@@ -277,6 +278,12 @@ end PowerSCA.{name}
     s+='def w0 (_ : Nat → Bool) : Nat := 0\n'
     s+='private theorem less0 (i : Nat → Bool) : F.denote i 0 = decide (w0 i < 0) := Aig.denote_zero F i\n'
     s+='private theorem eq0 (i : Nat → Bool) : F.denote i 1 = decide (w0 i = 0) := Aig.denote_one F i\n'
+    s+='''private theorem ltDouble (a : Nat) (x : Bool) (b : Nat) :
+    decide (a < b) = decide (prefixWord a x < 2 * b) := by
+  unfold prefixWord
+  cases x <;> simp only [bitN] <;>
+    by_cases h : a < b <;> simp [h] <;> omega
+'''
     for j,x in enumerate(reversed(Z['bits']),1):
         k=len(Z['bits'])-j;t=(T>>k)&1
         lv=b.lor(less,b.land(eq,x^1)) if t else less
@@ -292,11 +299,8 @@ end PowerSCA.{name}
         Eexp,Eval=to_expr(n,G,ps,ev)
         Lexp,Lval=to_expr(n,G,ps,lv)
         tB='true' if t else 'false'
-        s+=f'''
-def w{j} (i : Nat → Bool) : Nat := prefixWord (w{j-1} i) {chip(x)}
-private theorem gateLT{j} : {binder}{convert(Lval)} = ({bit(less)} || ({bit(eq)} && (!{bit(x)} && {tB}))) := by decide
-private theorem gateEQ{j} : {binder}{convert(Eval)} = ({bit(eq)} && ({bit(x)} == {tB})) := by decide
-private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < {T>>k}) := by
+        if t:
+            less_block=f'''private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < {T>>k}) := by
   have h := verifySound F {array(ps)} i {Lexp} {lv} {cert(ps,Lexp,lv)}
   change {Lval} = F.denote i {lv} at h
   have e := appendLT (w{j-1} i) {T>>(k+1)} {chip(x)} {tB}
@@ -304,7 +308,17 @@ private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < 
   change decide (w{j} i < {T>>k}) = _ at e
   exact h.symm.trans ((gateLT{j} {args}).trans (by
     simpa only [Aig.denote_zero,Aig.denote_one] using e.symm))
-private theorem eq{j} (i : Nat → Bool) : F.denote i {ev} = decide (w{j} i = {T>>k}) := by
+'''
+        else:
+            less_block=f'''private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < {T>>k}) := by
+  rw [less{j-1} i]
+  exact ltDouble (w{j-1} i) {chip(x)} {T>>(k+1)}
+'''
+        s+=f'''
+def w{j} (i : Nat → Bool) : Nat := prefixWord (w{j-1} i) {chip(x)}
+private theorem gateLT{j} : {binder}{convert(Lval)} = ({bit(less)} || ({bit(eq)} && (!{bit(x)} && {tB}))) := by decide
+private theorem gateEQ{j} : {binder}{convert(Eval)} = ({bit(eq)} && ({bit(x)} == {tB})) := by decide
+{less_block}private theorem eq{j} (i : Nat → Bool) : F.denote i {ev} = decide (w{j} i = {T>>k}) := by
   have h := verifySound F {array(ps)} i {Eexp} {ev} {cert(ps,Eexp,ev)}
   change {Eval} = F.denote i {ev} at h
   have e := appendEQ (w{j-1} i) {T>>(k+1)} {chip(x)} {tB}
@@ -360,12 +374,8 @@ theorem bound {header} :
     else:
         s+=f'''  have C := PowerSCA.OrTree.negVal F i {less}
   change F.denote i {root} = !F.denote i {less} at C
-  have P2 : !F.denote i {less} = false := C ▸ P
   have P3 : F.denote i {less} = true := by
-    cases z : F.denote i {less}
-    · rw [z] at P2
-      contradiction
-    · rfl
+    simpa using congrArg Bool.not (C.symm.trans P)
   have H : total F i wordTerms < {T} := of_decide_eq_true ((lessRoot i).symm.trans P3)
   have HC := Int.ofNat_lt.mpr H
   change Int.ofNat (total F i wordTerms) < ({T}:Int) at HC
