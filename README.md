@@ -7,7 +7,7 @@
 ```bash
 (cd toolchain && lake exe cache get && lake build)
 ./build_affine.sh
-./prove_p63.sh examples/radix8-area_speed-high.aig
+./prove_p63.sh examples/unsigned_mult_partial_out/radix8-area_speed-high.aig
 ```
 
 也可用环境变量 `LEAN`、`CADICAL` 指向可执行文件，`PAC_SAT_LEAN_DIR` 指向已有 PacSat 的 Lean 工程，`JOBS` 指定并发，`SAT_SECONDS` 指定 SAT 单次求解时限（正整数秒，默认 16）。脚本打印每次独立运行的输出目录。显式传入输出目录时，它应位于 /tmp 且尚不存在；下载包不需要放在 /tmp。完整参数见 `python3 search/run_with_lean.py --help`。
@@ -44,7 +44,7 @@ python3 run_example.py simple-area-p8
 
 ### 从完整乘法器构建普通部分积样例
 
-`examples/simple_pp` 包含从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令可以在新的目录复建。输入文件的 64 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。
+`examples/unsigned_mult_partial_out` 中的 `simple-area-p8/p27/p63` 是从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令可以在新的目录复建。输入文件的 64 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。
 
 ```bash
 python3 search/build_simple_examples.py \

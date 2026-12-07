@@ -1,4 +1,0 @@
-case,aig,projection,po_index_0_based,product_bit_0_based,aiger_output_literal,a_width,b_width,signed_a,signed_b,input_sha256
-simple-area-p8,simple-area-p8.aig,p8,0,8,704,32,32,False,False,92e5b31a9a2f2a6d64abfbe96318ceccdd02dbc89a3c4e85de0ae0d928790431
-simple-area-p27,simple-area-p27.aig,p27,0,27,7866,32,32,False,False,b9cc4ee97fe0b99290fc5d435e3afbf67be9681ae325de0a9c6aec145c5e3c44
-simple-area-p63,simple-area-p63.aig,p63,0,63,21629,32,32,False,False,c285b9f99350a8b8c26a8bd34299d4d0de3023a926f589c97ef5697ad12a9dac

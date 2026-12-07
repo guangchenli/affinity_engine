@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CORPORA = ('unsigned_mult_partial_out', 'simple_pp')
+CORPORA = ('unsigned_mult_partial_out',)
 
 
 def positive_int(value):

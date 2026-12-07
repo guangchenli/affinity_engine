@@ -131,3 +131,6 @@ radix8_mux-speed-middle,radix8_mux-speed-middle.aig,middle,1,3,5776,32,32,False,
 radix8_mux-speed-middle,radix8_mux-speed-middle.aig,middle,2,19,5784,32,32,False,False,15657de1d601c440cf187bfd7628dc045c604fcebe95da7b8e9bfce704d574b0
 radix8_mux-speed-middle,radix8_mux-speed-middle.aig,middle,3,31,7426,32,32,False,False,15657de1d601c440cf187bfd7628dc045c604fcebe95da7b8e9bfce704d574b0
 radix8_mux-speed-high,radix8_mux-speed-high.aig,high,0,60,13978,32,32,False,False,eb1bdc43ed6f972683f889a368ae6c98e213f052a9d428d0436d4282fe72ef89
+simple-area-p8,simple-area-p8.aig,p8,0,8,704,32,32,False,False,92e5b31a9a2f2a6d64abfbe96318ceccdd02dbc89a3c4e85de0ae0d928790431
+simple-area-p27,simple-area-p27.aig,p27,0,27,7866,32,32,False,False,b9cc4ee97fe0b99290fc5d435e3afbf67be9681ae325de0a9c6aec145c5e3c44
+simple-area-p63,simple-area-p63.aig,p63,0,63,21629,32,32,False,False,c285b9f99350a8b8c26a8bd34299d4d0de3023a926f589c97ef5697ad12a9dac
