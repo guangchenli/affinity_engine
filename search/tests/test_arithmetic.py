@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
-from p63_cold_sign_tail import normalize_weighted_frontier, modular_signature
-from p63_screen_rup import check
+from cold_sign_tail import normalize_weighted_frontier, modular_signature
+from screen_rup import check
 from carry_edges import Carry, delta
 from carry_refine import implied
 

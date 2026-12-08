@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join certified Booth rows with a checked original-frontier P63 theorem."""
+"""Join certified Booth rows with a checked original-frontier theorem."""
 import argparse
 from pathlib import Path
 from partial_product_model import MODELS, STRIDE, row_count, row_width
@@ -27,16 +27,16 @@ def main():
     x_offset=w if a.swap_operands else 0
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
-    tail='PowerSCA.P63ColdFrontierOrigin'
-    names=[f'PowerSCA.P63ColdFreshRow{j}' for j in range(n)]
-    base= a.fresh_input_module or 'P63ColdFrontierOrigin'
+    tail='PowerSCA.ColdFrontierOrigin'
+    names=[f'PowerSCA.ColdFreshRow{j}' for j in range(n)]
+    base= a.fresh_input_module or 'ColdFrontierOrigin'
     s=f'''import {base}
-{extra}'''+''.join(f'import P63ColdFreshRow{j}\n' for j in range(n))+model_open+'''
+{extra}'''+''.join(f'import ColdFreshRow{j}\n' for j in range(n))+model_open+'''
 open scoped BigOperators
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric
-open PowerSCA.P63ColdCarryArithmetic PowerSCA.P63ColdBoothArithmetic
-open PowerSCA.P63ColdFreshBoothBase PowerSCA.P63ColdFreshWord
-open PowerSCA.P63ColdLinearTrace PowerSCA.P63ColdModularWeights
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
+open PowerSCA.ColdCarryArithmetic PowerSCA.ColdBoothArithmetic
+open PowerSCA.ColdFreshBoothBase PowerSCA.ColdFreshWord
+open PowerSCA.ColdLinearTrace PowerSCA.ColdModularWeights
 namespace PowerSCA.{namespace}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
@@ -111,7 +111,7 @@ private theorem rawBit (i : Nat → Bool) : product i / {1<<63} % 2 =
   have m : (total {tail}.F i {tail}.spliced) % M = product i % M := by
     rw [← h]
     exact spliceMod i
-  exact (p63mod _ _ m).symm.trans ({tail}.bitAtOrigin i)
+  exact (mod _ _ m).symm.trans ({tail}.bitAtOrigin i)
 
 theorem exact (i : Nat → Bool) :
     (source.outputs[0]?).map (source.denote i) =
@@ -121,9 +121,9 @@ theorem exact (i : Nat → Bool) :
   cases source.denote i 13223 <;> decide
 
 #print axioms exact
-end PowerSCA.P63ColdRestoredOriginal
+end PowerSCA.ColdRestoredOriginal
 '''
-    s=s.replace('{namespace}',a.out.stem).replace('end PowerSCA.P63ColdRestoredOriginal','end PowerSCA.'+a.out.stem)
+    s=s.replace('{namespace}',a.out.stem).replace('end PowerSCA.ColdRestoredOriginal','end PowerSCA.'+a.out.stem)
     if a.fresh_input_module:
         f=f'PowerSCA.{a.fresh_input_module}'
         beg=s.index('private theorem prefixF')

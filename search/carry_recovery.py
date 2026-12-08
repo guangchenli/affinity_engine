@@ -87,7 +87,7 @@ def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run,
             result = cand / f'{label}-brackets.json'
             print(f'{label}: searching for carry intervals at cuts {", ".join(map(str,cuts))}',
                   flush=True)
-            run(label + '-brackets', 'p63_find_bracket.py', cand / 'candidate-input',
+            run(label + '-brackets', 'find_bracket.py', cand / 'candidate-input',
                 '--cuts', *cuts, '--pool', 380, '--time', 8, '--out', result,
                 timeout=300, env=environment)
             for record in load(result)['records']:

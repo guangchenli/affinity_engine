@@ -13,7 +13,7 @@ From a checkout with `aiglean_core` already built:
 
 ```sh
 g++ -std=c++20 -O2 -I aiglean_cpp/include \
-  powersca-cold-search/p63_cold_affine_extract.cpp \
+  search/cold_affine_extract.cpp \
   aiglean_cpp/build-cmake/libaiglean_core.a \
   -lgmpxx -lgmp -lcrypto -o /tmp/powersca-affine-search
 
@@ -23,7 +23,7 @@ python3 powersca-cold-search/run_raw_frontier.py INPUT.aig \
   --out /tmp/fresh-frontier
 ```
 
-The 32×32 P63 reference run rediscovered 344 physical row aliases and 38
+The 32×32 reference run rediscovered 344 physical row aliases and 38
 two-literal/wire repairs. All alias groups produced and passed fresh
 textual RUP evidence. Two unmatched slots remain explicit virtual bits;
 they are not assumed equal to arbitrary nodes. The program rechecked 136
@@ -71,7 +71,7 @@ the column terms is compared with the retained original output.
 python3 powersca-cold-search/run_cold_search.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
   --solver /path/to/cadical --affine-extractor /tmp/powersca-affine-search \
-  --out /tmp/p63-one-command-cold --external-only
+  --out /tmp/cold-one-command --external-only
 ```
 
 The original run completed after about 560 s and reported
@@ -81,11 +81,28 @@ terminal window. Proving a stronger exact carry at 63 was not necessary.
 Without `--external-only`, the driver does not return a success code as long
 as the integrated Lean proof is outstanding.
 
+## No-certificate (speed-first) mode
+
+Set `POWSCA_NO_CERT=1` (the wrappers expose this as `--no-cert`) to skip
+certificate production entirely. SAT screens call the solver without `--lrat`
+and skip the RUP checker, trusting the solver's UNSAT verdict directly; the
+Lean source generation and kernel audit are skipped. Search decisions are
+unchanged, but `rup_checked` / `exact_RUP` then mean *solver-trusted,
+unchecked*; the top-level `status.json` records `cert_mode: "none"` and
+`lean_end_to_end: "skipped_no_cert"`, and no `.lrat` or `.lean` artifacts are
+written.
+
+```sh
+python3 search/run_with_lean.py INPUT.aig --no-cert \
+  --solver /path/to/cadical --affine-extractor /path/to/affine-extract \
+  --out /tmp/nocert
+```
+
 ## Lean replay
 
 `emit_row_aliases.py`, `emit_booth_math.py`, and `emit_math_join.py` generate
 the typed Booth portion and connect it to the previously checked raw
-frontier lemma. This is a replay/rebuild path for the P63 artifact, not an
+frontier lemma. This is a replay/rebuild path for the reference artifact, not an
 automatic Lean composer for arbitrary outputs or previously unproved
 carry graphs.
 

@@ -9,8 +9,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from aigio import read
-from p63_cold_booth_candidates import samples, signed_eval
-from p63_cold_booth_splice import parity_vector
+from cold_booth_candidates import samples, signed_eval
+from cold_booth_splice import parity_vector
 
 
 FLOWS = {'structural': 'strash', 'optimized': 'strash; balance; rewrite; refactor; rewrite -z; balance'}

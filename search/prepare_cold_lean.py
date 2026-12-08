@@ -11,7 +11,7 @@ from emit_screened_lrat import check_artifact, leaf_name
 from emit_edge_bound import generate
 from receipt_route import read_route
 from aigio import Builder, read
-from p63_cold_booth_splice import make_rows
+from cold_booth_splice import make_rows
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
@@ -65,7 +65,7 @@ def main():
         rows.append(dict(row=j,sign=sign,reference_bits=bits,aliases=[]))
     ir.write_text(json.dumps(rows))
     fi=E/'frontier/affine.jsonl';wide=E/'frontier/affine-four.jsonl'
-    invoke('emit_frontier_bound.py',src,E/'frontier',out/'P63FreshRawInput.lean')
+    invoke('emit_frontier_bound.py',src,E/'frontier',out/'FreshRawInput.lean')
     invoke('emit_direct_chain.py',L,W,out,fi,wide)
     for bridge in bridges:
         invoke('emit_guard_selectors.py',bridge,out,wide,fi)
@@ -78,22 +78,22 @@ def main():
         invoke('emit_guard_bridge.py',E,out/(name+'.lean'),'--endpoint-path',bridge.name)
     invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),out/'OneShotRawTerminal.lean')
     invoke('emit_weighted_chain.py',E,out/'OneShotWeightedChain.lean')
-    invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','P63FreshRawInput','--base-field','F')
+    invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','FreshRawInput','--base-field','F')
     swap_args=['--swap-operands'] if swapped else []
     if math_rows or model!='radix8':
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
     invoke('emit_booth_math.py',ar,ir,ro,'--a-width',32,'--b-width',32,
-        '--base-module','P63FreshRawInput','--base-field','F',
+        '--base-module','FreshRawInput','--base-field','F',
         *swap_args,'--model',model,'--math-sign-rows',*math_rows)
-    invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','P63FreshRawInput',
+    invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','FreshRawInput',
         '--product-bit',bit,'--model',model,*swap_args)
     top=out/'OneShotEndToEnd.lean'
     top.write_text(f'''import OneShotWeightedChain
 import OneShotInputSpec
-import P63ColdModularWeights
-open PacSat PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric PowerSCA.P63ColdModularWeights
+import ColdModularWeights
+open PacSat PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric PowerSCA.ColdModularWeights
 namespace PowerSCA.OneShotEndToEnd
 set_option maxRecDepth 60000
 

@@ -3,8 +3,8 @@ import unittest
 
 from aigio import Builder
 from emit_edge_bound import finite_threshold_body
-from p63_cold_booth_candidates import signed_eval
-from p63_cold_booth_splice import make_rows, parity_vector, reference
+from cold_booth_candidates import signed_eval
+from cold_booth_splice import make_rows, parity_vector, reference
 from partial_product_model import MODELS
 
 

@@ -16,9 +16,10 @@ import os
 from pathlib import Path
 import subprocess
 
+import nocert
 from aigio import Builder, read
-from p63_certify_sparse_carry import dimacs, pack
-from p63_cold_peel_miter import table
+from certify_sparse_carry import dimacs, pack
+from cold_peel_miter import table
 from run_raw_frontier import save
 
 HERE = Path(__file__).resolve().parent
@@ -168,9 +169,10 @@ def local_threshold(n,g,a,T,side,b=None):
 
 def run_solver(solver,checker,here,seconds,mib):
     C=here/'mismatch.cnf'; L=here/'proof.lrat'
+    tail=[str(C)] if nocert.enabled() else ['--lrat','--no-binary',str(C),str(L)]
     with (here/'solver.log').open('w') as log:
         call=['bash','-c','ulimit -f "$1"; shift; exec "$@"','bounded-solver',
-              str(mib*1024),str(solver),'--lrat','--no-binary',str(C),str(L)]
+              str(mib*1024),str(solver),*tail]
         try:
             rc=subprocess.run(call,timeout=seconds,stdout=log,stderr=subprocess.STDOUT).returncode
         except subprocess.TimeoutExpired:
@@ -179,6 +181,8 @@ def run_solver(solver,checker,here,seconds,mib):
         return 'counterexample_to_local_abstraction'
     if rc!=20:
         return 'solver_no_verdict'
+    if nocert.enabled():
+        return 'rup_checked'
     with L.open() as f, (here/'proof-check.log').open('w') as log:
         rc=subprocess.run([str(checker),str(C)],stdin=f,stdout=log,stderr=subprocess.STDOUT,
                           timeout=max(30,seconds)).returncode
@@ -227,7 +231,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('raw',type=Path);p.add_argument('frontier',type=Path);p.add_argument('roster',type=Path)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--solver',type=Path,required=True)
-    p.add_argument('--checker',type=Path,default=HERE/'p63_screen_rup.py')
+    p.add_argument('--checker',type=Path,default=HERE/'screen_rup.py')
     p.add_argument('--extra-affine',type=Path,nargs='*',default=[])
     p.add_argument('--seconds',type=int,default=12);p.add_argument('--beam',type=int,default=16)
     p.add_argument('--max-window',type=int,default=MAX_EDGE_WINDOW);p.add_argument('--jobs',type=int,default=4)

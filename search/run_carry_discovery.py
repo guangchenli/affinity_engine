@@ -47,13 +47,13 @@ def main():
     # and wider columns are treated with a finite sample/solver budget.
     split=sorted({1,max(1,2*width//5),max(1,7*width//10),width})
     for ix,(first,end) in enumerate(zip(split,split[1:])):
-        tasks.append((f'exact-{ix}','p63_fit_sparse_carry_ranked.py',ex+
+        tasks.append((f'exact-{ix}','fit_sparse_carry_ranked.py',ex+
             ['--first',first,'--last',end-1,'--pool',[470,640,660][ix],
              '--seconds',a.exact_seconds,'--max-l1',20,'--max-coeff',3]))
     mid=list(range(max(1,width//2), min(width,max(2,width*7//8))))
     if mid:
-        tasks.append(('interval-mid','p63_find_bracket.py',[context,'--cuts',*mid,'--pool',240,'--time',a.interval_seconds]))
-        tasks.append(('interval-grid','p63_find_bracket.py',[context,'--cuts',*mid[::2],'--pool',190,'--time',a.interval_seconds]))
+        tasks.append(('interval-mid','find_bracket.py',[context,'--cuts',*mid,'--pool',240,'--time',a.interval_seconds]))
+        tasks.append(('interval-grid','find_bracket.py',[context,'--cuts',*mid[::2],'--pool',190,'--time',a.interval_seconds]))
     def run(t):
         name,script,args=t
         loc=out/f'{name}.json'
@@ -95,7 +95,7 @@ def main():
             tailJobs=[]
             for i in range(0,len(priority),max(1,len(priority)//3)):
                 xs=priority[i:i+max(1,len(priority)//3)]
-                tailJobs.append((f'adaptive-{i}','p63_fit_sparse_carry_ranked.py',ex+
+                tailJobs.append((f'adaptive-{i}','fit_sparse_carry_ranked.py',ex+
                     ['--last',width-1,'--only',*xs,'--pool',760,'--omp-steps',27,
                      '--seconds',a.retry_seconds,'--max-l1',20,'--max-coeff',3]))
             with ThreadPoolExecutor(max_workers=max(1,min(a.jobs,3))) as pool:

@@ -1,6 +1,6 @@
 import BoothMathSign
 open scoped BigOperators
-open PacSat PowerSCA.P63ColdFreshBoothBase PowerSCA.P63ColdBoothArithmetic
+open PacSat PowerSCA.ColdFreshBoothBase PowerSCA.ColdBoothArithmetic
 
 namespace PowerSCA.PartialProductModels
 

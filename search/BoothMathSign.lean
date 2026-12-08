@@ -1,6 +1,6 @@
-import P63ColdFiniteMux
+import ColdFiniteMux
 open PacSat PowerSCA.FreeCutTruth
-open PowerSCA.P63ColdFreshBoothBase PowerSCA.P63ColdFiniteMux
+open PowerSCA.ColdFreshBoothBase PowerSCA.ColdFiniteMux
 
 namespace PowerSCA.BoothMathSign
 

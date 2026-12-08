@@ -4,7 +4,7 @@
 
 The run gets a combinational AIG, the sizes and bit order of the two
 operands, and the mapping from one retained primary output to a product
-bit. The example has unsigned 32-bit operands and keeps P63 as output 0.
+bit. The example has unsigned 32-bit operands and keeps product bit 63 as output 0.
 It does not need the multiplier before ABC optimization or the discarded
 output bits. Width and output mapping are the specification, not proof
 hints. The experiment is evidence about that example, not a convergence
@@ -82,7 +82,7 @@ receipts alongside the original ones and skips previously checked pairs.
 
 The terminal check can start from any exact carry with a small enough
 window to the selected bit. The lowest columns can start from the known
-zero carry. In the P63 example, the exact carry into column 62 gives a
+zero carry. In the reference example, the exact carry into column 62 gives a
 two-bit window. The terminal check builds that modular window and checks
 its selected bit against the raw retained output.
 

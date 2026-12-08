@@ -4,7 +4,9 @@ import argparse
 import csv
 import hashlib
 import os
+import sys
 from pathlib import Path
+from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parent
 CORPORA = ('unsigned_mult_partial_out',)
@@ -33,6 +35,8 @@ def main():
     parser.add_argument('--jobs', type=positive_int, default=4, help='parallel jobs (default: 4)')
     parser.add_argument('--model', choices=('auto', 'radix8', 'radix4', 'simple'), default='auto',
                         help='partial product model (default: detect from the AIG)')
+    parser.add_argument('--no-cert', action='store_true',
+                        help='speed-first: trust the SAT solver; skip LRAT proofs and the Lean certificate/kernel audit')
     args = parser.parse_args()
 
     cases = {}
@@ -71,12 +75,14 @@ def main():
     if hashlib.sha256(aig.read_bytes()).hexdigest() != row['input_sha256']:
         parser.error(f'{aig} does not match the corpus manifest')
     env = os.environ.copy()
-    env.update(SAT_SECONDS=str(args.sat_seconds), JOBS=str(args.jobs))
-    script = ROOT / 'prove_p63.sh'
+    runner = ROOT / 'search' / 'run_with_lean.py'
+    out = Path(mkdtemp(prefix='powsca-cold.')) / 'result'
     bit = row['product_bit_0_based']
     print(f'{name}: PO{index} = product[{bit}]', flush=True)
-    os.execve(script, [str(script), str(aig), '--output-index', str(index), '--product-bit', bit,
-                      '--model', args.model], env)
+    extra = ['--no-cert'] if args.no_cert else []
+    os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
+                              '--output-index', str(index), '--product-bit', bit, '--model', args.model,
+                              '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds), *extra], env)
 
 
 if __name__ == '__main__':

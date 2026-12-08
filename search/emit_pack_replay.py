@@ -17,11 +17,11 @@ def pack_replay(n, gates, steps, start, finish, graph, lemma):
         rows.append(f'({-(1<<column)}, ⟨{array(pins)}, [{", ".join(terms)}]⟩)')
     row_text = ',\n  '.join(rows)
     return f'''
-private def packRelations : List (Int × PowerSCA.P63ColdAffineCertificate.Rel) := [
+private def packRelations : List (Int × PowerSCA.ColdAffineCertificate.Rel) := [
   {row_text}
 ]
 private theorem {lemma} (i : Nat → Bool) : total {graph} i {start} = total {graph} i {finish} := by
-  have H := PowerSCA.P63ColdAffineCertificate.traceSound {graph} i
+  have H := PowerSCA.ColdAffineCertificate.traceSound {graph} i
     (wpLinear {start}) (normal (wpLinear {finish})) packRelations
     (by native_decide) (by native_decide)
   rw [evalNormal,wpSound,wpSound] at H

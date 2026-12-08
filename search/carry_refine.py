@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 import numpy as np
 from aigio import read
 from carry_edges import Carry,Rewriter,bounds,delta,local_threshold,run_solver
-from p63_certify_sparse_carry import cone,dimacs
+from certify_sparse_carry import cone,dimacs
 from run_raw_frontier import save
 
 def state(r):

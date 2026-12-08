@@ -6,25 +6,25 @@ import json
 from pathlib import Path
 import subprocess
 from aigio import Builder,read
-from p63_certify_sparse_carry import dimacs
+from certify_sparse_carry import dimacs
 
 def build(i,row,n,G,d,solver,base_module,base_field):
     aliases=row['aliases'][:]
     if row.get('reference_sign',row['sign'])!=row['sign']:
         aliases.append([row['reference_sign'],row['sign']])
-    module=d/f'P63ColdFreshAlias{i}.lean'
+    module=d/f'ColdFreshAlias{i}.lean'
     if not aliases:
         module.write_text(f'''
-import P63ColdPairCheck
+import ColdPairCheck
 import {base_module}
-open PacSat PowerSCA.P63ColdPairCheck
-namespace PowerSCA.P63ColdFreshAlias{i}
+open PacSat PowerSCA.ColdPairCheck
+namespace PowerSCA.ColdFreshAlias{i}
 abbrev F := PowerSCA.{base_module}.{base_field}
 def pairs : List Pair := []
 theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
     F.denote i p.left = F.denote i p.right := by
   simp [pairs] at h
-end PowerSCA.P63ColdFreshAlias{i}
+end PowerSCA.ColdFreshAlias{i}
 ''')
         return
     root=0
@@ -58,12 +58,12 @@ end PowerSCA.P63ColdFreshAlias{i}
     if rc!=20:
         raise ValueError(f'row {i} solver status {rc}')
     module.write_text(f'''
-import P63TseitinLast
-import P63ColdPairCheck
+import TseitinLast
+import ColdPairCheck
 import {base_module}
 open PacSat PowerSCA.Original PowerSCA.Tseitin PowerSCA.CertifiedLRAT
-open PowerSCA.OrTree PowerSCA.P63ColdPairCheck PowerSCA.FreeCutTruth
-namespace PowerSCA.P63ColdFreshAlias{i}
+open PowerSCA.OrTree PowerSCA.ColdPairCheck PowerSCA.FreeCutTruth
+namespace PowerSCA.ColdFreshAlias{i}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 abbrev F := PowerSCA.{base_module}.{base_field}
@@ -93,7 +93,7 @@ theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
   exact (prefixDenote graphPrefix i _ b.1).trans
     ((pairSound graph p (List.all_eq_true.mp pairsOk p h) i falseBad).trans
       (prefixDenote graphPrefix i _ b.2).symm)
-end PowerSCA.P63ColdFreshAlias{i}
+end PowerSCA.ColdFreshAlias{i}
 ''')
     print(i,len(pairs),len(live),flush=True)
 
@@ -102,7 +102,7 @@ def main():
     p.add_argument('manifest',type=Path)
     p.add_argument('prefix',type=Path)
     p.add_argument('out',type=Path);p.add_argument('solver',type=Path)
-    p.add_argument('--base-module',default='P63ColdCarryCut9Final')
+    p.add_argument('--base-module',default='ColdCarryCut9Final')
     p.add_argument('--base-field',default='frontier')
     a=p.parse_args()
     d=a.out.resolve();d.mkdir(exist_ok=False,parents=True)

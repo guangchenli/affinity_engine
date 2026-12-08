@@ -1,7 +1,7 @@
-import P63ColdAffineCertificate
-import P63ColdFiniteThreshold
-import P63ColdListAlias
-import P63ColdSearchArithmetic
-import P63TseitinLast
-import P63CertifiedLRAT
+import ColdAffineCertificate
+import ColdFiniteThreshold
+import ColdListAlias
+import ColdSearchArithmetic
+import TseitinLast
+import CertifiedLRAT
 example : (2 : Nat) + 2 = 4 := rfl

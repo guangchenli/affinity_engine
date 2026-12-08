@@ -26,7 +26,7 @@ def main():
             if chk['status'] not in ('rup_checked','arithmetic_screen_checked'):break
             cnf='ColdRun_'+re.sub('[^a-zA-Z0-9_]','_','_'.join(leaf.relative_to('/tmp').parts))
             if chk['status']=='arithmetic_screen_checked':
-                use='P63FreshRawInput'
+                use='FreshRawInput'
             else:
                 use=cnf
             if a.require_compiled_lrat and use==cnf and not (out/f'{cnf}.olean').exists():

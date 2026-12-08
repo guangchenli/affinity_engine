@@ -13,6 +13,7 @@ from carry_recovery import recover
 from aigio import read
 from run_raw_frontier import HERE,load,save,stage
 from partial_product_model import MODELS
+import nocert
 
 def encode(x,path):
     return dict(x.encode(),path=path)
@@ -69,13 +70,13 @@ def main():
     if a.recovery_rounds<0:
         p.error('--recovery-rounds must be nonnegative')
     out=a.out.resolve();raw=a.raw.resolve();solver=a.solver.resolve()
-    aff=a.affine_extractor.resolve();check=HERE/'p63_screen_rup.py'
+    aff=a.affine_extractor.resolve();check=HERE/'screen_rup.py'
     out.mkdir(parents=True,exist_ok=False)
     front=out/'frontier';cand=out/'candidates';edges=out/'edges';tail=out/'tail';refine=out/'endpoint'
     layout=['--a-width',a.a_width,'--b-width',a.b_width,'--product-bit',a.product_bit,
             '--output-index',a.output_index]
     status={'sha256':sha256(raw.read_bytes()).hexdigest(),'lean_end_to_end':'not_run',
-            'external_terminal':'not_run','steps':{}}
+            'external_terminal':'not_run','cert_mode':nocert.mode(),'steps':{}}
     def run(name,path,*args,timeout=800,env=None):
         try:
             status['steps'][name]=stage(out,name,sys.executable,HERE/path,*args,timeout=timeout,env=env)

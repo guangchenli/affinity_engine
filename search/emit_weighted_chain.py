@@ -9,7 +9,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('evidence',type=Path)
     p.add_argument('out',type=Path)
-    p.add_argument('--frontier-module',default='P63FreshRawInput')
+    p.add_argument('--frontier-module',default='FreshRawInput')
     p.add_argument('--bridge-module',default='OneShotGuardBridge')
     p.add_argument('--terminal-module',default='OneShotRawTerminal')
     a=p.parse_args()
@@ -29,8 +29,8 @@ def main():
         modules.append(name)
         names.append('PowerSCA.'+name)
     s=''.join('import '+x+'\n'for x in dict.fromkeys(modules))+f'''
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric
-open PowerSCA.P63ColdCarryArithmetic PowerSCA.P63ColdLinearTrace PowerSCA.ColdSearchArithmetic
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
+open PowerSCA.ColdCarryArithmetic PowerSCA.ColdLinearTrace PowerSCA.ColdSearchArithmetic
 namespace PowerSCA.{oname}
 set_option maxHeartbeats 0
 set_option maxRecDepth 75000

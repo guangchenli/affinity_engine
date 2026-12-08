@@ -10,7 +10,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('folder',type=Path);p.add_argument('frontier',type=Path)
     p.add_argument('lo_module');p.add_argument('hi_module');p.add_argument('out',type=Path)
-    p.add_argument('--frontier-module',default='P63FreshRawInput')
+    p.add_argument('--frontier-module',default='FreshRawInput')
     a=p.parse_args()
     v=json.loads((a.folder/'receipt.json').read_text())
     src=v['source']; dst=v['dest']
@@ -24,11 +24,11 @@ def main():
     s=f'''import {a.frontier_module}
 import {a.lo_module}
 import {a.hi_module}
-import P63ColdSearchArithmetic
-import P63ColdLinearBinding
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric
-open PowerSCA.P63ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
-open PowerSCA.P63ColdLinearBinding PowerSCA.P63ColdLinearTrace
+import ColdSearchArithmetic
+import ColdLinearBinding
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
+open PowerSCA.ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
+open PowerSCA.ColdLinearBinding PowerSCA.ColdLinearTrace
 namespace PowerSCA.{name}
 set_option maxHeartbeats 700000
 set_option maxRecDepth 90000

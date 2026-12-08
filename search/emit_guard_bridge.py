@@ -14,7 +14,7 @@ def coeff(x):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('evidence',type=Path);p.add_argument('out',type=Path)
-    p.add_argument('--frontier-module',default='P63FreshRawInput')
+    p.add_argument('--frontier-module',default='FreshRawInput')
     p.add_argument('--endpoint-path',help='directory name of the selected checked refinement')
     a=p.parse_args()
     E=a.evidence.resolve()
@@ -57,10 +57,10 @@ def main():
         branches[tag]=c0,stages
     mod=a.out.stem
     s=''.join('import '+m+'\n'for m in dict.fromkeys(imports))+f'''import {a.frontier_module}
-import P63ColdSearchArithmetic
-import P63ColdLinearBinding
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric
-open PowerSCA.P63ColdCarryArithmetic PowerSCA.P63ColdLinearBinding PowerSCA.P63ColdLinearTrace
+import ColdSearchArithmetic
+import ColdLinearBinding
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
+open PowerSCA.ColdCarryArithmetic PowerSCA.ColdLinearBinding PowerSCA.ColdLinearTrace
 open PowerSCA.ColdSearchArithmetic
 namespace PowerSCA.{mod}
 set_option maxHeartbeats 0

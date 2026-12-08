@@ -4,7 +4,7 @@ import argparse,json,hashlib
 from pathlib import Path
 from aigio import Builder,read
 from carry_edges import run_solver
-from p63_certify_sparse_carry import dimacs
+from certify_sparse_carry import dimacs
 from run_raw_frontier import save
 
 MAX_TERMINAL_WIDTH = 13

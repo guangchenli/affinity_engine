@@ -44,8 +44,8 @@ def main():
             assert a0['upper']['threshold']+a0['upper']['offset']==k+1
             msg=f'''import {lower}
 import {upper}
-import P63ColdPairCheck
-open PacSat PowerSCA.P63ColdPairCheck PowerSCA.P63ColdLinearTrace
+import ColdPairCheck
+open PacSat PowerSCA.ColdPairCheck PowerSCA.ColdLinearTrace
 open PowerSCA.OrTree PowerSCA.ColdSearchArithmetic
 namespace PowerSCA.{outmod.stem}
 set_option maxHeartbeats 0

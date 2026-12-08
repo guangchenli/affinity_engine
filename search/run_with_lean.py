@@ -3,20 +3,55 @@
 
 Prove a selected retained output of an unsigned 32 × 32 multiplier.
 """
-import argparse,json,subprocess,sys
+import argparse,json,os,shutil,subprocess,sys
+from glob import glob
 from hashlib import sha256
 from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
+import nocert
 HERE=Path(__file__).resolve().parent
+REPO=HERE.parent
 
 def command(file,*args,check=True):
     return subprocess.run([sys.executable,str(HERE/file),*(str(x)for x in args)],check=check)
 
+def _tool(name,env):
+    if os.environ.get(env):return Path(os.environ[env])
+    w=shutil.which(name)
+    return Path(w) if w else None
+
+def resolve_tools(a,p):
+    """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
+    if a.solver is None:
+        a.solver=_tool('cadical','CADICAL')
+    if a.solver is None:
+        p.error('set CADICAL or --solver to the CaDiCaL executable')
+    if a.affine_extractor is None:
+        a.affine_extractor=REPO/'affine-extract'
+    if not a.affine_extractor.exists():
+        build=REPO/'build_affine.sh'
+        if build.exists():
+            subprocess.run([str(build)],cwd=str(REPO),check=True)
+    if not a.affine_extractor.exists():
+        p.error(f'cannot find or build the affine extractor at {a.affine_extractor}')
+    if a.no_cert:
+        return
+    if a.lean is None:
+        a.lean=_tool('lean','LEAN')
+    if a.lean is None:
+        p.error('set LEAN or --lean to the Lean executable, or pass --no-cert')
+    if not a.lean_path:
+        lake=Path(os.environ['PAC_SAT_LEAN_DIR']) if os.environ.get('PAC_SAT_LEAN_DIR') else REPO/'toolchain'
+        core=lake/'.lake/build/lib/lean'
+        if not (core/'PacSat.olean').exists():
+            p.error(f'build the bundled toolchain first: (cd {lake} && lake build), or set PAC_SAT_LEAN_DIR')
+        a.lean_path=[REPO/'lean-foundation',core]+sorted(Path(x) for x in glob(str(lake/'.lake/packages/*/.lake/build/lib/lean')))
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('raw',type=Path);p.add_argument('--solver',type=Path,required=True)
-    p.add_argument('--affine-extractor',type=Path,required=True);p.add_argument('--lean',type=Path,required=True)
+    p.add_argument('raw',type=Path);p.add_argument('--solver',type=Path)
+    p.add_argument('--affine-extractor',type=Path);p.add_argument('--lean',type=Path)
     p.add_argument('--lean-path',type=Path,action='append',default=[])
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--product-bit',type=int,choices=range(64),metavar='0..63')
@@ -29,11 +64,16 @@ def main():
     p.add_argument('--lean-seconds',type=int,default=225)
     p.add_argument('--lean-memory-mib',type=int,default=4160)
     p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed cold receipts')
+    p.add_argument('--no-cert',action='store_true',help='speed-first: trust the SAT solver and skip LRAT proof emission/checking and the Lean certificate/kernel audit')
     a=p.parse_args()
     if a.solver_seconds <= 0:p.error('--solver-seconds must be positive')
     if a.jobs <= 0:p.error('--jobs must be positive')
     if a.recovery_rounds < 0:p.error('--recovery-rounds must be nonnegative')
+    if a.no_cert:
+        nocert.enable()
+    resolve_tools(a,p)
     raw=a.raw.resolve();d=a.out.resolve()
+    print(f'Proof output: {d}',flush=True)
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     cold=d/'cold'
     if a.resume_lean:
@@ -75,6 +115,15 @@ def main():
         p.error(f'no completed search to resume; see {cold}/status.json')
     if not a.resume_lean:
         result.check_returncode()
+    if a.no_cert:
+        # Search closed on solver-trusted screens; no LRAT or Lean is produced.
+        evidence['cert_mode']='none'
+        evidence['lean_end_to_end']='skipped_no_cert'
+        evidence.update(product_bit=target,output_index=order)
+        (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')
+        print(f'no-cert: PO{order} = product[{target}] search closed (solver-trusted); '
+              f'no certificate produced.',file=sys.stderr)
+        return 0
     # The search gives an index of proved edges; the assembler reads its receipts
     # rather than any saved cut IDs, guard IDs or case-specific proof artifacts.
     if a.resume_lean:

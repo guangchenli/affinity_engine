@@ -19,8 +19,8 @@ def check_artifact(folder,out,raw):
     root=r.get('root',r.get('query',{}).get('root'))
     if root is None: raise ValueError(f'Missing root: {folder}')
     src=out/f'{name}.lean'
-    src.write_text(f'''import P63TseitinLast
-import P63FreeCutTruth
+    src.write_text(f'''import TseitinLast
+import FreeCutTruth
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.Tseitin PowerSCA.CertifiedLRAT
 namespace PowerSCA.{name}
 set_option maxHeartbeats 0

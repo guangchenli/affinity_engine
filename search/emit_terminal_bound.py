@@ -37,15 +37,15 @@ def main():
     wc=list(enumerate(r['word']))
     name=f'PowerSCA.{cnf}'
     S=f'''import {cnf}
-import P63ColdSearchArithmetic
-import P63ColdModularWeights
-import P63ColdLinearBinding
-import P63ColdPairCheck
-import P63ColdAffineCertificate
-open PacSat PowerSCA.FreeCutTruth PowerSCA.P63WeightedTraceGeneric PowerSCA.Original
-open PowerSCA.P63ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
-open PowerSCA.P63ColdModularWeights PowerSCA.P63ColdLinearTrace PowerSCA.P63ColdLinearBinding
-open PowerSCA.P63ColdPairCheck
+import ColdSearchArithmetic
+import ColdModularWeights
+import ColdLinearBinding
+import ColdPairCheck
+import ColdAffineCertificate
+open PacSat PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric PowerSCA.Original
+open PowerSCA.ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
+open PowerSCA.ColdModularWeights PowerSCA.ColdLinearTrace PowerSCA.ColdLinearBinding
+open PowerSCA.ColdPairCheck
 namespace PowerSCA.{mod}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000
