@@ -76,7 +76,9 @@ def main():
     layout=['--a-width',a.a_width,'--b-width',a.b_width,'--product-bit',a.product_bit,
             '--output-index',a.output_index]
     status={'sha256':sha256(raw.read_bytes()).hexdigest(),'lean_end_to_end':'not_run',
-            'external_terminal':'not_run','cert_mode':nocert.mode(),'steps':{}}
+            'external_terminal':'not_run','cert_mode':nocert.mode(),
+            'input_widths':[a.a_width,a.b_width],'product_bit':a.product_bit,
+            'output_index':a.output_index,'steps':{}}
     def run(name,path,*args,timeout=800,env=None):
         try:
             status['steps'][name]=stage(out,name,sys.executable,HERE/path,*args,timeout=timeout,env=env)

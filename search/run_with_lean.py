@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Single entrypoint: cold external search, generated Lean sources, kernel gate.
 
-Prove a selected retained output of an unsigned 32 × 32 multiplier.
+Prove a selected retained output of an unsigned A × B multiplier.
 """
 import argparse,json,os,shutil,subprocess,sys
 from glob import glob
@@ -54,7 +54,9 @@ def main():
     p.add_argument('--affine-extractor',type=Path);p.add_argument('--lean',type=Path)
     p.add_argument('--lean-path',type=Path,action='append',default=[])
     p.add_argument('--out',type=Path,required=True)
-    p.add_argument('--product-bit',type=int,choices=range(64),metavar='0..63')
+    p.add_argument('--a-width',type=int,help='width of input operand A (default: 32 for a new search)')
+    p.add_argument('--b-width',type=int,help='width of input operand B (default: 32 for a new search)')
+    p.add_argument('--product-bit',type=int,metavar='N',help='product bit to prove (default: A width + B width - 1)')
     p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
     p.add_argument('--jobs',type=int,default=4)
     p.add_argument('--solver-seconds',type=int,default=16)
@@ -69,6 +71,8 @@ def main():
     if a.solver_seconds <= 0:p.error('--solver-seconds must be positive')
     if a.jobs <= 0:p.error('--jobs must be positive')
     if a.recovery_rounds < 0:p.error('--recovery-rounds must be nonnegative')
+    if a.a_width is not None and a.a_width <= 0:p.error('--a-width must be positive')
+    if a.b_width is not None and a.b_width <= 0:p.error('--b-width must be positive')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)
@@ -78,21 +82,27 @@ def main():
     cold=d/'cold'
     if a.resume_lean:
         spec=json.loads((cold/'frontier/summary.json').read_text())
+        na,nb=spec['input_widths']
         target=spec['product_bit']
         order=spec['output_index']
-        if a.product_bit not in (None,target) or a.output_index not in (None,order):
-            p.error('output selection does not match the saved search')
+        if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
+                a.product_bit not in (None,target) or a.output_index not in (None,order)):
+            p.error('operand widths or output selection do not match the saved search')
         if a.model not in ('auto',spec.get('model','radix8')):
             p.error('partial product model does not match the saved search')
     else:
-        target=63 if a.product_bit is None else a.product_bit
+        na=32 if a.a_width is None else a.a_width
+        nb=32 if a.b_width is None else a.b_width
+        target=na+nb-1 if a.product_bit is None else a.product_bit
         order=0 if a.output_index is None else a.output_index
     n,_,outputs=read(raw)
-    if n!=64 or not 0<=order<len(outputs):
-        p.error('expected 64 inputs and an output index present in the AIG')
+    if n!=na+nb or not 0<=order<len(outputs):
+        p.error(f'expected {na+nb} inputs for {na} × {nb} and an output index present in the AIG')
+    if not 0<=target<na+nb:
+        p.error(f'product bit must be in 0..{na+nb-1} for {na} × {nb}')
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
-        result=command('run_cold_search.py',raw,'--a-width',32,'--b-width',32,'--product-bit',target,'--output-index',order,
+        result=command('run_cold_search.py',raw,'--a-width',na,'--b-width',nb,'--product-bit',target,'--output-index',order,
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',cold,
                 '--recovery-rounds',a.recovery_rounds,
@@ -103,6 +113,9 @@ def main():
     evidence=json.loads((cold/'status.json').read_text())
     if evidence['sha256']!=sha256(raw.read_bytes()).hexdigest():
         p.error('the external result was not linked to this raw AIG')
+    if (evidence.get('input_widths',[na,nb])!=[na,nb] or
+            evidence.get('product_bit',target)!=target or evidence.get('output_index',order)!=order):
+        p.error('the external result does not match the requested operand widths and output selection')
     if evidence['external_terminal']!='screened':
         if evidence['external_terminal'] in ('unclosed','no_certified_exact_terminal_carry',
                                              'no_exact_carry_in_terminal_window'):
@@ -119,7 +132,7 @@ def main():
         # Search closed on solver-trusted screens; no LRAT or Lean is produced.
         evidence['cert_mode']='none'
         evidence['lean_end_to_end']='skipped_no_cert'
-        evidence.update(product_bit=target,output_index=order)
+        evidence.update(input_widths=[na,nb],product_bit=target,output_index=order)
         (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')
         print(f'no-cert: PO{order} = product[{target}] search closed (solver-trusted); '
               f'no certificate produced.',file=sys.stderr)
@@ -147,7 +160,7 @@ def main():
               file=sys.stderr)
         return 2
     evidence['lean_end_to_end']='audited'
-    evidence.update(product_bit=target,output_index=order)
+    evidence.update(input_widths=[na,nb],product_bit=target,output_index=order)
     evidence['audit_theorem']=m['audit_theorem']
     evidence['lean_audit']=str(replay/'lean-audit/index.json')
     (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')

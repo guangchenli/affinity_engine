@@ -3,19 +3,27 @@
 import argparse
 from pathlib import Path
 from partial_product_model import MODELS, STRIDE, row_count, row_width
+from cold_booth_splice import operand_layout
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('out',type=Path)
     p.add_argument('--fresh-input-module')
-    p.add_argument('--product-bit',type=int,choices=range(64),default=63)
+    p.add_argument('--a-width',type=int,default=32)
+    p.add_argument('--b-width',type=int,default=32)
+    p.add_argument('--product-bit',type=int)
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args()
-    if (a.product_bit!=63 or a.model!='radix8') and not a.fresh_input_module:
+    if a.a_width<=0 or a.b_width<=0:
+        p.error('operand widths must be positive')
+    target=a.a_width+a.b_width-1 if a.product_bit is None else a.product_bit
+    if not 0<=target<a.a_width+a.b_width:
+        p.error(f'product bit must be in 0..{a.a_width+a.b_width-1}')
+    if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')
-    w=32
-    n=row_count(a.model,w)
+    recoder_width,data_width,x_offset,_=operand_layout(a.a_width,a.b_width,a.swap_operands)
+    n=row_count(a.model,recoder_width)
     stride=STRIDE[a.model]
     digit,overlap,product_columns={
         'radix8':('digit','overlap','productColumns'),
@@ -24,7 +32,6 @@ def main():
     }[a.model]
     extra='import PartialProductModels\n' if a.model!='radix8' else ''
     model_open='open PowerSCA.PartialProductModels\n' if extra else ''
-    x_offset=w if a.swap_operands else 0
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
     tail='PowerSCA.ColdFrontierOrigin'
@@ -52,14 +59,14 @@ private theorem r{j} (i : Nat → Bool) :
   rw [signedValue]
   change (2:Int)^{stride*j} *
     (wh F i {x}.aliases + bi (F.denote i {x}.sign) -
-     {1<<row_width(a.model,w)} * bi (F.denote i {x}.sign)) = _
+     {1<<row_width(a.model,data_width)} * bi (F.denote i {x}.sign)) = _
   rw [{x}.valSigned i, {x}.digitEq i]
   norm_num <;> ring
 '''
     s+='def grouped : Linear := '+' ++ '.join(f'({x})'for x in rterm)+'\n'
     s+=f'''
-abbrev M := ({1<<(a.product_bit+1)}:Nat)
-abbrev product (i : Nat → Bool) := inputNat i 0 {w} * inputNat i {w} {w}
+abbrev M := ({1<<(target+1)}:Nat)
+abbrev product (i : Nat → Bool) := inputNat i 0 {a.a_width} * inputNat i {a.a_width} {a.b_width}
 
 private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
@@ -69,22 +76,22 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
   norm_num [{overlap},aInput,bval]
 
 '''
-    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat (inputNat i {x_offset} {w}) := by
+    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat (inputNat i {x_offset} {recoder_width}) := by
   unfold word
 '''
-    pad=stride*n-w
+    pad=stride*n-recoder_width
     if pad:
-        s+=f'  rw [show ({stride*n}:Nat) = {w}'+ '+1'*pad+' by decide'+ ',Finset.sum_range_succ'*pad+']\n'
+        s+=f'  rw [show ({stride*n}:Nat) = {recoder_width}'+ '+1'*pad+' by decide'+ ',Finset.sum_range_succ'*pad+']\n'
         for k in range(pad):
-            s+=f'  have X{k} : bval (aInput i) ({w}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
+            s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
         s+='  simp only ['+', '.join(f'X{k}' for k in range(pad))+', zero_mul, add_zero]\n'
     s+=f'''
-  change (∑ j ∈ Finset.range {w}, bval (aInput i) j * (2:Int)^j) =
-    ((∑ j ∈ Finset.range {w}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
+  change (∑ j ∈ Finset.range {recoder_width}, bval (aInput i) j * (2:Int)^j) =
+    ((∑ j ∈ Finset.range {recoder_width}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
   push_cast
   apply Finset.sum_congr rfl
   intro k hk
-  have h : k < {w} := Finset.mem_range.mp hk
+  have h : k < {recoder_width} := Finset.mem_range.mp hk
   simp only [bval,aInput,if_pos h,bitN,zero_add]
   cases i (2*({x_index})) <;> rfl
 

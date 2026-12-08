@@ -28,7 +28,7 @@ def main():
     parser.add_argument('--list', action='store_true', help='list examples and their output mappings')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--output-index', type=int, help='select a retained AIG port (default: 0)')
-    selection.add_argument('--product-bit', type=int, choices=range(64), metavar='0..63',
+    selection.add_argument('--product-bit', type=int, metavar='N',
                            help='select the retained port for this product bit')
     parser.add_argument('--sat-seconds', type=positive_int, default=16,
                         help='SAT time limit in seconds for edges, tail and terminal (default: 16)')
@@ -60,6 +60,17 @@ def main():
     if name not in cases:
         parser.error(f'unknown example {args.example!r}; use --list')
     outputs = cases[name]
+    geometries = {(int(row['a_width']), int(row['b_width'])) for row in outputs.values()}
+    if len(geometries) != 1:
+        parser.error(f'{name} has inconsistent operand widths in the corpus manifest')
+    a_width, b_width = geometries.pop()
+    if a_width <= 0 or b_width <= 0:
+        parser.error(f'{name} has invalid operand widths in the corpus manifest')
+    if any(row['signed_a'].strip().lower() != 'false' or
+           row['signed_b'].strip().lower() != 'false' for row in outputs.values()):
+        parser.error(f'{name} is signed; only unsigned multipliers are supported')
+    if args.product_bit is not None and not 0 <= args.product_bit < a_width + b_width:
+        parser.error(f'product bit must be in 0..{a_width + b_width - 1} for {name}')
     if args.product_bit is None:
         index = 0 if args.output_index is None else args.output_index
         if index not in outputs:
@@ -81,6 +92,7 @@ def main():
     print(f'{name}: PO{index} = product[{bit}]', flush=True)
     extra = ['--no-cert'] if args.no_cert else []
     os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
+                              '--a-width', str(a_width), '--b-width', str(b_width),
                               '--output-index', str(index), '--product-bit', bit, '--model', args.model,
                               '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds), *extra], env)
 

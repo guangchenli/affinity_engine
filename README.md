@@ -21,14 +21,23 @@ python3 run_example.py radix4-area_speed-low
 python3 run_example.py simple-area-p8
 ```
 
-选择脚本根据清单匹配输出端口与乘积位并核对文件哈希。可以指定 `--output-index` 或 `--product-bit`，两者都从 0 开始。省略时选 PO0。运行自己的 AIG 时，显式指定对应关系：
+选择脚本根据清单匹配输出端口与乘积位并核对文件哈希。可以指定 `--output-index` 或 `--product-bit`，两者都从 0 开始。省略时选 PO0。运行自己的 AIG 时，显式指定两个连续、按 LSB 优先排列的无符号操作数宽度和输出对应关系：
 
 ```bash
 python3 search/run_with_lean.py your-input.aig --out /tmp/powsca-out \
-    --output-index 1 --product-bit 29
+    --a-width 32 --b-width 32 --output-index 1 --product-bit 29
 ```
 
-省略输出选择时沿用 PO0 对应第 63 位的默认值。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。
+例如对仓库内 `examples/unsigned_irregular_shape` 的 16×16 全输出 AIG 验证第 8 位（先使用无证书模式）：
+
+```bash
+python3 search/run_with_lean.py \
+  examples/unsigned_irregular_shape/and-16x16.aig \
+  --out /tmp/powsca-16-p8 --a-width 16 --b-width 16 \
+  --output-index 8 --product-bit 8 --model simple --no-cert
+```
+
+省略输出选择时使用 PO0，乘积位默认为 `A宽度+B宽度-1`。新搜索省略操作数宽度时为兼容旧用法沿用 32×32；其他宽度需显式传入 `--a-width` 和 `--b-width`。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。
 
 ### 无证书（speed-first）模式
 给 `run_with_lean.py` 或 `run_example.py` 加 `--no-cert` 可让搜索优先速度：SAT 筛选不再写/检查 LRAT（求解器的 UNSAT 直接采信），并且完全跳过 Lean 源码生成与内核审计。搜索决策与证书模式一致，但**不产生任何证书**——闭合只表示「求解器说 UNSAT」，不能算证明。
@@ -45,7 +54,7 @@ python3 run_example.py simple-area-p8 --no-cert
 - `cold/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
 - 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `PowerSCA.OneShotEndToEnd.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
 - `--no-cert` 模式不产生证明：搜索仅采信求解器的 UNSAT，`status.json` 的 `cert_mode` 为 `none`、`lean_end_to_end` 为 `skipped_no_cert`，不能据此认为证明通过。
-- 证明规格是 **unsigned 32×32**，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 63 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
+- 证明规格是 **unsigned A×B**，A、B 为任意正宽度且可以不同，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 `A+B-1` 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
 - Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
 - 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `cold/terminal/result.json`。
 - 初次搜索未闭合时，程序会尝试补搜断档附近的区间进位。区间细化得到精确进位后，程序会用它继续验证后续候选，并在有新的终端进位时重试输出检查。默认最多进行 4 轮。可给 `run_with_lean.py` 加 `--recovery-rounds 0` 来跳过这一步。恢复过程的日志名以 `recovery-` 开头。
@@ -56,10 +65,11 @@ python3 run_example.py simple-area-p8 --no-cert
 
 ### 从完整乘法器构建普通部分积样例
 
-`examples/unsigned_mult_partial_out` 中的 `simple-area-p8/p27/p63` 是从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令可以在新的目录复建。输入文件的 64 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。
+`examples/unsigned_mult_partial_out` 中的 `simple-area-p8/p27/p63` 是从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令展示如何从仓库内的 33×33 全输出样例构建新的裁剪样例。输入文件的 `A+B` 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。操作数宽度可用 `--a-width` 和 `--b-width` 指定（默认均为 32）。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。将 ABC 可执行文件的位置设在 `ABC` 环境变量中：
 
 ```bash
 python3 search/build_simple_examples.py \
-  ~/development/dc_synth/aigs_32/area/optimize_for_area__mult_arch_and__adder_radix_2.aig \
-  --abc ~/development/abc/abc --out /tmp/simple-pp-examples --bits 8 27 63
+  examples/unsigned_irregular_shape/simple-33x33.aig \
+  --abc "$ABC" --out /tmp/simple-pp-examples \
+  --a-width 33 --b-width 33 --bits 8 32 65
 ```

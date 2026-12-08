@@ -25,8 +25,12 @@ def main():
     out.mkdir(exist_ok=False,parents=True)
     floor=load(E/'frontier/summary.json')
     bit,order=floor['product_bit'],floor['output_index']
-    if floor['input_widths']!=[32,32] or not 0<=bit<64:
-        p.error('Lean arithmetic assembly expects unsigned 32 × 32 and a product bit in 0..63')
+    na,nb=floor['input_widths']
+    if na<=0 or nb<=0 or not 0<=bit<na+nb:
+        p.error('invalid unsigned operand widths or product bit in the frontier summary')
+    raw_n,_,raw_outputs=read(src)
+    if raw_n!=na+nb or not 0<=order<len(raw_outputs):
+        p.error('operand widths or output selection disagree with the raw AIG')
     sha=hashlib.sha256(src.read_bytes()).hexdigest()
     if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
     W=E/'frontier/weighted-frontiers.json'
@@ -49,13 +53,14 @@ def main():
     ir=out/'arithmetic-rows.json'
     rows=load(E/'frontier/row-aliases.json')
     n,gates,_=read(ar)
+    if n!=na+nb:p.error('operand widths disagree with the augmented AIG')
     builder=Builder(n)
     builder.gates=gates[:]
     builder.canon={gate:2*(n+i+1) for i,gate in enumerate(gates)}
     swapped=floor.get('swap_operands',False)
     math_rows=floor.get('math_sign_rows',[])
     model=floor.get('model','radix8')
-    references=make_rows(builder,32,32,swapped,math_rows,model)
+    references=make_rows(builder,na,nb,swapped,math_rows,model)
     if builder.gates!=gates:
         raise ValueError('Booth reference gates are missing from the augmented AIG')
     # Rows above the selected bit vanish modulo 2^(bit+1). Keep their
@@ -84,11 +89,11 @@ def main():
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',32,'--b-width',32,
+    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',na,'--b-width',nb,
         '--base-module','FreshRawInput','--base-field','F',
         *swap_args,'--model',model,'--math-sign-rows',*math_rows)
     invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','FreshRawInput',
-        '--product-bit',bit,'--model',model,*swap_args)
+        '--a-width',na,'--b-width',nb,'--product-bit',bit,'--model',model,*swap_args)
     top=out/'OneShotEndToEnd.lean'
     top.write_text(f'''import OneShotWeightedChain
 import OneShotInputSpec
@@ -112,8 +117,8 @@ theorem exact (i : Nat → Bool) :
 #print axioms exact
 end PowerSCA.OneShotEndToEnd
 ''')
-    desc=dict(source_sha256=sha,entry=str(top),roots=[str(out),str(ro)],
-              audit_theorem='PowerSCA.OneShotEndToEnd.exact',
+    desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
+              entry=str(top),roots=[str(out),str(ro)],audit_theorem='PowerSCA.OneShotEndToEnd.exact',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
     (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
     print(json.dumps(desc,indent=2))

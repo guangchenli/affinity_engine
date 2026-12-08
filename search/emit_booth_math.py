@@ -107,7 +107,7 @@ theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat (inputNat i {data} {nb}
     # Use local numeral expansions to prevent recursor reduction of AIG data.
     s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
     s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
-    s+='  norm_num [show bi false = 0 by decide]\n  ring\n'
+    s+='  norm_num [show bi false = 0 by decide] <;> ring\n'
     for j,k in {'radix8':[(2,1),(4,2)],'radix4':[(2,1)],'simple':[]}[model]:
         s+=f'''
 theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by

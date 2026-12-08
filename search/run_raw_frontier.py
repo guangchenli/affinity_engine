@@ -139,6 +139,8 @@ def main():
     a=p.parse_args()
     for prop in ('raw','solver','affine_extractor','checker','out'):
         setattr(a,prop,getattr(a,prop).resolve())
+    if a.a_width<=0 or a.b_width<=0:
+        p.error('operand widths must be positive')
     if not 0<=a.product_bit<a.a_width+a.b_width:
         p.error('product bit is outside declared unsigned multiplication width')
     n,_,po=read(a.raw)
