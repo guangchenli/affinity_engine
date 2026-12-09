@@ -51,7 +51,7 @@ python3 run_example.py simple-area-p8 --no-cert
 - Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
 - 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `cold/terminal/result.json`。
 - 初次搜索未闭合时，程序会尝试补搜断档附近的区间进位。区间细化得到精确进位后，程序会用它继续验证后续候选，并在有新的终端进位时重试输出检查。默认最多进行 4 轮。可给 `run_with_lean.py` 加 `--recovery-rounds 0` 来跳过这一步。恢复过程的日志名以 `recovery-` 开头。
-- 算法细节见 `search/PROOF_DESIGN.md`，分阶段入口见 `search/README.md`。
+- 从二进制乘法入门，见 [端到端算法原理导读](docs/algorithm-overview.md)。长进位边的实现细节见 [前缀进位恢复专题](docs/cold-carry-recovery.md)，分阶段入口见 [搜索说明](search/README.md)。
 
 ### 输出目录与恢复
 如果一次运行已完成外部搜索，可用 `python3 search/run_with_lean.py 原始输入.aig --out /tmp/原输出目录 --resume-lean` 恢复。程序从已有搜索记录读取输出索引和乘积位，并在该目录下新建子目录重新生成、构建和审计证明。顶层 `status.json` 的 `lean_audit` 指向实际审计索引。
