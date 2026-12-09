@@ -1,0 +1,118 @@
+{
+  "cases": {
+    "__unit__": {
+      "expected": "pass",
+      "l1": "pass"
+    },
+    "irr-and-16x16-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 0.9,
+      "tag": "irregular-and"
+    },
+    "irr-and-16x16-b31": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 55.3,
+      "tag": "irregular-and"
+    },
+    "irr-and-16x16-b8": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 5.1,
+      "tag": "irregular-and"
+    },
+    "irr-and-64x64-b127": {
+      "expected": "fail",
+      "l2": "fail",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 269.1,
+      "tag": "irregular-and-huge"
+    },
+    "irr-radix4-4x3-swapped-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 8.3,
+      "tag": "irregular-radix4-swap"
+    },
+    "irr-radix4-4x3-swapped-b6": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 2.0,
+      "tag": "irregular-radix4-swap"
+    },
+    "irr-simple-1x1-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 7.7,
+      "tag": "irregular-simple"
+    },
+    "irr-simple-2x63-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 0.6,
+      "tag": "irregular-simple-rect"
+    },
+    "irr-simple-2x63-b64": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 2.6,
+      "tag": "irregular-simple-rect"
+    },
+    "radix4-area-low:po0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 4.1,
+      "tag": "corpus-radix4"
+    },
+    "simple-area-p27:po0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 43.7,
+      "tag": "corpus-simple"
+    },
+    "simple-area-p63:po0": {
+      "expected": "fail",
+      "l2": "timeout",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 180.1,
+      "tag": "corpus-simple-high"
+    },
+    "simple-area-p8:po0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 45.8,
+      "tag": "corpus-simple-golden"
+    }
+  },
+  "generated": "2026-12-09T19:15:39",
+  "last_expected": "fail",
+  "last_suite": "full",
+  "solver_seconds": 16,
+  "timeout": 1200,
+  "version": 1
+}

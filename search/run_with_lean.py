@@ -30,7 +30,7 @@ def resolve_tools(a,p):
     if a.affine_extractor is None:
         a.affine_extractor=REPO/'affine-extract'
     if not a.affine_extractor.exists():
-        build=REPO/'build_affine.sh'
+        build=REPO/'scripts'/'build_affine.sh'
         if build.exists():
             subprocess.run([str(build)],cwd=str(REPO),check=True)
     if not a.affine_extractor.exists():

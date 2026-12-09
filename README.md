@@ -1,16 +1,17 @@
 # AffinityEngine：裁剪 AIG 自动证明程序
-本包把**证明程序**与历史证明证书分开。包括 Python 搜索与 Lean 代码生成器、可单独构建的 C++ 局部压缩器识别器、Lean 共用检查模块、依赖定义、样例，以及算法说明。历史切点、guard、LRAT、最终定理的 .olean 和逐例配置均不作为运行输入，也未随本包附带。共用 Lean 检查模块以源码形式随包提供，运行前需用 `./build_foundation.sh` 一次性编译为 .olean（该产物不入库）；之后每次运行只重新生成并编译本例定理。
+本包把**证明程序**与历史证明证书分开。包括 Python 搜索与 Lean 代码生成器、可单独构建的 C++ 局部压缩器识别器、Lean 共用检查模块、依赖定义、样例，以及算法说明。历史切点、guard、LRAT、最终定理的 .olean 和逐例配置均不作为运行输入，也未随本包附带。共用 Lean 检查模块以源码形式随包提供，运行前需用 `scripts/build.sh` 一次性编译为 .olean（该产物不入库）；之后每次运行只重新生成并编译本例定理。
 
 ## 依赖与运行
 在 Linux x86-64 上使用 Python 3.10+、C++20 编译器、GMP C++ 开发库、zstd、CaDiCaL、Lean/Lake **4.31.0**。PacSat 源码与 mathlib 依赖锁文件在 `toolchain/`。CaDiCaL 测试版本对应提交 `14593f819cb242082b127396218bd60889409737`。Lean 的核心依赖中部分为同版本预编译的 .olean；本包不是全部依赖的纯源码发行版。
 
 ```bash
-(cd toolchain && lake exe cache get && lake build)
-./build_foundation.sh
+scripts/build.sh                       # toolchain + foundation + affine extractor
 python3 run_example.py radix8-area_speed-high
 ```
 
-直接入口是 `python3 search/run_with_lean.py`。它会自动识别 CaDiCaL、Lean 与 `affine-extract`（缺失时自动运行 `./build_affine.sh` 构建），并从 `toolchain/` 汇出 Lean 依赖路径；也可用环境变量 `LEAN`、`CADICAL`、`PAC_SAT_LEAN_DIR` 覆盖。并发用 `--jobs`（默认 4），SAT 单次时限用 `--solver-seconds`（正整数秒，默认 16）。每次运行打印输出目录；`--out` 必须位于 /tmp 且尚不存在。完整参数见 `python3 search/run_with_lean.py --help`。
+`scripts/build.sh` 是统一构建入口：默认依次构建 Lean/Lake toolchain、foundation .olean 和 `affine-extract`，也可只构建单项（`scripts/build.sh toolchain|foundation|affine`），已存在的产物默认跳过（`-f` 强制重建）。
+
+直接入口是 `python3 search/run_with_lean.py`。它会自动识别 CaDiCaL、Lean 与 `affine-extract`（缺失时自动运行 `scripts/build_affine.sh` 构建），并从 `toolchain/` 汇出 Lean 依赖路径；也可用环境变量 `LEAN`、`CADICAL`、`PAC_SAT_LEAN_DIR` 覆盖。并发用 `--jobs`（默认 4），SAT 单次时限用 `--solver-seconds`（正整数秒，默认 16）。每次运行打印输出目录；`--out` 必须位于 /tmp 且尚不存在。完整参数见 `python3 search/run_with_lean.py --help`。
 
 选择 `examples/unsigned_mult_partial_out` 中的例子并自动创建输出目录：
 

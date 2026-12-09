@@ -1,0 +1,125 @@
+{
+  "source": "revsca-aigs",
+  "cases": [
+    {
+      "name": "signed-genmul_4x4_signed",
+      "aig": "signed-genmul_4x4_signed.aig",
+      "source": "genmul_4x4_signed.aig",
+      "input_sha256": "1f82536fc58712f5a3740354427e4ff008f83e5ab692418199df036813fcd9a4",
+      "and_gates": 109,
+      "a_width": 4,
+      "b_width": 4,
+      "output_bits": [
+        4,
+        5,
+        6,
+        7
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_16bit-BP-AR-BL",
+      "aig": "signed-bms_signed_multipliers_16bit-BP-AR-BL.aig",
+      "source": "bms/signed_multipliers/16bit-BP-AR-BL.aig",
+      "input_sha256": "6cb1d89c23b058c68f29b8f73ae253a14dd5bfd5be5025384a8d097859555680",
+      "and_gates": 2372,
+      "a_width": 16,
+      "b_width": 16,
+      "output_bits": [
+        16,
+        30,
+        31
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_16bit-SP-AR-BL",
+      "aig": "signed-bms_signed_multipliers_16bit-SP-AR-BL.aig",
+      "source": "bms/signed_multipliers/16bit-SP-AR-BL.aig",
+      "input_sha256": "aa693a178b4a1dd45511543bd33745a7037ba0252e66713cc2868978add66ce5",
+      "and_gates": 2795,
+      "a_width": 16,
+      "b_width": 16,
+      "output_bits": [
+        16,
+        30,
+        31
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_16bit-SP-WT-CL",
+      "aig": "signed-bms_signed_multipliers_16bit-SP-WT-CL.aig",
+      "source": "bms/signed_multipliers/16bit-SP-WT-CL.aig",
+      "input_sha256": "08f2454cc328757c7368090f2264c2a7aa1e71ddcb369391025e6ba379fcd023",
+      "and_gates": 3635,
+      "a_width": 16,
+      "b_width": 16,
+      "output_bits": [
+        16,
+        30,
+        31
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_16bit-BP-CT-BK",
+      "aig": "signed-bms_signed_multipliers_16bit-BP-CT-BK.aig",
+      "source": "bms/signed_multipliers/16bit-BP-CT-BK.aig",
+      "input_sha256": "99d8baecf14c7ef6a148dc4ef6cad8d396d31459070da933c512729a3f80d742",
+      "and_gates": 2158,
+      "a_width": 16,
+      "b_width": 16,
+      "output_bits": [
+        16,
+        30,
+        31
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_32bit-BP-AR-BL",
+      "aig": "signed-bms_signed_multipliers_32bit-BP-AR-BL.aig",
+      "source": "bms/signed_multipliers/32bit-BP-AR-BL.aig",
+      "input_sha256": "6b2cac6b208b0881372a7a968b522225f053b9e27073e6d2d50280bda818eb4d",
+      "and_gates": 9396,
+      "a_width": 32,
+      "b_width": 32,
+      "output_bits": [
+        32,
+        62,
+        63
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    },
+    {
+      "name": "signed-bms_signed_multipliers_32bit-SP-AR-BL",
+      "aig": "signed-bms_signed_multipliers_32bit-SP-AR-BL.aig",
+      "source": "bms/signed_multipliers/32bit-SP-AR-BL.aig",
+      "input_sha256": "886ecaf5bdecc09d9c35c35a37f9bab0309fe4393098acda1601b52e9d5d57b2",
+      "and_gates": 11752,
+      "a_width": 32,
+      "b_width": 32,
+      "output_bits": [
+        32,
+        62,
+        63
+      ],
+      "signed_a": true,
+      "signed_b": true,
+      "stratum": "signed"
+    }
+  ]
+}

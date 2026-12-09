@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""End-to-end regression harness for AffinityEngine.
+
+Layers:
+  l1  unit tests under tests/test_*.py
+  l2  end-to-end search folded through the no-cert screen
+  l3  end-to-end certified search plus LRAT and an independent Lean audit
+
+Suites:
+  --fast  the short, currently-passing set (default)
+  --full  the whole catalog, including the long-running corpus cases
+
+Only cases whose catalog expectation is 'pass' run by default; pass
+--expected fail or --expected all to exercise the rest explicitly. Every
+case is compared against --expected and against the frozen baseline.
+"""
+import argparse
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+SEARCH = REPO / 'search'
+CATALOG = HERE / 'regression_cases.json'
+BASELINE = HERE / 'baseline.json'
+LAYERS = ('l1', 'l2', 'l3')
+SUITE_DEFAULTS = {'fast': {'solver_seconds': 8, 'timeout': 180},
+                  'full': {'solver_seconds': 16, 'timeout': 1200}}
+
+def load_catalog():
+    return json.loads(CATALOG.read_text())
+
+def expand_corpora(catalog):
+    overrides = catalog.get('corpus_overrides', {})
+    corpus_defaults = catalog.get('corpora', {})
+    cases = {}
+    for csv_path in sorted((REPO / 'examples').glob('*/outputs.csv')):
+        corpus = csv_path.parent.name
+        over_base = corpus_defaults.get(corpus, {})
+        with csv_path.open(encoding='utf-8-sig', newline='') as f:
+            for row in csv.DictReader(f):
+                cid = f"{row['case']}:po{row['po_index_0_based']}"
+                per_id = overrides.get(cid, {})
+                over = dict(over_base)
+                over.update(per_id)
+                cases[cid] = {
+                    'id': cid,
+                    'aig': str(Path('examples') / corpus / row['aig']),
+                    'a_width': int(row['a_width']),
+                    'b_width': int(row['b_width']),
+                    'output_index': int(row['po_index_0_based']),
+                    'product_bit': int(row['product_bit_0_based']),
+                    'signed_a': row.get('signed_a', 'False').strip().lower() == 'true',
+                    'signed_b': row.get('signed_b', 'False').strip().lower() == 'true',
+                    'model': over.get('model', 'auto'),
+                    'tiers': over.get('tiers', ['full']),
+                    'l3': over.get('l3', False),
+                    'expected': over.get('expected', 'pass'),
+                    'tag': over.get('tag', corpus),
+                }
+    return cases
+
+def build_cases(mode):
+    catalog = load_catalog()
+    cases = {}
+    for entry in catalog['irregular']:
+        cases[entry['id']] = dict(entry)
+    for cid, entry in expand_corpora(catalog).items():
+        if cid not in cases:
+            cases[cid] = entry
+    for cid in catalog.get('corpus_fast', []):
+        if cid in cases:
+            cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'fast'})
+    return [c for c in cases.values() if mode in c['tiers']]
+
+def expected_for(case, mode):
+    expected = case['expected']
+    if isinstance(expected, dict):
+        return expected.get(mode, 'pass')
+    return expected
+
+def select(cases, expected, mode):
+    if expected == 'all':
+        return cases
+    return [c for c in cases if expected_for(c, mode) == expected]
+
+def run_units():
+    env = os.environ.copy()
+    env['PYTHONPATH'] = str(SEARCH) + os.pathsep + env.get('PYTHONPATH', '')
+    cmd = [sys.executable, '-m', 'unittest', 'discover', '-s', str(HERE), '-p', 'test_*.py', '-v']
+    proc = subprocess.run(cmd, cwd=str(REPO), env=env, capture_output=True, text=True)
+    tail = proc.stdout + proc.stderr
+    return proc.returncode == 0, tail
+
+def lean_ready():
+    lean = os.environ.get('LEAN', 'lean')
+    if shutil.which(lean) is None:
+        return False, 'the Lean executable is not on PATH'
+    if not (REPO / 'lean-foundation' / 'OriginalAIG.olean').is_file():
+        return False, 'the Lean foundation is not built; run scripts/build_foundation.sh'
+    core = Path(os.environ.get('PAC_SAT_LEAN_DIR', REPO / 'toolchain')) / '.lake' / 'build' / 'lib' / 'lean'
+    if not (core / 'PacSat.olean').is_file():
+        return False, f'the bundled toolchain is not built at {core}'
+    return True, ''
+
+def safe_id(case_id):
+    return ''.join(c if c.isalnum() or c in '-_' else '_' for c in case_id)
+
+def _text(value):
+    if value is None:
+        return ''
+    if isinstance(value, bytes):
+        return value.decode(errors='replace')
+    return value
+
+def run_case(case, base, no_cert, jobs, solver_seconds, timeout):
+    out = base / safe_id(case['id'])
+    cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
+           '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
+           '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
+           '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
+    if no_cert:
+        cmd.append('--no-cert')
+    start = time.monotonic()
+    timeout_hit = False
+    try:
+        proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=timeout)
+        rc = proc.returncode
+        tail = proc.stdout + proc.stderr
+    except subprocess.TimeoutExpired as exc:
+        timeout_hit, rc = True, None
+        tail = _text(exc.stdout) + _text(exc.stderr)
+    elapsed = round(time.monotonic() - start, 1)
+    (base / (safe_id(case['id']) + '.log')).write_text(tail)
+    payload = None
+    status_path = out / 'status.json'
+    if status_path.is_file():
+        try:
+            payload = json.loads(status_path.read_text())
+        except json.JSONDecodeError:
+            payload = None
+    return {'id': case['id'], 'rc': rc, 'timeout': timeout_hit, 'seconds': elapsed, 'status': payload}
+
+def l2_outcome(result):
+    if result['timeout']:
+        return 'timeout'
+    return 'pass' if (result['status'] or {}).get('external_terminal') == 'screened' else 'fail'
+
+def l3_outcome(result):
+    if result['timeout']:
+        return 'timeout'
+    return 'pass' if (result['status'] or {}).get('lean_end_to_end') == 'audited' else 'fail'
+
+def fmt(observed, expected):
+    if observed is None:
+        return '-'
+    if observed == 'pass' and expected == 'pass':
+        return f'ok'
+    if observed != 'pass' and expected == 'fail':
+        return f'ok({observed})'
+    return f'!!{observed}'
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    suite = p.add_mutually_exclusive_group()
+    suite.add_argument('--fast', dest='mode', action='store_const', const='fast', help='short currently-passing set (default)')
+    suite.add_argument('--full', dest='mode', action='store_const', const='full', help='whole catalog including long cases')
+    p.set_defaults(mode='fast')
+    p.add_argument('--expected', choices=('pass', 'fail', 'all'), default='pass',
+                   help='which catalog expectation set to run (default: pass)')
+    p.add_argument('--layers', default=','.join(LAYERS),
+                   help='comma-separated subset of l1,l2,l3 (default: all)')
+    p.add_argument('--jobs', type=int, default=4, help='search worker threads per case (default: 4)')
+    p.add_argument('--solver-seconds', type=int, help='override the per-suite SAT budget')
+    p.add_argument('--timeout', type=int, help='override the per-case wall-clock timeout in seconds')
+    p.add_argument('--update-baseline', action='store_true', help='record observed outcomes into baseline.json')
+    p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
+    p.add_argument('--list', action='store_true', help='list the selected cases and exit')
+    p.add_argument('--keep', action='store_true', help='keep the per-run /tmp output tree')
+    a = p.parse_args()
+    layers = tuple(x.strip() for x in a.layers.split(',') if x.strip())
+    bad = [x for x in layers if x not in LAYERS]
+    if bad:
+        p.error(f'unknown layer(s): {bad}; choose from {",".join(LAYERS)}')
+    if a.jobs <= 0:
+        p.error('--jobs must be positive')
+    defaults = SUITE_DEFAULTS[a.mode]
+    solver_seconds = a.solver_seconds or defaults['solver_seconds']
+    timeout = a.timeout or defaults['timeout']
+    cases = build_cases(a.mode)
+    chosen = select(cases, a.expected, a.mode)
+    if a.case:
+        wanted = set(a.case)
+        chosen = [c for c in chosen if c['id'] in wanted]
+        if not chosen:
+            p.error(f'no selected case matches {sorted(wanted)}')
+    if a.list:
+        for c in sorted(chosen, key=lambda c: c['id']):
+            print(f"{c['id']:34s} {expected_for(c, a.mode):4s} l3={str(c['l3']):5s} {c['tag']}")
+        print(f'selected {len(chosen)} of {len(cases)} catalog cases for suite {a.mode}')
+        return 0
+    print(f'[suite] {a.mode}  [expected] {a.expected}  [layers] {",".join(layers)}  '
+          f'[jobs] {a.jobs}  [solver-seconds] {solver_seconds}  [cases] {len(chosen)}', flush=True)
+    failures = 0
+    records = {}
+    if 'l1' in layers:
+        ok, tail = run_units()
+        print(f'[l1] unit tests {"PASS" if ok else "FAIL"}', flush=True)
+        if not ok:
+            print(tail[-6000:])
+            failures += 1
+        records['__unit__'] = {'expected': 'pass', 'l1': 'pass' if ok else 'fail'}
+    need_l3 = 'l3' in layers and any(c['l3'] for c in chosen)
+    lean_ok, lean_reason = (True, '')
+    if need_l3:
+        lean_ok, lean_reason = lean_ready()
+        if not lean_ok:
+            print(f'[l3] unavailable: {lean_reason}', flush=True)
+    base = Path(tempfile.mkdtemp(prefix=f'ae-regression-{a.mode}-', dir='/tmp'))
+    print(f'[out] {base}', flush=True)
+    try:
+        for case in sorted(chosen, key=lambda c: c['id']):
+            use_l3 = 'l3' in layers and case['l3'] and lean_ok
+            if not ('l2' in layers or use_l3):
+                continue
+            result = run_case(case, base, no_cert=not use_l3, jobs=a.jobs,
+                              solver_seconds=solver_seconds, timeout=timeout)
+            l2 = l2_outcome(result)
+            l3 = l3_outcome(result) if use_l3 else None
+            expected = expected_for(case, a.mode)
+            rec = {'expected': expected, 'l2': l2, 'l3': l3,
+                   'seconds': result['seconds'], 'tag': case['tag'],
+                   'mode': 'l3' if use_l3 else 'l2'}
+            records[case['id']] = rec
+            bad = expected == 'pass' and (l2 != 'pass' or (use_l3 and l3 != 'pass'))
+            if bad:
+                failures += 1
+            print(f"  {case['id']:34s} {expected:4s} l2={fmt(l2, expected):11s} "
+                  f"l3={fmt(l3, expected):11s} {result['seconds']:>6.1f}s {case['tag']}", flush=True)
+    finally:
+        if not a.keep:
+            shutil.rmtree(base, ignore_errors=True)
+        else:
+            print(f'[keep] {base}')
+    baseline = {}
+    if BASELINE.is_file():
+        try:
+            baseline = json.loads(BASELINE.read_text()).get('cases', {})
+        except json.JSONDecodeError:
+            baseline = {}
+    regressions, improvements = [], []
+    for cid, rec in records.items():
+        prev = baseline.get(cid)
+        if cid == '__unit__':
+            continue
+        if rec['expected'] == 'pass':
+            if (rec.get('l2') and rec['l2'] != 'pass') or (rec.get('l3') and rec['l3'] != 'pass'):
+                regressions.append(cid)
+        if rec['expected'] == 'fail' and rec.get('l2') == 'pass':
+            improvements.append(cid)
+        if prev and prev.get('l2') == 'pass' and rec.get('l2') not in (None, 'pass'):
+            if cid not in regressions:
+                regressions.append(cid)
+    if regressions:
+        print(f'[regressions] {len(regressions)}: ' + ', '.join(regressions))
+    if improvements:
+        print(f'[now-passing] {len(improvements)}: ' + ', '.join(improvements))
+    passed = sum(1 for cid, r in records.items() if cid != '__unit__' and r['expected'] == 'pass'
+                 and r.get('l2') == 'pass' and (r.get('l3') in (None, 'pass')))
+    print(f'[summary] {passed} passing-expected case(s) ok, {failures} failure(s)')
+    if a.update_baseline:
+        baseline.update({cid: rec for cid, rec in records.items()})
+        doc = {'version': 1, 'generated': datetime.now().isoformat(timespec='seconds'),
+               'last_suite': a.mode, 'last_expected': a.expected, 'solver_seconds': solver_seconds,
+               'timeout': timeout, 'cases': baseline}
+        BASELINE.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
+        print(f'[baseline] wrote {BASELINE}')
+    return 1 if failures else 0
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -100,7 +100,7 @@ Python 已支持反相 literal 的常数补偿、负系数和模归一化：
 | Booth 算术拼接 | `../search/emit_math_join.py:68-113` | 从 `Nat` 乘积扩展到 signed 乘积及修正项 |
 | 输入字语义 | `../search/emit_booth_math.py:81-110` | 增加补码输入值、符号位和符号扩展定理 |
 | 最终定理 | `../search/prepare_lean.py:97-119` | 使用明确的 `Int`/`BitVec` 规格或非负模剩余取位 |
-| 回归语料 | `../examples/`、`../search/tests/` | 增加 signed、mixed-signed、极值和裁剪输出测试 |
+| 回归语料 | `../examples/`、`../tests/` | 增加 signed、mixed-signed、极值和裁剪输出测试 |
 
 直接把 signed AIG 传给当前入口，不一定在前沿阶段立即失败。找不到物理别名时，框架可以保留合成的虚拟参考位，见 `algorithm-overview.md:91-103`。更可能的表现是模型覆盖下降、虚拟项增多、进位搜索变难，最后无法闭合；即使某些低位碰巧闭合，也只是证明了 unsigned 规格，不是 signed 支持。
 

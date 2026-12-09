@@ -110,3 +110,19 @@ Never count a sample survivor, unverified solver status, or external
 RUP screen as a complete Lean proof. A final claim needs a freshly
 checkable theorem from the exact frozen source output to multiplication,
 including arithmetic and transport of every local obligation.
+
+## Regression harness
+
+`python3 tests/regression.py --fast` runs the short currently-passing
+set as three layers: L1 unit tests, L2 an end-to-end search through the no-cert
+screen, and L3 a certified search plus an independent Lean audit on the small
+cases. `--full` selects the whole catalog, including the long-running corpus
+cases. Search is capped at four workers per case by default (`--jobs`).
+
+The catalog in `tests/regression_cases.json` records each case as
+currently `pass` or `fail` at the tier's budget; only the `pass` set runs by
+default, and `--expected fail` or `--expected all` exercises the rest
+explicitly. Observed outcomes are compared against and refreshed into
+`tests/baseline.json` with `--update-baseline`. L3 needs the bundled
+toolchain and `scripts/build.sh`; the affine extractor is built on demand.
+

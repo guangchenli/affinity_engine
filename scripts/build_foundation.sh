@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 # Compile the shared Lean foundation sources (lean-foundation/*.lean) into
 # .olean files. These are build artifacts and are not tracked; run this once

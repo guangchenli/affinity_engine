@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "note": "Regression case catalog. 'expected' is the currently reproducible outcome at the tier's default budget: a string applies to every tier a case belongs to, an object maps tier -> outcome ('pass' closes, 'fail' does not within budget). Only 'pass' cases run by default; use --expected fail/all to exercise the rest. 'tiers' selects the suite a case belongs to; 'l3' opts a case into the full LRAT+Lean audit layer. 'corpora' sets per-corpus defaults (the signed corpus is expected to fail outright: signed A/B is not implemented, and it only samples product bits N..2N-1, which have no unsigned equivalent).",
+  "irregular": [
+    {
+      "id": "irr-simple-1x1-b0",
+      "aig": "examples/unsigned_irregular_shape/simple-1x1.aig",
+      "a_width": 1,
+      "b_width": 1,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "irregular-simple"
+    },
+    {
+      "id": "irr-radix4-4x3-swapped-b0",
+      "aig": "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "irregular-radix4-swap"
+    },
+    {
+      "id": "irr-radix4-4x3-swapped-b6",
+      "aig": "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 6,
+      "product_bit": 6,
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-radix4-swap"
+    },
+    {
+      "id": "irr-simple-2x63-b0",
+      "aig": "examples/unsigned_irregular_shape/simple-2x63.aig",
+      "a_width": 2,
+      "b_width": 63,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-simple-rect"
+    },
+    {
+      "id": "irr-simple-2x63-b64",
+      "aig": "examples/unsigned_irregular_shape/simple-2x63.aig",
+      "a_width": 2,
+      "b_width": 63,
+      "output_index": 64,
+      "product_bit": 64,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-simple-rect"
+    },
+    {
+      "id": "irr-and-16x16-b0",
+      "aig": "examples/unsigned_irregular_shape/and-16x16.aig",
+      "a_width": 16,
+      "b_width": 16,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-and"
+    },
+    {
+      "id": "irr-and-16x16-b8",
+      "aig": "examples/unsigned_irregular_shape/and-16x16.aig",
+      "a_width": 16,
+      "b_width": 16,
+      "output_index": 8,
+      "product_bit": 8,
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-and"
+    },
+    {
+      "id": "irr-and-16x16-b31",
+      "aig": "examples/unsigned_irregular_shape/and-16x16.aig",
+      "a_width": 16,
+      "b_width": 16,
+      "output_index": 31,
+      "product_bit": 31,
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": false,
+      "expected": "pass",
+      "tag": "irregular-and"
+    },
+    {
+      "id": "irr-and-64x64-b127",
+      "aig": "examples/unsigned_irregular_shape/and-64x64.aig",
+      "a_width": 64,
+      "b_width": 64,
+      "output_index": 127,
+      "product_bit": 127,
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": false,
+      "expected": "fail",
+      "tag": "irregular-and-huge"
+    }
+  ],
+  "corpus_fast": [
+    "simple-area-p8:po0",
+    "simple-area-p27:po0",
+    "radix4-area-low:po0"
+  ],
+  "corpora": {
+    "unsigned_mult_partial_out": {
+      "tiers": ["full"],
+      "tag": "unsigned"
+    },
+    "signed_multipliers": {
+      "expected": "fail",
+      "tiers": ["full"],
+      "tag": "signed"
+    }
+  },
+  "corpus_overrides": {
+    "simple-area-p8:po0": {
+      "tiers": ["fast", "full"],
+      "model": "simple",
+      "l3": true,
+      "tag": "corpus-simple-golden"
+    },
+    "simple-area-p27:po0": {
+      "tiers": ["fast", "full"],
+      "model": "simple",
+      "tag": "corpus-simple"
+    },
+    "simple-area-p63:po0": {
+      "tiers": ["fast", "full"],
+      "model": "simple",
+      "expected": {"fast": "fail", "full": "pass"},
+      "tag": "corpus-simple-high"
+    },
+    "radix4-area-low:po0": {
+      "tiers": ["fast", "full"],
+      "tag": "corpus-radix4"
+    }
+  }
+}

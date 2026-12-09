@@ -108,7 +108,7 @@ done
 
 taskset -c 0-3 env PYTHONPATH=search OPENBLAS_NUM_THREADS=1 \
   OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
-  python3 -m unittest discover -s search/tests
+  python3 -m unittest discover -s tests
 ```
 
 每次执行打印自己的证明目录。顶层 `status.json` 的 `lean_audit` 字段指向审计索引。进位查询及其 `receipt.json` 位于该目录的 `search/edges/`。

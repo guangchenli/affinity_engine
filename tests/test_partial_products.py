@@ -13,7 +13,7 @@ from booth_splice import make_rows, parity_vector, reference
 from partial_product_model import MODELS
 
 
-SEARCH = Path(__file__).resolve().parents[1]
+SEARCH = Path(__file__).resolve().parents[1] / 'search'
 
 
 class PartialProductTest(unittest.TestCase):

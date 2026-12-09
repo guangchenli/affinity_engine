@@ -166,7 +166,7 @@ C++ 标准库没有完整 subprocess API。静态库内不应再通过 `sys.exec
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=search \
-  python3 -m unittest discover -s search/tests -v
+  python3 -m unittest discover -s tests -v
 ```
 
 结果为 **20 个测试全部通过**。这些测试主要覆盖纯算术、部分积、少量 RUP、solver mock 和恢复逻辑。
