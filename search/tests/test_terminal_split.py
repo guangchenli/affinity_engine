@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from aigio import Builder
-from cold_booth_candidates import signed_eval
+from booth_candidates import signed_eval
 from carry_recovery import recover, relax_exact_candidates
 from probe_terminal_split import split_carry
 

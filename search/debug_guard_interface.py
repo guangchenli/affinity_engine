@@ -28,7 +28,7 @@ def main():
         prefix,z=module.split('_',1)
         path=mapping[z]
         h=load(path)
-        G='ColdRun_'+z
+        G='Run_'+z
         imports.append('import '+G)
         if prefix=='Select' and path.parent.name!='implies_guard':
             ep=path.parent.parent.parent/'endpoint.json'

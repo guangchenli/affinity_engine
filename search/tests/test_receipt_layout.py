@@ -10,7 +10,7 @@ class ReceiptLayout(unittest.TestCase):
     def test_names_match_for_nested_one_command_workspace(self):
         with TemporaryDirectory(dir='/tmp') as base:
             root = Path(base)
-            folder = root / 'cold' / 'edges' / 'example-0' / 'lower'
+            folder = root / 'search' / 'edges' / 'example-0' / 'lower'
             folder.mkdir(parents=True)
             (folder / 'receipt.json').write_text(json.dumps({'status': 'rup_checked', 'root': 2}))
             (folder / 'proof.lrat').touch()

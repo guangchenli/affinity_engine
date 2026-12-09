@@ -1,11 +1,11 @@
-# PowerSCA cold Booth8 search prototype
+# PowerSCA Booth8 search prototype
 
 This prototype starts from a combinational binary AIG, its operand widths
 (two consecutive LSB-first unsigned operands), and the selected output
 index/product bit. It does not read an input-specific cut hint, literal list,
 or saved proof. It is an experimental Python search runner around the C++
 local compressor matcher. **An independently checked Lean theorem and a
-cold run that regenerates all evidence are separate acceptance criteria.**
+fresh run that regenerates all evidence are separate acceptance criteria.**
 
 ## Stage 1: rediscover the weighted frontier
 
@@ -13,11 +13,11 @@ From a checkout with `aiglean_core` already built:
 
 ```sh
 g++ -std=c++20 -O2 -I aiglean_cpp/include \
-  search/cold_affine_extract.cpp \
+  search/affine_extract.cpp \
   aiglean_cpp/build-cmake/libaiglean_core.a \
   -lgmpxx -lgmp -lcrypto -o /tmp/powersca-affine-search
 
-python3 powersca-cold-search/run_raw_frontier.py INPUT.aig \
+python3 search/run_raw_frontier.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
   --solver /path/to/cadical --affine-extractor /tmp/powersca-affine-search \
   --out /tmp/fresh-frontier
@@ -36,10 +36,10 @@ prove the retained circuit correct.
 ## Stage 2: choose cuts without a manifest
 
 ```sh
-python3 powersca-cold-search/run_carry_discovery.py INPUT.aig /tmp/fresh-frontier \
+python3 search/run_carry_discovery.py INPUT.aig /tmp/fresh-frontier \
   --out /tmp/fresh-candidates --jobs 5
 /tmp/powersca-affine-search INPUT.aig --four > /tmp/fresh-frontier/affine-four.jsonl
-python3 powersca-cold-search/carry_edges.py INPUT.aig /tmp/fresh-frontier \
+python3 search/carry_edges.py INPUT.aig /tmp/fresh-frontier \
   /tmp/fresh-candidates/candidate-roster.json \
   --solver /path/to/cadical --extra-affine /tmp/fresh-frontier/affine-four.jsonl \
   --out /tmp/fresh-edges
@@ -68,10 +68,10 @@ the column terms is compared with the retained original output.
 ## One command, external evidence
 
 ```sh
-python3 powersca-cold-search/run_cold_search.py INPUT.aig \
+python3 search/run_search.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
   --solver /path/to/cadical --affine-extractor /tmp/powersca-affine-search \
-  --out /tmp/cold-one-command --external-only
+  --out /tmp/search-one-command --external-only
 ```
 
 The original run completed after about 560 s and reported

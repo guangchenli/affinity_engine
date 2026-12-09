@@ -10,7 +10,7 @@ from emit_booth_math import array, ast
 def leaf_name(folder):
     """Use the same receipt namespace regardless of the output directory."""
     parts = folder.resolve().relative_to('/tmp').parts
-    return 'ColdRun_'+'_'.join(re.sub('[^a-zA-Z0-9_]','_',part) for part in parts)
+    return 'Run_'+'_'.join(re.sub('[^a-zA-Z0-9_]','_',part) for part in parts)
 
 def check_artifact(folder,out,raw):
     r=json.loads((folder/'receipt.json').read_text())

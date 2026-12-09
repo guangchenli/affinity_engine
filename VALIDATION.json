@@ -3,7 +3,7 @@
   "only_product_bit": 63,
   "retained_output_index": 0,
   "lean_toolchain": "4.31.0",
-  "cold_search_seconds": {
+  "search_seconds": {
     "candidates": 188.381,
     "edges": 260.414,
     "endpoint": 71.849,
@@ -15,5 +15,5 @@
   "checked_certificate_roots": 39,
   "generated_lean_modules": 131,
   "no_sorryAx": true,
-  "replayed_with": "--resume-lean from the same run\u2019s newly produced cold receipts"
+  "replayed_with": "--resume-lean from the same run\u2019s newly produced search receipts"
 }

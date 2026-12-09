@@ -30,7 +30,7 @@ def main():
         names.append('PowerSCA.'+name)
     s=''.join('import '+x+'\n'for x in dict.fromkeys(modules))+f'''
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdLinearTrace PowerSCA.ColdSearchArithmetic
+open PowerSCA.CarryArithmetic PowerSCA.LinearTrace PowerSCA.SearchArithmetic
 namespace PowerSCA.{oname}
 set_option maxHeartbeats 0
 set_option maxRecDepth 75000

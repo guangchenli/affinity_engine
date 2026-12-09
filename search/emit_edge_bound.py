@@ -6,7 +6,7 @@ from aigio import Builder,read
 from carry_edges import linear
 from emit_booth_math import array,ast,chip
 from emit_pack_replay import pack_replay
-from cold_peel_miter import table
+from peel_miter import table
 
 def finite_threshold_body(n,g,pins,root,coefficients,offset,threshold,side):
     """Use a truth-table certificate only when pins can be treated independently."""
@@ -86,15 +86,15 @@ def generate(folder,rule_files,cnfmod,out,bind_only=False,base_aig=None):
     name=out.stem
     b=Builder(n);b.gates=G[:];b.canon={p:2*(n+i+1) for i,p in enumerate(G)}
     s=f'''import {cnfmod}
-import ColdSearchArithmetic
-import ColdFreshBoothBase
-import ColdLinearBinding
-import ColdFiniteThreshold
-import ColdAffineCertificate
-import ColdPairCheck
+import SearchArithmetic
+import FreshBoothBase
+import LinearBinding
+import FiniteThreshold
+import AffineCertificate
+import PairCheck
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdLinearTrace PowerSCA.ColdLinearBinding
-open PowerSCA.ColdFreshBoothBase PowerSCA.ColdSearchArithmetic
+open PowerSCA.LinearTrace PowerSCA.LinearBinding
+open PowerSCA.FreshBoothBase PowerSCA.SearchArithmetic
 namespace PowerSCA.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 50000
@@ -138,7 +138,7 @@ def reduced : Linear := {fmt(r['reduced'])}
         else:
             closure=f"""
 private theorem deny {header} : F.denote i {root} = false := by
-  have A := PowerSCA.ColdPairCheck.andValue F {queryRoot} {assumption} {root} (by native_decide) i
+  have A := PowerSCA.PairCheck.andValue F {queryRoot} {assumption} {root} (by native_decide) i
   rw [PowerSCA.{cnfmod}.rootFalse i,guard] at A
   simpa using A.symm
 """
@@ -152,15 +152,15 @@ private theorem deny {header} : F.denote i {root} = false := by
         for lit,c in ks:
             e='.ff' if lit==-1 else ast(n,G,pins,lit)[0]
             terms.append(f'⟨{0 if lit==-1 else lit}, {c}, {e}⟩')
-        s+=f"def row{row_id} : PowerSCA.ColdAffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
+        s+=f"def row{row_id} : PowerSCA.AffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
     moves='['+', '.join(f'({c},row{j})'for j,c in r['rewrites'])+']'
-    s+=f"\ndef moves : List (Int × PowerSCA.ColdAffineCertificate.Rel) := {moves}\n"
+    s+=f"\ndef moves : List (Int × PowerSCA.AffineCertificate.Rel) := {moves}\n"
     s+="theorem reduce (i : Nat → Bool) : eval (valuation F i) initial = eval (valuation F i) reduced :=\n"
     if scale==1:
-        s+="  PowerSCA.ColdAffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
+        s+="  PowerSCA.AffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
     else:
         s+=f"""  by
-    have h := PowerSCA.ColdAffineCertificate.traceSound F i (scale {scale} initial)
+    have h := PowerSCA.AffineCertificate.traceSound F i (scale {scale} initial)
       (scale {scale} reduced) moves (by native_decide) (by native_decide)
     simp only [evalScale] at h
     omega
@@ -187,18 +187,18 @@ end PowerSCA.{name}
         if body is not None:
             be='true' if side=='lower'else 'false'
             s+=f"""
-def finite : PowerSCA.ColdFiniteThreshold.Cert :=
+def finite : PowerSCA.FiniteThreshold.Cert :=
   ⟨{array(ps)}, {root}, {body}, {bias}, {coef}, {target}, {be}⟩
 
-private theorem checker : PowerSCA.ColdFiniteThreshold.check F finite = true := by native_decide
+private theorem checker : PowerSCA.FiniteThreshold.check F finite = true := by native_decide
 
 theorem bound {header} :
     {f"({target}:Int) ≤ eval (valuation F i) initial" if side=='lower' else f"eval (valuation F i) initial < ({target}:Int)"} := by
-  have S := PowerSCA.ColdFiniteThreshold.sound F i finite checker
-  have H := equalAffine F i (PowerSCA.ColdFiniteThreshold.symbolic finite) reduced (by native_decide)
+  have S := PowerSCA.FiniteThreshold.sound F i finite checker
+  have H := equalAffine F i (PowerSCA.FiniteThreshold.symbolic finite) reduced (by native_decide)
   rw [H] at S
   have Z := deny {cargs}
-  change F.denote i {root} = PowerSCA.ColdFiniteThreshold.expectation {be} {target} (eval (valuation F i) reduced) at S
+  change F.denote i {root} = PowerSCA.FiniteThreshold.expectation {be} {target} (eval (valuation F i) reduced) at S
   rw [Z] at S
   rw [reduce i]
   have FF := of_decide_eq_false S.symm
@@ -233,12 +233,12 @@ private theorem reducedVal (i : Nat → Bool) :
             be='true' if side=='lower' else 'false'
             cmp=f"number < ({T}:Int)" if side=='lower' else f"({T}:Int) ≤ number"
             s+=f"""
-def wordCertificate : PowerSCA.ColdFiniteThreshold.Cert :=
+def wordCertificate : PowerSCA.FiniteThreshold.Cert :=
    ⟨{array(wpins)}, {root}, {wbody}, {wbias}, {wcoeff}, {T}, {be}⟩
-private theorem wordCertificateOK : PowerSCA.ColdFiniteThreshold.check F wordCertificate = true := by native_decide
+private theorem wordCertificateOK : PowerSCA.FiniteThreshold.check F wordCertificate = true := by native_decide
 
 private theorem certValue (i : Nat → Bool) :
-    eval (valuation F i) (PowerSCA.ColdFiniteThreshold.symbolic wordCertificate)
+    eval (valuation F i) (PowerSCA.FiniteThreshold.symbolic wordCertificate)
       = Int.ofNat (total F i wordTerms) := by
   rw [← wpSound]
   exact equalAffine F i _ _ (by native_decide)
@@ -251,7 +251,7 @@ private theorem certValue (i : Nat → Bool) :
                 s+=f"""
 theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected}) := by
   rw [reduce i,reducedVal i]
-  have H := PowerSCA.ColdFiniteThreshold.sound F i wordCertificate wordCertificateOK
+  have H := PowerSCA.FiniteThreshold.sound F i wordCertificate wordCertificateOK
   rw [certValue i] at H
   generalize valueEq : Int.ofNat (total F i wordTerms) = number at H ⊢
   change F.denote i {root} = decide ({lhs}) at H
@@ -267,7 +267,7 @@ end PowerSCA.{name}
 theorem bound {header} :
     {f"({target}:Int) ≤ eval (valuation F i) initial" if side=='lower' else f"eval (valuation F i) initial < ({target}:Int)"} := by
   rw [reduce i,reducedVal i]
-  have H := PowerSCA.ColdFiniteThreshold.sound F i wordCertificate wordCertificateOK
+  have H := PowerSCA.FiniteThreshold.sound F i wordCertificate wordCertificateOK
   rw [certValue i] at H
   generalize valueEq : Int.ofNat (total F i wordTerms) = number at H ⊢
   change F.denote i {root} = decide ({cmp}) at H

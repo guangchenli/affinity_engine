@@ -24,11 +24,11 @@ def main():
     s=f'''import {a.frontier_module}
 import {a.lo_module}
 import {a.hi_module}
-import ColdSearchArithmetic
-import ColdLinearBinding
+import SearchArithmetic
+import LinearBinding
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdSearchArithmetic
-open PowerSCA.ColdLinearBinding PowerSCA.ColdLinearTrace
+open PowerSCA.CarryArithmetic PowerSCA.SearchArithmetic
+open PowerSCA.LinearBinding PowerSCA.LinearTrace
 namespace PowerSCA.{name}
 set_option maxHeartbeats 700000
 set_option maxRecDepth 90000

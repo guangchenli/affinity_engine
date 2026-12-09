@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single entrypoint: cold external search, generated Lean sources, kernel gate.
+"""Single entrypoint: external search, generated Lean sources, kernel gate.
 
 Prove a selected retained output of an unsigned A × B multiplier.
 """
@@ -65,7 +65,7 @@ def main():
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
     p.add_argument('--lean-seconds',type=int,default=225)
     p.add_argument('--lean-memory-mib',type=int,default=4160)
-    p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed cold receipts')
+    p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed search receipts')
     p.add_argument('--no-cert',action='store_true',help='speed-first: trust the SAT solver and skip LRAT proof emission/checking and the Lean certificate/kernel audit')
     a=p.parse_args()
     if a.solver_seconds <= 0:p.error('--solver-seconds must be positive')
@@ -79,9 +79,9 @@ def main():
     raw=a.raw.resolve();d=a.out.resolve()
     print(f'Proof output: {d}',flush=True)
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
-    cold=d/'cold'
+    search_out=d/'search'
     if a.resume_lean:
-        spec=json.loads((cold/'frontier/summary.json').read_text())
+        spec=json.loads((search_out/'frontier/summary.json').read_text())
         na,nb=spec['input_widths']
         target=spec['product_bit']
         order=spec['output_index']
@@ -102,15 +102,15 @@ def main():
         p.error(f'product bit must be in 0..{na+nb-1} for {na} × {nb}')
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
-        result=command('run_cold_search.py',raw,'--a-width',na,'--b-width',nb,'--product-bit',target,'--output-index',order,
+        result=command('run_search.py',raw,'--a-width',na,'--b-width',nb,'--product-bit',target,'--output-index',order,
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
-                '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',cold,
+                '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
                 '--recovery-rounds',a.recovery_rounds,
                 '--model',a.model,
                 '--external-only',check=False)
-        if result.returncode and not (cold/'status.json').is_file():
+        if result.returncode and not (search_out/'status.json').is_file():
             result.check_returncode()
-    evidence=json.loads((cold/'status.json').read_text())
+    evidence=json.loads((search_out/'status.json').read_text())
     if evidence['sha256']!=sha256(raw.read_bytes()).hexdigest():
         p.error('the external result was not linked to this raw AIG')
     if (evidence.get('input_widths',[na,nb])!=[na,nb] or
@@ -121,11 +121,11 @@ def main():
                                              'no_exact_carry_in_terminal_window'):
             reason=evidence.get('terminal_reason',evidence['external_terminal'])
             print(f'Proof search did not close PO{order} = product[{target}] ({reason}). '
-                  f'See {cold}/status.json and {cold}/terminal/result.json.',file=sys.stderr)
+                  f'See {search_out}/status.json and {search_out}/terminal/result.json.',file=sys.stderr)
             return 2
         if not a.resume_lean:
             result.check_returncode()
-        p.error(f'no completed search to resume; see {cold}/status.json')
+        p.error(f'no completed search to resume; see {search_out}/status.json')
     if not a.resume_lean:
         result.check_returncode()
     if a.no_cert:
@@ -145,7 +145,7 @@ def main():
     else:
         replay=d
     proof=replay/'proof-source'
-    command('prepare_cold_lean.py',raw,cold,proof,'--solver',a.solver.resolve())
+    command('prepare_lean.py',raw,search_out,proof,'--solver',a.solver.resolve())
     m=json.loads((proof/'build-manifest.json').read_text())
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),

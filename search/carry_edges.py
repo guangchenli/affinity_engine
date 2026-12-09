@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold carry proof search; exact external RUP screening, no Lean acceptance.
+"""Carry proof search; exact external RUP screening, no Lean acceptance.
 
 A state is an affine interval for the quotient at a column boundary.
 Edges are independently checkable arithmetic range claims. Searches do not
@@ -23,7 +23,7 @@ import subprocess
 import nocert
 from aigio import Builder, read
 from certify_sparse_carry import cone, dimacs, gate_cofactors, pack
-from cold_peel_miter import table
+from peel_miter import table
 from run_raw_frontier import save
 
 HERE = Path(__file__).resolve().parent

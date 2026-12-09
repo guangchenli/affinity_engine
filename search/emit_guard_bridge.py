@@ -57,11 +57,11 @@ def main():
         branches[tag]=c0,stages
     mod=a.out.stem
     s=''.join('import '+m+'\n'for m in dict.fromkeys(imports))+f'''import {a.frontier_module}
-import ColdSearchArithmetic
-import ColdLinearBinding
+import SearchArithmetic
+import LinearBinding
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdLinearBinding PowerSCA.ColdLinearTrace
-open PowerSCA.ColdSearchArithmetic
+open PowerSCA.CarryArithmetic PowerSCA.LinearBinding PowerSCA.LinearTrace
+open PowerSCA.SearchArithmetic
 namespace PowerSCA.{mod}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000

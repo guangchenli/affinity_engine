@@ -9,13 +9,13 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 from aigio import Builder
-from cold_sign_tail import normalize_weighted_frontier, modular_signature
+from sign_tail import normalize_weighted_frontier, modular_signature
 from screen_rup import check
 from carry_edges import Carry, Rewriter, carry_groups, delta, recover_group_expression, run_solver
 from carry_refine import implied
 from certify_sparse_carry import dimacs
 
-class ColdSearch(unittest.TestCase):
+class SearchArithmeticTests(unittest.TestCase):
     def test_modular_affine_normalization(self):
         rng=random.Random(417)
         for w in (2,7,16,64,127):

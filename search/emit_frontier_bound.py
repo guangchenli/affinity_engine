@@ -44,10 +44,10 @@ def main():
         active[0:0]=[(b,s),(b+1,c)]
     frontier=[(j,l) for j,l,m in ws['after'] for _ in range(m)]
     name=out.stem
-    s=f'''import ColdModularWeights
-import ColdCarryArithmetic
+    s=f'''import ModularWeights
+import CarryArithmetic
 open PacSat PowerSCA.FreeCutTruth PowerSCA.Original PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdModularWeights
+open PowerSCA.CarryArithmetic PowerSCA.ModularWeights
 namespace PowerSCA.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000

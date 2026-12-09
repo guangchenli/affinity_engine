@@ -23,7 +23,7 @@ def main():
         for sub in sorted(remainder.rglob('endpoint.json')):
             todo.append((sub.parent/'inner/coarse',sub,'inner'))
         for g,metaPath,kind in todo:
-            a0=json.loads((metaPath or g/'receipt.json').read_text());G=stem('ColdRun_',g)
+            a0=json.loads((metaPath or g/'receipt.json').read_text());G=stem('Run_',g)
             outmod=out/(stem('Select_',g)+'.lean')
             names=[]
             for side in ('lower','upper'):
@@ -44,9 +44,9 @@ def main():
             assert a0['upper']['threshold']+a0['upper']['offset']==k+1
             msg=f'''import {lower}
 import {upper}
-import ColdPairCheck
-open PacSat PowerSCA.ColdPairCheck PowerSCA.ColdLinearTrace
-open PowerSCA.OrTree PowerSCA.ColdSearchArithmetic
+import PairCheck
+open PacSat PowerSCA.PairCheck PowerSCA.LinearTrace
+open PowerSCA.OrTree PowerSCA.SearchArithmetic
 namespace PowerSCA.{outmod.stem}
 set_option maxHeartbeats 0
 set_option maxRecDepth 45000

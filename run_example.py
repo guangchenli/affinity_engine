@@ -87,7 +87,7 @@ def main():
         parser.error(f'{aig} does not match the corpus manifest')
     env = os.environ.copy()
     runner = ROOT / 'search' / 'run_with_lean.py'
-    out = Path(mkdtemp(prefix='powsca-cold.')) / 'result'
+    out = Path(mkdtemp(prefix='powsca-search.')) / 'result'
     bit = row['product_bit_0_based']
     print(f'{name}: PO{index} = product[{bit}]', flush=True)
     extra = ['--no-cert'] if args.no_cert else []

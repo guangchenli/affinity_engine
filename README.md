@@ -1,4 +1,4 @@
-# PowerSCA：裁剪 AIG 冷启动证明程序
+# PowerSCA：裁剪 AIG 自动证明程序
 本包把**证明程序**与历史证明证书分开。包括 Python 搜索与 Lean 代码生成器、可单独构建的 C++ 局部压缩器识别器、Lean 共用检查模块、依赖定义、样例，以及算法说明。历史切点、guard、LRAT、最终定理的 .olean 和逐例配置均不作为运行输入，也未随本包附带。共用 Lean 依赖带有若干旧模块名；本包带预编译依赖，但每次运行重新生成并编译本例定理。
 
 ## 依赖与运行
@@ -55,14 +55,14 @@ python3 run_example.py simple-area-p8 --no-cert
 此模式不需要 Lean/Lake（可省略 `LEAN`，也不必先构建 `toolchain`）。输出目录里没有 `proof-source/`、`*.lrat`、`*.lean`；顶层 `status.json` 记为 `cert_mode: "none"`、`lean_end_to_end: "skipped_no_cert"`，仅当外部搜索闭合时返回 0。（内部把 `rup_checked`/`exact_RUP` 视为「求解器采信、未检查」。）
 
 ## 什么才算证明通过
-- `cold/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
+- `search/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
 - 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `PowerSCA.OneShotEndToEnd.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
 - `--no-cert` 模式不产生证明：搜索仅采信求解器的 UNSAT，`status.json` 的 `cert_mode` 为 `none`、`lean_end_to_end` 为 `skipped_no_cert`，不能据此认为证明通过。
 - 证明规格是 **unsigned A×B**，A、B 为任意正宽度且可以不同，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 `A+B-1` 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
-- Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
-- 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `cold/terminal/result.json`。
+- Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `search/frontier/summary.json`。
+- 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `search/terminal/result.json`。
 - 初次搜索未闭合时，程序会尝试补搜断档附近的区间进位。区间细化得到精确进位后，程序会用它继续验证后续候选，并在有新的终端进位时重试输出检查。默认最多进行 4 轮。可给 `run_with_lean.py` 加 `--recovery-rounds 0` 来跳过这一步。恢复过程的日志名以 `recovery-` 开头。
-- 从二进制乘法入门，见 [端到端算法原理导读](docs/algorithm-overview.md)。长进位边的实现细节见 [前缀进位恢复专题](docs/cold-carry-recovery.md)，分阶段入口见 [搜索说明](search/README.md)。
+- 从二进制乘法入门，见 [端到端算法原理导读](docs/algorithm-overview.md)。长进位边的实现细节见 [前缀进位恢复专题](docs/carry-recovery.md)，分阶段入口见 [搜索说明](search/README.md)。
 
 ### 输出目录与恢复
 如果一次运行已完成外部搜索，可用 `python3 search/run_with_lean.py 原始输入.aig --out /tmp/原输出目录 --resume-lean` 恢复。程序从已有搜索记录读取输出索引和乘积位，并在该目录下新建子目录重新生成、构建和审计证明。顶层 `status.json` 的 `lean_audit` 指向实际审计索引。

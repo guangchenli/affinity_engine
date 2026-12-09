@@ -8,8 +8,8 @@ import unittest
 from aigio import Builder
 from build_simple_examples import check_outputs
 from emit_edge_bound import finite_threshold_body
-from cold_booth_candidates import signed_eval
-from cold_booth_splice import make_rows, parity_vector, reference
+from booth_candidates import signed_eval
+from booth_splice import make_rows, parity_vector, reference
 from partial_product_model import MODELS
 
 
@@ -60,8 +60,8 @@ class PartialProductTest(unittest.TestCase):
                 self.assertIn('inputNat i 0 4 * inputNat i 4 3', source)
                 self.assertIn(f'Int.ofNat (inputNat i {offset} {recoder_width})', source)
                 self.assertIn(f'{1 << (data_width + 3)} * bi', source)
-                self.assertIn('import ColdFreshRow1\n', source)
-                self.assertNotIn('import ColdFreshRow2\n', source)
+                self.assertIn('import FreshRow1\n', source)
+                self.assertNotIn('import FreshRow2\n', source)
                 self.assertEqual('exact Int.mul_comm _ _' in source, swapped)
 
     def test_math_join_supports_product_bits_above_63(self):

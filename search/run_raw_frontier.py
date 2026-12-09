@@ -15,10 +15,10 @@ import sys
 from time import monotonic
 
 from aigio import Builder, read
-from cold_booth_candidates import samples, signed_eval
-from cold_booth_splice import make_rows, parity_vector
-from cold_peel_miter import verify_step
-from cold_sign_tail import modular_signature, normalize_weighted_frontier
+from booth_candidates import samples, signed_eval
+from booth_splice import make_rows, parity_vector
+from peel_miter import verify_step
+from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
 
 HERE = Path(__file__).resolve().parent
@@ -150,18 +150,18 @@ def main():
     out.mkdir(parents=True,exist_ok=False)
     layout=['--a-width',a.a_width,'--b-width',a.b_width]
     t={}
-    t['signatures']=stage(out,'signatures',sys.executable,HERE/'cold_booth_candidates.py',a.raw,
+    t['signatures']=stage(out,'signatures',sys.executable,HERE/'booth_candidates.py',a.raw,
                          *layout,'--model',a.model,'--product-bit',a.product_bit,'--out',out/'candidates')
-    t['splice']=stage(out,'splice',sys.executable,HERE/'cold_booth_splice.py',a.raw,out/'candidates/results.json',
+    t['splice']=stage(out,'splice',sys.executable,HERE/'booth_splice.py',a.raw,out/'candidates/results.json',
                      *layout,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,'--product-bit',a.product_bit,
                      '--output-index',a.output_index,'--out',out/'splice')
-    t['repair']=stage(out,'repair',sys.executable,HERE/'cold_row_pairs.py',a.raw,out/'splice/summary.json',
+    t['repair']=stage(out,'repair',sys.executable,HERE/'row_pairs.py',a.raw,out/'splice/summary.json',
                       '--solver',a.solver,'--check',a.checker,'--out',out/'repairs')
     aff=out/'affine.jsonl'
     with aff.open('w') as candidates,(out/'affine.log').open('w') as log:
         subprocess.run([str(a.affine_extractor),str(a.raw)],check=True,timeout=120,stdout=candidates,stderr=log)
     trace=out/'compressors.json'
-    t['compressors']=stage(out,'compressors',sys.executable,HERE/'cold_column_peel.py',a.raw,
+    t['compressors']=stage(out,'compressors',sys.executable,HERE/'column_peel.py',a.raw,
                            out/'splice/summary.json',aff,'--out',trace)
     splice=load(out/'splice/summary.json')
     s=make_frontier(a.raw,splice,load(out/'repairs/summary.json'),aff,

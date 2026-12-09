@@ -12,7 +12,7 @@ import shutil
 from aigio import read
 from carry_edges import run_solver
 from certify_sparse_carry import cone, dimacs, gate_cofactors
-from cold_booth_candidates import signed_eval
+from booth_candidates import signed_eval
 from emit_booth_math import array, ast, gates_builder
 from emit_screened_lrat import check_artifact
 import nocert
@@ -98,9 +98,9 @@ theorem agreesWhenMasked (i : Nat → Bool) (stops : G.denote i {propagates} = f
     source.outputs[{output_index}]?.map (source.denote i) = some (G.denote i {expected}) :=
   closes i ((partition i).2 stops)
 '''
-    (out / 'TerminalSplit.lean').write_text(f'''import ColdFiniteMux
+    (out / 'TerminalSplit.lean').write_text(f'''import FiniteMux
 {imports}
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.ColdFiniteMux
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.FiniteMux
 namespace PowerSCA.TerminalSplit
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000

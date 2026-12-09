@@ -24,14 +24,14 @@ def main():
             leaf=edge/side
             chk=json.loads((leaf/'receipt.json').read_text())
             if chk['status'] not in ('rup_checked','arithmetic_screen_checked'):break
-            cnf='ColdRun_'+re.sub('[^a-zA-Z0-9_]','_','_'.join(leaf.relative_to('/tmp').parts))
+            cnf='Run_'+re.sub('[^a-zA-Z0-9_]','_','_'.join(leaf.relative_to('/tmp').parts))
             if chk['status']=='arithmetic_screen_checked':
                 use='FreshRawInput'
             else:
                 use=cnf
             if a.require_compiled_lrat and use==cnf and not (out/f'{cnf}.olean').exists():
                 raise ValueError(f'Missing checked LRAT leaf {cnf}')
-            stem='CheckedBound_'+cnf.removeprefix('ColdRun_')
+            stem='CheckedBound_'+cnf.removeprefix('Run_')
             target=out/f'{stem}.lean'
             generate(leaf,a.rules,use,target,base_aig=a.frontier.parent/'augmented.aig')
             children.append(target)

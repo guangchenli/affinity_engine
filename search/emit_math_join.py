@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 from partial_product_model import MODELS, STRIDE, row_count, row_width
-from cold_booth_splice import operand_layout
+from booth_splice import operand_layout
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -34,16 +34,16 @@ def main():
     model_open='open PowerSCA.PartialProductModels\n' if extra else ''
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
-    tail='PowerSCA.ColdFrontierOrigin'
-    names=[f'PowerSCA.ColdFreshRow{j}' for j in range(n)]
-    base= a.fresh_input_module or 'ColdFrontierOrigin'
+    tail='PowerSCA.FrontierOrigin'
+    names=[f'PowerSCA.FreshRow{j}' for j in range(n)]
+    base= a.fresh_input_module or 'FrontierOrigin'
     s=f'''import {base}
-{extra}'''+''.join(f'import ColdFreshRow{j}\n' for j in range(n))+model_open+'''
+{extra}'''+''.join(f'import FreshRow{j}\n' for j in range(n))+model_open+'''
 open scoped BigOperators
 open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdBoothArithmetic
-open PowerSCA.ColdFreshBoothBase PowerSCA.ColdFreshWord
-open PowerSCA.ColdLinearTrace PowerSCA.ColdModularWeights
+open PowerSCA.CarryArithmetic PowerSCA.BoothArithmetic
+open PowerSCA.FreshBoothBase PowerSCA.FreshWord
+open PowerSCA.LinearTrace PowerSCA.ModularWeights
 namespace PowerSCA.{namespace}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
@@ -128,9 +128,9 @@ theorem exact (i : Nat → Bool) :
   cases source.denote i 13223 <;> decide
 
 #print axioms exact
-end PowerSCA.ColdRestoredOriginal
+end PowerSCA.RestoredOriginal
 '''
-    s=s.replace('{namespace}',a.out.stem).replace('end PowerSCA.ColdRestoredOriginal','end PowerSCA.'+a.out.stem)
+    s=s.replace('{namespace}',a.out.stem).replace('end PowerSCA.RestoredOriginal','end PowerSCA.'+a.out.stem)
     if a.fresh_input_module:
         f=f'PowerSCA.{a.fresh_input_module}'
         beg=s.index('private theorem prefixF')

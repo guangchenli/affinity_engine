@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 from aigio import Builder,read
-from cold_booth_candidates import control_pins, lp
-from cold_booth_splice import make_rows, operand_layout
+from booth_candidates import control_pins, lp
+from booth_splice import make_rows, operand_layout
 from partial_product_model import MODELS, STRIDE, row_width
 
 def array(xs):
@@ -44,8 +44,8 @@ def chip(l):return f'(F.denote i {l})'
 
 PRE='''open scoped BigOperators
 open PacSat PowerSCA.FreeCutTruth PowerSCA.Original PowerSCA.WeightedTraceGeneric
-open PowerSCA.ColdCarryArithmetic PowerSCA.ColdBoothArithmetic
-open PowerSCA.ColdFreshBoothBase
+open PowerSCA.CarryArithmetic PowerSCA.BoothArithmetic
+open PowerSCA.FreshBoothBase
 set_option maxHeartbeats 0
 set_option maxRecDepth 40000
 set_option linter.unusedSimpArgs false
@@ -70,13 +70,13 @@ def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field,model):
     assert carry==0 and len(b.gates)==len(G)
     words=list(zip(w1,w2,w3 if model=='radix8' else [0]*W,w4))
     s=f'''import {base_module}
-import ColdFreshBoothBase
-import ColdFiniteMux
-import ColdLinearBinding
+import FreshBoothBase
+import FiniteMux
+import LinearBinding
 '''+PRE+'''
-open PowerSCA.ColdLinearBinding
-open PowerSCA.ColdLinearTrace PowerSCA.ColdFiniteMux
-namespace PowerSCA.ColdFreshWord
+open PowerSCA.LinearBinding
+open PowerSCA.LinearTrace PowerSCA.FiniteMux
+namespace PowerSCA.FreshWord
 abbrev F := PowerSCA.'''+base_module+'.'+base_field+'''
 theorem inputCount : F.ninputs = '''+str(n)+''' := by native_decide
 
@@ -139,12 +139,12 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
 '''
-    s+='end PowerSCA.ColdFreshWord\n'
-    (folder/'ColdFreshWord.lean').write_text(s)
+    s+='end PowerSCA.FreshWord\n'
+    (folder/'FreshWord.lean').write_text(s)
     return words
 
 def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
-    J=f'ColdFreshRow{j}'
+    J=f'FreshRow{j}'
     W=len(words)
     pins0=control_pins(na,j,recoder,STRIDE[model]) if model!='simple' else [lp(recoder+j),0,0,0]
     neg=row['sign']
@@ -152,12 +152,12 @@ def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
     extra_import=('import PartialProductModels\n' if model!='radix8' else
                   'import BoothMathSign\n' if math_sign else '')
     model_open='open PowerSCA.PartialProductModels\n' if model!='radix8' else ''
-    s=f'''import ColdFreshWord
-import ColdFreshAlias{j}
-import ColdFiniteMux
-import ColdListAlias
+    s=f'''import FreshWord
+import FreshAlias{j}
+import FiniteMux
+import ListAlias
 {extra_import}{PRE}
-open PowerSCA.ColdFreshWord PowerSCA.ColdFiniteMux
+open PowerSCA.FreshWord PowerSCA.FiniteMux
 {model_open}
 namespace PowerSCA.{J}
 def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
@@ -177,7 +177,7 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
     aliases=dict(row['aliases'])
     rep=[aliases.get(l,l) for l in orig]
     s+=f'def allBits : List Nat := {orig}\ndef aliases : List Nat := {rep}\ndef sign : Nat := {neg}\n'
-    nd=f'PowerSCA.ColdFreshAlias{j}'
+    nd=f'PowerSCA.FreshAlias{j}'
     phase='true' if math_sign else 'false'
     if model=='radix8':
         check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
@@ -192,10 +192,10 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
         pick=f'pickWord4 {phase}' if model=='radix4' else 'pickWordSimple'
         code,digit=('code4','digit4') if model=='radix4' else ('codeSimple','bval')
     s+=f'''
-private theorem aliasChecks : PowerSCA.ColdListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+private theorem aliasChecks : PowerSCA.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
 
 theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
-  have h := PowerSCA.ColdListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  have h := PowerSCA.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
   exact congrArg val h.symm
 
 private theorem localOK : {check} F ctlLit dataLits allBits localChecks = true := by native_decide
@@ -215,7 +215,7 @@ private def signCheck : Local := {sign_cert}
 
 theorem signEq (i : Nat → Bool) : {neg_fn} (control i) = F.denote i sign := by
   have H := {sign_sound} F i ctlLit {ref_sign} signCheck (by native_decide)
-  exact H.trans (PowerSCA.ColdListAlias.slotEq F i {nd}.pairs {ref_sign} sign
+  exact H.trans (PowerSCA.ListAlias.slotEq F i {nd}.pairs {ref_sign} sign
     ({nd}.exact i) (by native_decide))
 '''
     else:
@@ -260,7 +260,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
     p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
-    p.add_argument('--base-module',default='ColdCarryCut9Final')
+    p.add_argument('--base-module',default='CarryCut9Final')
     p.add_argument('--base-field',default='frontier')
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
