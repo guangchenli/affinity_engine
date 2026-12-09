@@ -1,7 +1,7 @@
 import FreshBoothBase
-open PacSat PowerSCA.FreeCutTruth
-open PowerSCA.FreshBoothBase
-namespace PowerSCA.FiniteMux
+open PacSat AffinityEngine.FreeCutTruth
+open AffinityEngine.FreshBoothBase
+namespace AffinityEngine.FiniteMux
 
 def allBits : Nat → List (List Bool)
   | 0 => [[]]
@@ -54,10 +54,10 @@ theorem localEval (g : Aig) (i : Nat → Bool) (r : Local) (ok : check g r = tru
     cases A : r.pins[j]? <;> simp [A,Aig.denote_zero]
   simp only [compatible,T,beq_iff_eq] at B
   exact (verifySound g r.pins i r.body r.out ok.1).symm.trans B
-end PowerSCA.FiniteMux
+end AffinityEngine.FiniteMux
 
-namespace PowerSCA.FiniteMux
-open PacSat PowerSCA.FreeCutTruth PowerSCA.FreshBoothBase
+namespace AffinityEngine.FiniteMux
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.FreshBoothBase
 
 structure QuadLit where
   p0 : Nat
@@ -107,4 +107,4 @@ theorem checkRowSound (g : Aig) (i : Nat → Bool) (ctl : QuadLit)
         have e := localEval g i c hc
         rw [QExpr.bindSound _ _ _ _ i hctl,QExpr.bindSound _ _ _ _ i hd,ho] at e
         simp only [List.map_cons,e,ih os cs prev]
-end PowerSCA.FiniteMux
+end AffinityEngine.FiniteMux

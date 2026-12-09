@@ -1,8 +1,8 @@
 import OriginalAIG
 import FreeCutTruth
 
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth
-namespace PowerSCA.WeightedTraceGeneric
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth
+namespace AffinityEngine.WeightedTraceGeneric
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 abbrev Term := Nat × Nat -- column, AIG literal
@@ -106,4 +106,4 @@ theorem replaySound (aig : Aig) (rows : List Row)
       simp only [hx,Option.bind_some] at h
       exact (moveSound aig rows valid i m xs out hx).trans (ih _ h)
 #print axioms replaySound
-end PowerSCA.WeightedTraceGeneric
+end AffinityEngine.WeightedTraceGeneric

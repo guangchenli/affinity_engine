@@ -27,8 +27,8 @@ def check_artifact(folder,out,raw):
     src=out/f'{name}.lean'
     src.write_text(f'''import TseitinLast
 import FreeCutTruth
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.Tseitin PowerSCA.CertifiedLRAT
-namespace PowerSCA.{name}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.Tseitin AffinityEngine.CertifiedLRAT
+namespace AffinityEngine.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque original : Aig := fromFile (include_str "{raw}") #[] #[]
@@ -44,7 +44,7 @@ theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false :=
       simpa [List.all_eq_true] using H)
     C (by native_decide) (exactCheck_sound _ P.toUTF8 (by native_decide)) i
 #print axioms rootFalse
-end PowerSCA.{name}
+end AffinityEngine.{name}
 ''')
     return src
 
@@ -70,30 +70,30 @@ def emit_cofactor_cover(folder, out, raw, receipt):
     imports = '\n'.join(f'import {module}' for module in modules.values())
     src = out / f'{name}.lean'
     src.write_text(f'''{imports}
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth
-namespace PowerSCA.{name}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth
+namespace AffinityEngine.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque original : Aig := fromFile (include_str "{raw}") #[] #[]
 opaque graph : Aig := fromFile (include_str "{folder}/graph.hex") #[] #[]
-abbrev G := PowerSCA.{modules['cover']}.graph
+abbrev G := AffinityEngine.{modules['cover']}.graph
 private def pins : Array Nat := {array(pins)}
 private def body : Expr := {cover_expr}
 theorem extendsRaw : prefixCheck original graph = true := by native_decide
 theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false := by
   rw [prefixDenote (show prefixCheck graph G = true by native_decide) i {root} (by native_decide)]
   have zeroFalse : G.denote i {roots['zero']} = false :=
-    (prefixDenote (show prefixCheck PowerSCA.{modules['zero']}.graph G = true by native_decide)
-      i {roots['zero']} (by native_decide)).symm.trans (PowerSCA.{modules['zero']}.rootFalse i)
+    (prefixDenote (show prefixCheck AffinityEngine.{modules['zero']}.graph G = true by native_decide)
+      i {roots['zero']} (by native_decide)).symm.trans (AffinityEngine.{modules['zero']}.rootFalse i)
   have oneFalse : G.denote i {roots['one']} = false :=
-    (prefixDenote (show prefixCheck PowerSCA.{modules['one']}.graph G = true by native_decide)
-      i {roots['one']} (by native_decide)).symm.trans (PowerSCA.{modules['one']}.rootFalse i)
+    (prefixDenote (show prefixCheck AffinityEngine.{modules['one']}.graph G = true by native_decide)
+      i {roots['one']} (by native_decide)).symm.trans (AffinityEngine.{modules['one']}.rootFalse i)
   have h := verifySound G pins i body {roots['cover']} (by native_decide)
-  rw [PowerSCA.{modules['cover']}.rootFalse i] at h
+  rw [AffinityEngine.{modules['cover']}.rootFalse i] at h
   cases p : G.denote i {root} <;>
     simp_all [body, pins, Expr.eval, Aig.denote_zero, Aig.denote_one]
 #print axioms rootFalse
-end PowerSCA.{name}
+end AffinityEngine.{name}
 ''')
     return src
 

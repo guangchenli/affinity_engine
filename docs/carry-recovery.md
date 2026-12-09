@@ -79,7 +79,7 @@ $$
 
 1. 验证扩展 AIG 保留原始图的前缀，并将证明所用的门列表、CNF 和违例根逐一对应起来。Lean 重放 LRAT，得到违例根恒为假。[LRAT 重放生成器](../search/emit_screened_lrat.py)
 2. 验证仿射轨迹以及打包、比较器的语义，把违例根恒假转回 $T$ 的整数不等式。宽比较器从最高位逐步证明前缀小于和等于阈值。当最高有效数据位之前的前缀全为零时，首个数据位的引理先在抽象布尔变量上用两值穷举证明，再代入 AIG 的求值。这样可以避免 Lean 在化简首位比较时展开大逻辑锥。[比较器的 Lean 重放](../search/emit_edge_bound.py)
-3. 从第 0 列的已知进位出发，按通过筛选的路径组合逐边定理。在终端窗口把已证明的精确进位与剩余列合成，并验证它和原始保留端口一致。最后将重建的加权前沿与无符号乘积相连，由独立审计检查 `PowerSCA.OneShotEndToEnd.exact`。[逐边组合](../search/emit_edge_composition.py) · [终端检查](../search/check_terminal.py) · [端到端证明生成](../search/prepare_lean.py)
+3. 从第 0 列的已知进位出发，按通过筛选的路径组合逐边定理。在终端窗口把已证明的精确进位与剩余列合成，并验证它和原始保留端口一致。最后将重建的加权前沿与无符号乘积相连，由独立审计检查 `AffinityEngine.End2End.exact`。[逐边组合](../search/emit_edge_composition.py) · [终端检查](../search/check_terminal.py) · [端到端证明生成](../search/prepare_lean.py)
 
 完整通过以顶层 `status.json` 中的 `lean_end_to_end: audited` 和审计索引中的 `independently_audited: true` 为准。终端余因子也可以通过独立探针诊断。该探针用于分析已保存的终端比较，默认端到端流程使用常规终端检查。[运行入口](../search/run_with_lean.py) · [终端分解探针](../search/probe_terminal_split.py)
 

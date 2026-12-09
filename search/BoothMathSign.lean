@@ -1,8 +1,8 @@
 import FiniteMux
-open PacSat PowerSCA.FreeCutTruth
-open PowerSCA.FreshBoothBase PowerSCA.FiniteMux
+open PacSat AffinityEngine.FreeCutTruth
+open AffinityEngine.FreshBoothBase AffinityEngine.FiniteMux
 
-namespace PowerSCA.BoothMathSign
+namespace AffinityEngine.BoothMathSign
 
 def sign (q : Quad) : Bool := decide (code q < 0)
 
@@ -90,4 +90,4 @@ theorem signSound (g : Aig) (i : Nat → Bool) (ctl : QuadLit) (out : Nat) (cert
   simp only [muxMath,choose]
   split <;> simp
 
-end PowerSCA.BoothMathSign
+end AffinityEngine.BoothMathSign

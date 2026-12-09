@@ -15,7 +15,7 @@ def main():
     v=json.loads((a.folder/'receipt.json').read_text())
     src=v['source']; dst=v['dest']
     q0,q1=src['cut'],dst['cut']; d=q1-q0; D=1<<d
-    lo=f'PowerSCA.{a.lo_module}';hi=f'PowerSCA.{a.hi_module}'
+    lo=f'AffinityEngine.{a.lo_module}';hi=f'AffinityEngine.{a.hi_module}'
     name=a.out.stem
     W=json.loads(a.frontier.read_text())['after']
     first=[(j,k)for j,k,m in W if j<q0 for _ in range(m)]
@@ -26,13 +26,13 @@ import {a.lo_module}
 import {a.hi_module}
 import SearchArithmetic
 import LinearBinding
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.SearchArithmetic
-open PowerSCA.LinearBinding PowerSCA.LinearTrace
-namespace PowerSCA.{name}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.SearchArithmetic
+open AffinityEngine.LinearBinding AffinityEngine.LinearTrace
+namespace AffinityEngine.{name}
 set_option maxHeartbeats 700000
 set_option maxRecDepth 90000
-abbrev F := PowerSCA.{a.frontier_module}.F
+abbrev F := AffinityEngine.{a.frontier_module}.F
 def srcTerms : List Term := {first}
 def dstTerms : List Term := {whole}
 def midTerms : List Term := {mid}
@@ -89,7 +89,7 @@ theorem follows (i : Nat → Bool) (H : lowerInput i) : upperResult i := by
     ({dst['width']}:Int) ({D}:Int) (by decide) H lo hi
 
 #print axioms follows
-end PowerSCA.{name}
+end AffinityEngine.{name}
 '''
     a.out.write_text(s)
 

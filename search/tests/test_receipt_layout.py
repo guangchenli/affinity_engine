@@ -21,4 +21,4 @@ class ReceiptLayout(unittest.TestCase):
                 output.mkdir(parents=True)
                 emitted = check_artifact(folder, output, raw)
                 self.assertEqual(emitted.stem, leaf_name(folder))
-                self.assertIn(f'namespace PowerSCA.{leaf_name(folder)}', emitted.read_text())
+                self.assertIn(f'namespace AffinityEngine.{leaf_name(folder)}', emitted.read_text())

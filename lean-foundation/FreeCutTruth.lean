@@ -1,7 +1,7 @@
 import OrTree
-open PowerSCA.OrTree
+open AffinityEngine.OrTree
 open PacSat
-namespace PowerSCA.FreeCutTruth
+namespace AffinityEngine.FreeCutTruth
 
 inductive Expr where
   | arg (j : Nat)
@@ -150,4 +150,4 @@ theorem rowSound (a : Aig) (r : Row) (i : Nat → Bool) (h : r.check a = true) :
   rw [verifySound a r.pins i r.sumExpr _ hs, verifySound a r.pins i r.carryExpr _ hc] at H
   exact H
 
-end PowerSCA.FreeCutTruth
+end AffinityEngine.FreeCutTruth

@@ -45,25 +45,25 @@ def main():
             msg=f'''import {lower}
 import {upper}
 import PairCheck
-open PacSat PowerSCA.PairCheck PowerSCA.LinearTrace
-open PowerSCA.OrTree PowerSCA.SearchArithmetic
-namespace PowerSCA.{outmod.stem}
+open PacSat AffinityEngine.PairCheck AffinityEngine.LinearTrace
+open AffinityEngine.OrTree AffinityEngine.SearchArithmetic
+namespace AffinityEngine.{outmod.stem}
 set_option maxHeartbeats 0
 set_option maxRecDepth 45000
-abbrev F := PowerSCA.{G}.graph
-abbrev initial := PowerSCA.{lower}.initial
+abbrev F := AffinityEngine.{G}.graph
+abbrev initial := AffinityEngine.{lower}.initial
 theorem selects (i : Nat → Bool) :
   F.denote i {z} = decide (eval (valuation F i) initial = ({k}:Int)) := by
   have V := andValue F {z} {L^1} {U^1} (by native_decide) i
-  have LE := (negVal F i {L}).trans (congrArg Bool.not (PowerSCA.{lower}.interpreted i))
-  have UR := (negVal F i {U}).trans (congrArg Bool.not (PowerSCA.{upper}.interpreted i))
-  have C : PowerSCA.{upper}.initial = initial := rfl
+  have LE := (negVal F i {L}).trans (congrArg Bool.not (AffinityEngine.{lower}.interpreted i))
+  have UR := (negVal F i {U}).trans (congrArg Bool.not (AffinityEngine.{upper}.interpreted i))
+  have C : AffinityEngine.{upper}.initial = initial := rfl
   have UE := UR.trans (congrArg (fun lin : Linear => !decide (({k+1}:Int) ≤ eval (valuation F i) lin)) C)
   exact V.trans ((andBoth LE UE).trans (eqWithinUnit _ _))
 '''
             # Both interpretation inputs are definitionally identical since the
             # two comparisons share the same affine expression.
-            msg=msg.replace('  change initial = PowerSCA.'+upper+'.initial in *\\n','')
+            msg=msg.replace('  change initial = AffinityEngine.'+upper+'.initial in *\\n','')
             if kind=='guard':
                 u=a0['root'];g0=a0['guard_lit']
                 msg+=f'''
@@ -73,7 +73,7 @@ theorem explains (i : Nat → Bool) (H : eval (valuation F i) initial = ({k}:Int
   have A := andValue F {u} {z} {g0^1} (by native_decide) i
   have N := negVal F i {g0}
   change F.denote i {g0^1} = !F.denote i {g0} at N
-  rw [N, e, PowerSCA.{G}.rootFalse i] at A
+  rw [N, e, AffinityEngine.{G}.rootFalse i] at A
   cases z0 : F.denote i {g0}
   · simp [z0] at A
   · rfl
@@ -99,7 +99,7 @@ theorem explains (i : Nat → Bool) (H : eval (valuation F i) initial = ({k}:Int
   simp only [P,e,Bool.and_true] at A
   exact A
 '''
-            msg+=f'#print axioms explains\nend PowerSCA.{outmod.stem}\n'
+            msg+=f'#print axioms explains\nend AffinityEngine.{outmod.stem}\n'
             outmod.write_text(msg)
             print('\t'.join([*(str(out/f'{nm}.lean')for nm in names),str(outmod)]))
 if __name__=='__main__':main()

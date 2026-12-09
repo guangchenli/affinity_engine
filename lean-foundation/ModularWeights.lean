@@ -1,7 +1,7 @@
 import LinearBinding
-open PacSat PowerSCA.WeightedTraceGeneric
-open PowerSCA.LinearTrace
-namespace PowerSCA.ModularWeights
+open PacSat AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.LinearTrace
+namespace AffinityEngine.ModularWeights
 
 def coefficientModulo (modulus : Int) (l : Linear) : Linear :=
   (l.map (fun (k,c) => (k,c % modulus))).filter (fun t => t.2 != 0)
@@ -43,4 +43,4 @@ theorem mod (a b : Nat) (H : a % 18446744073709551616 = b % 18446744073709551616
 
 #print axioms totalMod
 #print axioms mod
-end PowerSCA.ModularWeights
+end AffinityEngine.ModularWeights

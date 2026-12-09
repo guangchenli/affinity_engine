@@ -2,7 +2,7 @@ import PacSat.Aig
 import OriginalAIG
 import Tseitin
 open PacSat
-namespace PowerSCA.OrTree
+namespace AffinityEngine.OrTree
 set_option maxHeartbeats 0
 
 inductive Tree where
@@ -51,4 +51,4 @@ theorem sound (a : Aig) (i : Nat → Bool) (t : Tree) (h : t.check a = true) :
     rw [Aig.denote_and_lit a i (by omega) (by omega) lo gate h1 h2, negVal, negVal]
     rw [← il hl, ← ir hr]
     cases a.denote i left.head <;> cases a.denote i right.head <;> rfl
-end PowerSCA.OrTree
+end AffinityEngine.OrTree

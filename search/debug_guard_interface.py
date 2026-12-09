@@ -35,34 +35,34 @@ def main():
             h=load(ep)
         row=[(0 if s==-1 else s,c) for s,c in h['initial']]
         stubs.append(f'''
-namespace PowerSCA.{module}
-abbrev F := PowerSCA.{G}.graph
+namespace AffinityEngine.{module}
+abbrev F := AffinityEngine.{G}.graph
 def initial : Linear := {row}
-end PowerSCA.{module}
+end AffinityEngine.{module}
 ''')
         if prefix=='Bound':
             cmp=h['comparison']
             v=cmp['offset']+cmp['threshold']
-            form=f'({v}:Int) ≤ eval (valuation PowerSCA.{module}.F i) PowerSCA.{module}.initial' if cmp['side']=='lower' else f'eval (valuation PowerSCA.{module}.F i) PowerSCA.{module}.initial < ({v}:Int)'
-            if h['assumption']!=1:form=f'PowerSCA.{module}.F.denote i {h["assumption"]} = true → '+form
+            form=f'({v}:Int) ≤ eval (valuation AffinityEngine.{module}.F i) AffinityEngine.{module}.initial' if cmp['side']=='lower' else f'eval (valuation AffinityEngine.{module}.F i) AffinityEngine.{module}.initial < ({v}:Int)'
+            if h['assumption']!=1:form=f'AffinityEngine.{module}.F.denote i {h["assumption"]} = true → '+form
             fields.append(f'  f{n} : ∀ (i : Nat → Bool), '+form)
-            subs.append((f'PowerSCA.{module}.bound',f'evidence.f{n}'))
+            subs.append((f'AffinityEngine.{module}.bound',f'evidence.f{n}'))
         else:
             v=h['lower']['offset']+h['lower']['threshold']
-            form=f'eval (valuation PowerSCA.{module}.F i) PowerSCA.{module}.initial = ({v}:Int) → '
+            form=f'eval (valuation AffinityEngine.{module}.F i) AffinityEngine.{module}.initial = ({v}:Int) → '
             if path.parent.name=='implies_guard':
                 goal=h['guard_lit']
             else:
                 parent=load(ep.parent/'coarse/receipt.json')['assumption']
-                form+=f'PowerSCA.{module}.F.denote i {parent} = true → '
+                form+=f'AffinityEngine.{module}.F.denote i {parent} = true → '
                 goal=h['combined_condition']
-            form+=f'PowerSCA.{module}.F.denote i {goal} = true'
+            form+=f'AffinityEngine.{module}.F.denote i {goal} = true'
             fields.append(f'  f{n} : ∀ (i : Nat → Bool), '+form)
-            subs.append((f'PowerSCA.{module}.explains',f'evidence.f{n}'))
+            subs.append((f'AffinityEngine.{module}.explains',f'evidence.f{n}'))
     body=re.sub(r'^import .+\n','',s,flags=re.M)
-    key='namespace PowerSCA.'+a.source.stem
-    body=body.replace('end PowerSCA.'+a.source.stem,'end PowerSCA.'+a.out.stem)
-    body=body.replace(key,''.join(stubs)+f'namespace PowerSCA.{a.out.stem}\nstructure LocalPremises where\n'+'\n'.join(fields)+'\nvariable (evidence : LocalPremises)\n')
+    key='namespace AffinityEngine.'+a.source.stem
+    body=body.replace('end AffinityEngine.'+a.source.stem,'end AffinityEngine.'+a.out.stem)
+    body=body.replace(key,''.join(stubs)+f'namespace AffinityEngine.{a.out.stem}\nstructure LocalPremises where\n'+'\n'.join(fields)+'\nvariable (evidence : LocalPremises)\n')
     for old,new in subs:body=body.replace(old,new)
     # Explicitly thread proof parameters through each recursive call.
     body=re.sub(r'(have (?:V|result) := need[LU]\d+) i',r'\1 evidence i',body)

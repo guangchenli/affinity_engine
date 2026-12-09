@@ -1,7 +1,7 @@
 import PacSat.Aiger
 
 open PacSat
-namespace PowerSCA.Original
+namespace AffinityEngine.Original
 
 /-- An arithmetic extension has exactly the same primary input and gate prefix. -/
 def prefixCheck (a b : Aig) : Bool :=
@@ -37,4 +37,4 @@ theorem prefixDenote {a b : Aig} (h : prefixCheck a b = true)
       · simp [h0]
       · simp [h0]
 
-end PowerSCA.Original
+end AffinityEngine.Original

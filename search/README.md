@@ -1,4 +1,4 @@
-# PowerSCA Booth8 search prototype
+# AffinityEngine Booth8 search prototype
 
 This prototype starts from a combinational binary AIG, its operand widths
 (two consecutive LSB-first unsigned operands), and the selected output
@@ -15,11 +15,11 @@ From a checkout with `aiglean_core` already built:
 g++ -std=c++20 -O2 -I aiglean_cpp/include \
   search/affine_extract.cpp \
   aiglean_cpp/build-cmake/libaiglean_core.a \
-  -lgmpxx -lgmp -lcrypto -o /tmp/powersca-affine-search
+  -lgmpxx -lgmp -lcrypto -o /tmp/affinity_engine-affine-search
 
 python3 search/run_raw_frontier.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
-  --solver /path/to/cadical --affine-extractor /tmp/powersca-affine-search \
+  --solver /path/to/cadical --affine-extractor /tmp/affinity_engine-affine-search \
   --out /tmp/fresh-frontier
 ```
 
@@ -38,7 +38,7 @@ prove the retained circuit correct.
 ```sh
 python3 search/run_carry_discovery.py INPUT.aig /tmp/fresh-frontier \
   --out /tmp/fresh-candidates --jobs 5
-/tmp/powersca-affine-search INPUT.aig --four > /tmp/fresh-frontier/affine-four.jsonl
+/tmp/affinity_engine-affine-search INPUT.aig --four > /tmp/fresh-frontier/affine-four.jsonl
 python3 search/carry_edges.py INPUT.aig /tmp/fresh-frontier \
   /tmp/fresh-candidates/candidate-roster.json \
   --solver /path/to/cadical --extra-affine /tmp/fresh-frontier/affine-four.jsonl \
@@ -70,7 +70,7 @@ the column terms is compared with the retained original output.
 ```sh
 python3 search/run_search.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
-  --solver /path/to/cadical --affine-extractor /tmp/powersca-affine-search \
+  --solver /path/to/cadical --affine-extractor /tmp/affinity_engine-affine-search \
   --out /tmp/search-one-command --external-only
 ```
 
@@ -83,7 +83,7 @@ as the integrated Lean proof is outstanding.
 
 ## No-certificate (speed-first) mode
 
-Set `POWSCA_NO_CERT=1` (the wrappers expose this as `--no-cert`) to skip
+Set `AFFINITY_ENGINE_NO_CERT=1` (the wrappers expose this as `--no-cert`) to skip
 certificate production entirely. SAT screens call the solver without `--lrat`
 and skip the RUP checker, trusting the solver's UNSAT verdict directly; the
 Lean source generation and kernel audit are skipped. Search decisions are

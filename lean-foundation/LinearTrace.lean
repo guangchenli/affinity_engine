@@ -1,7 +1,7 @@
 import OriginalAIG
 import WeightedTraceGeneric
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-namespace PowerSCA.LinearTrace
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+namespace AffinityEngine.LinearTrace
 abbrev Coeff := Nat × Int
 abbrev Linear := List Coeff
 abbrev Value := Nat → Int
@@ -173,4 +173,4 @@ theorem wpPack (g : Aig) (i : Nat → Bool) (ts : List Term) (c : Int) (a : Line
 
 #print axioms sound
 #print axioms bounds
-end PowerSCA.LinearTrace
+end AffinityEngine.LinearTrace

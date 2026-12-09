@@ -3,13 +3,13 @@ import Tseitin
 open Std.Sat PacSat
 open Std.Tactic.BVDecide.LRAT.Internal
 open scoped Std.Tactic.BVDecide.LRAT.Internal
-namespace PowerSCA.Tseitin
+namespace AffinityEngine.Tseitin
 
 def liveRowsLast (a : Aig) (root : Nat) (nodes : List Nat) : List (CNF.Clause (PosFin (a.M + 1))) :=
   [[aigLit a 1]] ++ nodes.flatMap (gateRows a) ++ [[aigLit a root]]
 
 def parsesAsLiveLast (a : Aig) (root : Nat) (nodes : List Nat) (text : String) : Prop :=
-  PowerSCA.CertifiedLRAT.parseDIMACS text = .ok ⟨a.M+1, ofRows (liveRowsLast a root nodes)⟩
+  AffinityEngine.CertifiedLRAT.parseDIMACS text = .ok ⟨a.M+1, ofRows (liveRowsLast a root nodes)⟩
 
 instance (a : Aig) (root : Nat) (nodes : List Nat) (text : String) :
     Decidable (parsesAsLiveLast a root nodes text) := by
@@ -19,14 +19,14 @@ instance (a : Aig) (root : Nat) (nodes : List Nat) (text : String) :
 theorem parsedUnsat_root_false_last (a : Aig) (ha : a.wf = true) (root : Nat)
     (bound : root < 2 * a.M) (nodes : List Nat) (hn : ∀ k ∈ nodes, k < a.ands.size)
     (text : String) (htext : parsesAsLiveLast a root nodes text)
-    (hu : PowerSCA.CertifiedLRAT.parsedUnsat text) (i : Nat → Bool) :
+    (hu : AffinityEngine.CertifiedLRAT.parsedUnsat text) (i : Nat → Bool) :
     a.denote i root = false := by
   by_contra ht
   have htrue : a.denote i root = true := by
     cases h : a.denote i root
     · exact False.elim (ht h)
     · rfl
-  unfold PowerSCA.CertifiedLRAT.parsedUnsat at hu
+  unfold AffinityEngine.CertifiedLRAT.parsedUnsat at hu
   rw [htext] at hu
   apply rows_unsat _ hu
   refine ⟨aigAssignment a i, ?_⟩
@@ -43,4 +43,4 @@ theorem parsedUnsat_root_false_last (a : Aig) (ha : a.wf = true) (root : Nat)
     decide
 
 #print axioms parsedUnsat_root_false_last
-end PowerSCA.Tseitin
+end AffinityEngine.Tseitin

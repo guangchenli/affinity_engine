@@ -1,11 +1,12 @@
-# PowerSCA：裁剪 AIG 自动证明程序
-本包把**证明程序**与历史证明证书分开。包括 Python 搜索与 Lean 代码生成器、可单独构建的 C++ 局部压缩器识别器、Lean 共用检查模块、依赖定义、样例，以及算法说明。历史切点、guard、LRAT、最终定理的 .olean 和逐例配置均不作为运行输入，也未随本包附带。共用 Lean 依赖带有若干旧模块名；本包带预编译依赖，但每次运行重新生成并编译本例定理。
+# AffinityEngine：裁剪 AIG 自动证明程序
+本包把**证明程序**与历史证明证书分开。包括 Python 搜索与 Lean 代码生成器、可单独构建的 C++ 局部压缩器识别器、Lean 共用检查模块、依赖定义、样例，以及算法说明。历史切点、guard、LRAT、最终定理的 .olean 和逐例配置均不作为运行输入，也未随本包附带。共用 Lean 检查模块以源码形式随包提供，运行前需用 `./build_foundation.sh` 一次性编译为 .olean（该产物不入库）；之后每次运行只重新生成并编译本例定理。
 
 ## 依赖与运行
 在 Linux x86-64 上使用 Python 3.10+、C++20 编译器、GMP C++ 开发库、zstd、CaDiCaL、Lean/Lake **4.31.0**。PacSat 源码与 mathlib 依赖锁文件在 `toolchain/`。CaDiCaL 测试版本对应提交 `14593f819cb242082b127396218bd60889409737`。Lean 的核心依赖中部分为同版本预编译的 .olean；本包不是全部依赖的纯源码发行版。
 
 ```bash
 (cd toolchain && lake exe cache get && lake build)
+./build_foundation.sh
 python3 run_example.py radix8-area_speed-high
 ```
 
@@ -24,7 +25,7 @@ python3 run_example.py simple-area-p8
 选择脚本根据清单匹配输出端口与乘积位并核对文件哈希。可以指定 `--output-index` 或 `--product-bit`，两者都从 0 开始。省略时选 PO0。运行自己的 AIG 时，显式指定两个连续、按 LSB 优先排列的无符号操作数宽度和输出对应关系：
 
 ```bash
-python3 search/run_with_lean.py your-input.aig --out /tmp/powsca-out \
+python3 search/run_with_lean.py your-input.aig --out /tmp/affinity_engine-out \
     --a-width 32 --b-width 32 --output-index 1 --product-bit 29
 ```
 
@@ -33,7 +34,7 @@ python3 search/run_with_lean.py your-input.aig --out /tmp/powsca-out \
 ```bash
 python3 search/run_with_lean.py \
   examples/unsigned_irregular_shape/and-16x16.aig \
-  --out /tmp/powsca-16-p8 --a-width 16 --b-width 16 \
+  --out /tmp/affinity_engine-16-p8 --a-width 16 --b-width 16 \
   --output-index 8 --product-bit 8 --model simple --no-cert
 ```
 
@@ -48,7 +49,7 @@ python3 search/run_with_lean.py \
 
 ```bash
 python3 search/run_with_lean.py examples/unsigned_mult_partial_out/simple-area-p8.aig \
-    --out /tmp/powsca-p8 --product-bit 8 --no-cert
+    --out /tmp/affinity_engine-p8 --product-bit 8 --no-cert
 python3 run_example.py simple-area-p8 --no-cert
 ```
 
@@ -56,7 +57,7 @@ python3 run_example.py simple-area-p8 --no-cert
 
 ## 什么才算证明通过
 - `search/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
-- 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `PowerSCA.OneShotEndToEnd.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
+- 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `AffinityEngine.End2End.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
 - `--no-cert` 模式不产生证明：搜索仅采信求解器的 UNSAT，`status.json` 的 `cert_mode` 为 `none`、`lean_end_to_end` 为 `skipped_no_cert`，不能据此认为证明通过。
 - 证明规格是 **unsigned A×B**，A、B 为任意正宽度且可以不同，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 `A+B-1` 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
 - Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `search/frontier/summary.json`。

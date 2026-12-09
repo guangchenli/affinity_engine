@@ -1,8 +1,8 @@
 import BoothMathSign
 open scoped BigOperators
-open PacSat PowerSCA.FreshBoothBase PowerSCA.BoothArithmetic
+open PacSat AffinityEngine.FreshBoothBase AffinityEngine.BoothArithmetic
 
-namespace PowerSCA.PartialProductModels
+namespace AffinityEngine.PartialProductModels
 
 def code4 (q : Quad) : Int := bi q.p0 + bi q.p1 - 2 * bi q.p3
 def negative4 (mathSign : Bool) (q : Quad) : Bool :=
@@ -45,7 +45,7 @@ theorem pickWord4 (mathSign : Bool) (q : Quad) (ls : List Quad) (B : Int)
   rw [s,wordChoose4]
   rcases q with ⟨a,b,c,d⟩
   cases mathSign <;> cases a <;> cases b <;> cases d <;>
-    norm_num [negative4,code4,PowerSCA.FreeCutTruth.bitN,H1,H2]
+    norm_num [negative4,code4,AffinityEngine.FreeCutTruth.bitN,H1,H2]
 
 def overlap4 (x : Nat → Bool) : Nat → Int
   | 0 => 0
@@ -108,4 +108,4 @@ theorem productColumnsSimple (x : Nat → Bool) (y : Int) (k : Nat) :
   rw [← Finset.sum_mul]
   rfl
 
-end PowerSCA.PartialProductModels
+end AffinityEngine.PartialProductModels

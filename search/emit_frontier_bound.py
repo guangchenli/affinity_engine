@@ -46,9 +46,9 @@ def main():
     name=out.stem
     s=f'''import ModularWeights
 import CarryArithmetic
-open PacSat PowerSCA.FreeCutTruth PowerSCA.Original PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.ModularWeights
-namespace PowerSCA.{name}
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.Original AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.ModularWeights
+namespace AffinityEngine.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque source : Aig := fromFile (include_str "{rawHex}") #[] #[]
@@ -69,7 +69,7 @@ theorem modulo (i : Nat → Bool) : total F i start % {1<<width} = total F i fro
   rw [exactMoves i]
   exact totalMod F i {1<<width} finish frontier (by native_decide)
 #print axioms modulo
-end PowerSCA.{name}
+end AffinityEngine.{name}
 '''
     out.write_text(s)
 

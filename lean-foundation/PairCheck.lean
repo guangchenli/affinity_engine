@@ -1,8 +1,8 @@
 import OrTree
 
 open PacSat
-namespace PowerSCA.PairCheck
-open PowerSCA.OrTree
+namespace AffinityEngine.PairCheck
+open AffinityEngine.OrTree
 set_option maxHeartbeats 0
 
 def andCheck (a : Aig) (l x y : Nat) : Bool :=
@@ -62,4 +62,4 @@ theorem leafFalse (a : Aig) (t : Tree) (h : t.check a = true)
 
 #print axioms pairSound
 #print axioms leafFalse
-end PowerSCA.PairCheck
+end AffinityEngine.PairCheck

@@ -2,9 +2,9 @@ import BoothArithmetic
 import CarryArithmetic
 import ModularWeights
 open scoped BigOperators
-open PacSat PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.BoothArithmetic
-namespace PowerSCA.FreshBoothBase
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
+namespace AffinityEngine.FreshBoothBase
 
 abbrev bi (b : Bool) : Int := Int.ofNat (bitN b)
 
@@ -129,7 +129,7 @@ theorem pickWord (q : Quad) (ls : List Quad) (B : Int)
     norm_num [code,mag,bitN] <;>
     (try simp only [H1,H2,H3,H4]) <;> ring
 
-open PowerSCA.LinearTrace
+open AffinityEngine.LinearTrace
 
 def signedLinear (j s : Nat) (ls : List Nat) : Linear :=
   wpLinear ([(j,s)] ++ cols ls j) ++ scale (-(2:Int)^(j+ls.length)) (wpLinear [(0,s)])
@@ -145,4 +145,4 @@ theorem signedValue (g : Aig) (i : Nat → Bool) (j s : Nat) (ls : List Nat) :
     pow_add,pow_zero,one_mul]
   ring
 
-end PowerSCA.FreshBoothBase
+end AffinityEngine.FreshBoothBase

@@ -6,7 +6,7 @@ open Std.Sat
 open Std.Tactic.BVDecide.LRAT
 open Std.Tactic.BVDecide.LRAT.Internal
 
-namespace PowerSCA.CertifiedLRAT
+namespace AffinityEngine.CertifiedLRAT
 
 def parseRow (n : Nat) (words : List String) : Except String (Option (DefaultClause n)) := do
   if words.getLast? != some "0" then throw "missing DIMACS row terminator"
@@ -76,4 +76,4 @@ theorem exactCheck_sound (cnf : String) (proof : ByteArray)
 example : parsedUnsat "p cnf 1 2\n1 0\n-1 0\n" :=
   exactCheck_sound _ ("3 0 1 2 0\n".toUTF8) (by native_decide)
 
-end PowerSCA.CertifiedLRAT
+end AffinityEngine.CertifiedLRAT

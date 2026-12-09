@@ -43,9 +43,9 @@ def mkXor(x,y):return mkOr(mkAnd(x,mkNot(y)),mkAnd(mkNot(x),y))
 def chip(l):return f'(F.denote i {l})'
 
 PRE='''open scoped BigOperators
-open PacSat PowerSCA.FreeCutTruth PowerSCA.Original PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.BoothArithmetic
-open PowerSCA.FreshBoothBase
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.Original AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
+open AffinityEngine.FreshBoothBase
 set_option maxHeartbeats 0
 set_option maxRecDepth 40000
 set_option linter.unusedSimpArgs false
@@ -74,10 +74,10 @@ import FreshBoothBase
 import FiniteMux
 import LinearBinding
 '''+PRE+'''
-open PowerSCA.LinearBinding
-open PowerSCA.LinearTrace PowerSCA.FiniteMux
-namespace PowerSCA.FreshWord
-abbrev F := PowerSCA.'''+base_module+'.'+base_field+'''
+open AffinityEngine.LinearBinding
+open AffinityEngine.LinearTrace AffinityEngine.FiniteMux
+namespace AffinityEngine.FreshWord
+abbrev F := AffinityEngine.'''+base_module+'.'+base_field+'''
 theorem inputCount : F.ninputs = '''+str(n)+''' := by native_decide
 
 theorem pi (i : Nat → Bool) (l : Nat) (even : l%2=0) (nn : l≠0) (b : l≤'''+str(2*n)+''') :
@@ -139,7 +139,7 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
 '''
-    s+='end PowerSCA.FreshWord\n'
+    s+='end AffinityEngine.FreshWord\n'
     (folder/'FreshWord.lean').write_text(s)
     return words
 
@@ -151,15 +151,15 @@ def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
     ref_sign=row.get('reference_sign',neg)
     extra_import=('import PartialProductModels\n' if model!='radix8' else
                   'import BoothMathSign\n' if math_sign else '')
-    model_open='open PowerSCA.PartialProductModels\n' if model!='radix8' else ''
+    model_open='open AffinityEngine.PartialProductModels\n' if model!='radix8' else ''
     s=f'''import FreshWord
 import FreshAlias{j}
 import FiniteMux
 import ListAlias
 {extra_import}{PRE}
-open PowerSCA.FreshWord PowerSCA.FiniteMux
+open AffinityEngine.FreshWord AffinityEngine.FiniteMux
 {model_open}
-namespace PowerSCA.{J}
+namespace AffinityEngine.{J}
 def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
 def control (i : Nat → Bool) : Quad := ctlLit.read F i
 '''
@@ -177,7 +177,7 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
     aliases=dict(row['aliases'])
     rep=[aliases.get(l,l) for l in orig]
     s+=f'def allBits : List Nat := {orig}\ndef aliases : List Nat := {rep}\ndef sign : Nat := {neg}\n'
-    nd=f'PowerSCA.FreshAlias{j}'
+    nd=f'AffinityEngine.FreshAlias{j}'
     phase='true' if math_sign else 'false'
     if model=='radix8':
         check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
@@ -192,10 +192,10 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
         pick=f'pickWord4 {phase}' if model=='radix4' else 'pickWordSimple'
         code,digit=('code4','digit4') if model=='radix4' else ('codeSimple','bval')
     s+=f'''
-private theorem aliasChecks : PowerSCA.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+private theorem aliasChecks : AffinityEngine.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
 
 theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
-  have h := PowerSCA.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  have h := AffinityEngine.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
   exact congrArg val h.symm
 
 private theorem localOK : {check} F ctlLit dataLits allBits localChecks = true := by native_decide
@@ -215,7 +215,7 @@ private def signCheck : Local := {sign_cert}
 
 theorem signEq (i : Nat → Bool) : {neg_fn} (control i) = F.denote i sign := by
   have H := {sign_sound} F i ctlLit {ref_sign} signCheck (by native_decide)
-  exact H.trans (PowerSCA.ListAlias.slotEq F i {nd}.pairs {ref_sign} sign
+  exact H.trans (AffinityEngine.ListAlias.slotEq F i {nd}.pairs {ref_sign} sign
     ({nd}.exact i) (by native_decide))
 '''
     else:
@@ -253,7 +253,7 @@ theorem valSigned (i : Nat → Bool) :
     if model!='simple':
         names.append('overlap4' if model=='radix4' else 'overlap')
     s+=f'  norm_num [{",".join(names)}]\n'
-    s+=f'end PowerSCA.{J}\n'
+    s+=f'end AffinityEngine.{J}\n'
     (out/f'{J}.lean').write_text(s)
 
 def main():

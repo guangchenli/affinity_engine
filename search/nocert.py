@@ -1,6 +1,6 @@
 """Global no-certificate switch (speed-first, trust the SAT solver).
 
-When the environment variable ``POWSCA_NO_CERT=1`` is set the whole pipeline
+When the environment variable ``AFFINITY_ENGINE_NO_CERT=1`` is set the whole pipeline
 runs without producing certificate artifacts:
 
   * SAT screens call the solver without ``--lrat`` and skip the RUP checker;
@@ -15,7 +15,7 @@ status records ``cert_mode = "none"``.
 """
 import os
 
-ENV = 'POWSCA_NO_CERT'
+ENV = 'AFFINITY_ENGINE_NO_CERT'
 
 
 def enabled():

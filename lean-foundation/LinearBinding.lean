@@ -1,7 +1,7 @@
 import OriginalAIG
 import LinearTrace
-open PacSat PowerSCA.Original PowerSCA.WeightedTraceGeneric PowerSCA.LinearTrace
-namespace PowerSCA.LinearBinding
+open PacSat AffinityEngine.Original AffinityEngine.WeightedTraceGeneric AffinityEngine.LinearTrace
+namespace AffinityEngine.LinearBinding
 theorem sameTotal (g : Aig) (i : Nat → Bool) (a b : List Term)
     (h : normal (wpLinear a) = normal (wpLinear b)) :
     total g i a = total g i b := by
@@ -20,4 +20,4 @@ theorem signedCoefficients (g : Aig) (i : Nat → Bool) (a b bits : List Term) (
 
 #print axioms sameTotal
 #print axioms signedCoefficients
-end PowerSCA.LinearBinding
+end AffinityEngine.LinearBinding

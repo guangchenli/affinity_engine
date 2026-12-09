@@ -9,7 +9,7 @@ open PacSat
 /-- Parse a whitespace-separated list of node indices (used by emitted modules). -/
 def readNodes (s : String) : List Nat := (s.splitOn " ").filterMap String.toNat?
 
-namespace PowerSCA.Tseitin
+namespace AffinityEngine.Tseitin
 
 def evalLit {n : Nat} (asn : PosFin n → Bool) (x : Literal (PosFin n)) : Bool :=
   asn x.1 == x.2
@@ -120,7 +120,7 @@ instance {n : Nat} : DecidableEq (DefaultClause n) := fun c d =>
   else isFalse (fun e => h (congrArg DefaultClause.clause e))
 
 def parsesAsLive (a : Aig) (root : Nat) (nodes : List Nat) (text : String) : Prop :=
-  PowerSCA.CertifiedLRAT.parseDIMACS text = .ok ⟨a.M+1,ofRows (liveRows a root nodes)⟩
+  AffinityEngine.CertifiedLRAT.parseDIMACS text = .ok ⟨a.M+1,ofRows (liveRows a root nodes)⟩
 
 instance (a : Aig) (root : Nat) (nodes : List Nat) (text : String) :
     Decidable (parsesAsLive a root nodes text) := by
@@ -130,11 +130,11 @@ instance (a : Aig) (root : Nat) (nodes : List Nat) (text : String) :
 theorem parsedUnsat_root_false (a : Aig) (ha : a.wf = true) (root : Nat)
     (bound : root < 2 * a.M) (nodes : List Nat) (hn : ∀ k ∈ nodes, k < a.ands.size)
     (text : String) (htext : parsesAsLive a root nodes text)
-    (hu : PowerSCA.CertifiedLRAT.parsedUnsat text) (i : Nat → Bool) :
+    (hu : AffinityEngine.CertifiedLRAT.parsedUnsat text) (i : Nat → Bool) :
     a.denote i root = false := by
   apply unsat_root_false a ha root bound nodes hn _ i
-  unfold PowerSCA.CertifiedLRAT.parsedUnsat at hu
+  unfold AffinityEngine.CertifiedLRAT.parsedUnsat at hu
   rw [htext] at hu
   exact hu
 
-end PowerSCA.Tseitin
+end AffinityEngine.Tseitin

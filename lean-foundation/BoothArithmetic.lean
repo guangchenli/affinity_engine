@@ -3,7 +3,7 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.NormNum
 open scoped BigOperators
 
-namespace PowerSCA.BoothArithmetic
+namespace AffinityEngine.BoothArithmetic
 
 def bval (x : Nat → Bool) (j : Nat) : Int := if x j then 1 else 0
 def overlap (x : Nat → Bool) : Nat → Int
@@ -77,4 +77,4 @@ theorem correctInvertedRow (neg : Bool) (mag : Int) :
 
 #print axioms productColumns
 #print axioms correctInvertedRow
-end PowerSCA.BoothArithmetic
+end AffinityEngine.BoothArithmetic

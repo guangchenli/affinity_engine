@@ -1,6 +1,6 @@
 import PairCheck
-open PacSat PowerSCA.PairCheck
-namespace PowerSCA.ListAlias
+open PacSat AffinityEngine.PairCheck
+namespace AffinityEngine.ListAlias
 
 def matchSlot (ps : List Pair) (a b : Nat) : Bool :=
   (a == b) || (ps.any fun q => q.left == a && q.right == b)
@@ -30,4 +30,4 @@ theorem equals (g : Aig) (i : Nat → Bool) (ps : List Pair) (as bs : List Nat)
     | cons b bt =>
       simp only [checkList,Bool.and_eq_true] at h
       simp only [List.map_cons,slotEq g i ps a b sound h.1,ih bt h.2]
-end PowerSCA.ListAlias
+end AffinityEngine.ListAlias

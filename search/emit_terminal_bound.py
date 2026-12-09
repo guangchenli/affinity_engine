@@ -35,18 +35,18 @@ def main():
     carry=r['candidate']['terms']
     carry=[(0,r['candidate']['offset'])]+list(map(tuple,carry))
     wc=list(enumerate(r['word']))
-    name=f'PowerSCA.{cnf}'
+    name=f'AffinityEngine.{cnf}'
     S=f'''import {cnf}
 import SearchArithmetic
 import ModularWeights
 import LinearBinding
 import PairCheck
 import AffineCertificate
-open PacSat PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric PowerSCA.Original
-open PowerSCA.CarryArithmetic PowerSCA.SearchArithmetic
-open PowerSCA.ModularWeights PowerSCA.LinearTrace PowerSCA.LinearBinding
-open PowerSCA.PairCheck
-namespace PowerSCA.{mod}
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric AffinityEngine.Original
+open AffinityEngine.CarryArithmetic AffinityEngine.SearchArithmetic
+open AffinityEngine.ModularWeights AffinityEngine.LinearTrace AffinityEngine.LinearBinding
+open AffinityEngine.PairCheck
+namespace AffinityEngine.{mod}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000
 abbrev G := {name}.graph
@@ -104,7 +104,7 @@ theorem closedFromCarry (i : Nat → Bool)
         S+=f'  have h{j} := A (G.denote i {l})\n'
     S+=f'''  omega
 #print axioms closedFromCarry
-end PowerSCA.{mod}
+end AffinityEngine.{mod}
 '''
     a.out.write_text(S)
 

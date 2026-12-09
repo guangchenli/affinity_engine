@@ -11,7 +11,7 @@
     "tail": 22.844,
     "terminal": 0.465
   },
-  "audit_theorem": "PowerSCA.OneShotEndToEnd.exact",
+  "audit_theorem": "AffinityEngine.End2End.exact",
   "checked_certificate_roots": 39,
   "generated_lean_modules": 131,
   "no_sorryAx": true,

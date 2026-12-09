@@ -59,14 +59,14 @@ def main():
     s=''.join('import '+m+'\n'for m in dict.fromkeys(imports))+f'''import {a.frontier_module}
 import SearchArithmetic
 import LinearBinding
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.LinearBinding PowerSCA.LinearTrace
-open PowerSCA.SearchArithmetic
-namespace PowerSCA.{mod}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.LinearBinding AffinityEngine.LinearTrace
+open AffinityEngine.SearchArithmetic
+namespace AffinityEngine.{mod}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000
 set_option linter.unusedSimpArgs false
-abbrev F := PowerSCA.{a.frontier_module}.F
+abbrev F := AffinityEngine.{a.frontier_module}.F
 '''
     for z in chain:
         k=z['cut']
@@ -103,7 +103,7 @@ theorem residual{b0} (i : Nat → Bool) :
   rw [Q,Int.sub_mul_ediv_left _ _ (by decide),trans{b0} i]
 '''
     def align(label,other,k):
-        p2=f'PowerSCA.{other}'
+        p2=f'AffinityEngine.{other}'
         return f'''
 private theorem {label} (i : Nat → Bool) :
     eval (valuation {p2}.F i) {p2}.initial = diff{k} i := by
@@ -121,7 +121,7 @@ private theorem {label} (i : Nat → Bool) :
             cut=cuts[j];prev=cuts[j-1];P=1<<(cut-prev)
             s+=align(f'boundAlign{tag}{cut}',B,cut)
             if nextSel:s+=align(f'selAlign{tag}{cut}',nextSel,cut)
-            assumption=M['assumption'];M0=f'PowerSCA.{B}';Htag=f'need{tag}{cut}'
+            assumption=M['assumption'];M0=f'AffinityEngine.{B}';Htag=f'need{tag}{cut}'
             s+=f'''
 private theorem {Htag} (i : Nat → Bool) {prevHyp}
     (guard : {M0}.F.denote i {assumption} = true) :
@@ -139,7 +139,7 @@ private theorem {Htag} (i : Nat → Bool) {prevHyp}
             if not nextSel:
                 s+='    omega\n'
             else:
-                sel=f'PowerSCA.{nextSel}'
+                sel=f'AffinityEngine.{nextSel}'
                 Pnext=load(ctx/'inner/coarse/receipt.json')['assumption']
                 s+=f'''    by_cases h : diff{cut} i = ({P-1}:Int)
     · have h0 : eval (valuation {sel}.F i) {sel}.initial = ({P-1}:Int) := by
@@ -167,15 +167,15 @@ private theorem {Htag} (i : Nat → Bool) {prevHyp}
     top=cuts[-1];bl=cuts[-2];D=1<<(top-bl)
     s+=f'''
 theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
-  have Lo := PowerSCA.{nm('Bound_',lower)}.bound i
-  have Hi := PowerSCA.{nm('Bound_',upper)}.bound i
+  have Lo := AffinityEngine.{nm('Bound_',lower)}.bound i
+  have Hi := AffinityEngine.{nm('Bound_',upper)}.bound i
   rw [topAlignL i] at Lo
   rw [topAlignU i] at Hi
   have hB := hs{bl}
   unfold s{bl} InCarry at hB
 '''
     for direction,(topSel,stages) in branches.items():
-        tag='L' if direction=='lower'else 'U';S0=f'PowerSCA.{nm("Select_",topSel)}'
+        tag='L' if direction=='lower'else 'U';S0=f'AffinityEngine.{nm("Select_",topSel)}'
         desired=int(tag=='L')
         rhs=f'0 ≤ diff{top} i + (q{bl} i-l{bl} i)' if desired else f'diff{top} i + (q{bl} i-l{bl} i) < ({D}:Int)'
         hval=-1 if desired else D-1
@@ -185,7 +185,7 @@ theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
     · have H0 : eval (valuation {S0}.F i) {S0}.initial = ({hval}:Int) := by rw [endpointAlign{tag} i]; exact H
       have predicate := {S0}.explains i H0
       have p := prefixDenote (by native_decide :
-          prefixCheck {S0}.F PowerSCA.{bb}.F = true) i {guard} (by native_decide)
+          prefixCheck {S0}.F AffinityEngine.{bb}.F = true) i {guard} (by native_decide)
       have result := need{tag}{bl} i {prevArgs} (p.symm.trans predicate)
       omega
     · omega
@@ -201,7 +201,7 @@ theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
   omega
 
 #print axioms compose
-end PowerSCA.{mod}
+end AffinityEngine.{mod}
 '''
     a.out.write_text(s)
 if __name__=='__main__':main()

@@ -1,8 +1,8 @@
 import CarryArithmetic
 import LinearTrace
 import IntervalBridge
-open PacSat PowerSCA.WeightedTraceGeneric
-namespace PowerSCA.SearchArithmetic
+open PacSat AffinityEngine.WeightedTraceGeneric
+namespace AffinityEngine.SearchArithmetic
 
 def InCarry (q guess width : Int) : Prop :=
   guess ≤ q ∧ q ≤ guess + width
@@ -46,7 +46,7 @@ theorem correction (d r : Int) (u : Nat)
     (lower : ¬(r = -1 ∧ u=0))
     (upper : ¬(r = d-1 ∧ u=1)) :
     (r + Int.ofNat u) / d = 0 := by
-  have B := PowerSCA.IntervalBridge.correctUnit d r u U lo hi lower upper
+  have B := AffinityEngine.IntervalBridge.correctUnit d r u U lo hi lower upper
   have lo0 : 0 ≤ (r+Int.ofNat u)/d := (Int.le_ediv_iff_mul_le D).mpr (by simpa using B.1)
   have hi0 : (r+Int.ofNat u)/d < 1 := (Int.ediv_lt_iff_lt_mul D).mpr (by simpa using B.2)
   omega
@@ -62,10 +62,10 @@ theorem exactFromCorrection (q mid src dst d : Int) (u : Nat)
 #print axioms bridge
 #print axioms correction
 #print axioms exactFromCorrection
-end PowerSCA.SearchArithmetic
+end AffinityEngine.SearchArithmetic
 
-namespace PowerSCA.SearchArithmetic
-open PowerSCA.FreeCutTruth
+namespace AffinityEngine.SearchArithmetic
+open AffinityEngine.FreeCutTruth
 def prefixWord (v : Nat) (b : Bool) : Nat := 2*v + bitN b
 
 theorem appendLT (a b : Nat) (x y : Bool) :
@@ -83,10 +83,10 @@ theorem appendEQ (a b : Nat) (x y : Bool) :
   cases x <;> cases y <;> simp only [bitN] <;>
     by_cases e : a=b <;> simp [e] <;> omega
 
-end PowerSCA.SearchArithmetic
+end AffinityEngine.SearchArithmetic
 
-namespace PowerSCA.SearchArithmetic
-open PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.LinearTrace
+namespace AffinityEngine.SearchArithmetic
+open AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.LinearTrace
 theorem affinePrefix (a b : Aig) (P : prefixCheck a b = true) (i : Nat → Bool)
     (coefficients : Linear)
     (B : coefficients.all (fun x => decide (x.1 < 2*a.M)) = true) :
@@ -106,9 +106,9 @@ theorem equalAffine (a : Aig) (i : Nat → Bool) (l r : Linear)
     eval (valuation a i) l = eval (valuation a i) r := by
   exact (evalNormal _ _).symm.trans ((congrArg (eval (valuation a i)) H).trans (evalNormal _ _))
 
-end PowerSCA.SearchArithmetic
+end AffinityEngine.SearchArithmetic
 
-namespace PowerSCA.SearchArithmetic
+namespace AffinityEngine.SearchArithmetic
 /-- Numeric translations are proved once, without expanding the checked word. -/
 theorem lowerShift (x threshold offset : Int) (h : ¬ x < threshold) :
     threshold+offset ≤ x+offset := by omega
@@ -156,9 +156,9 @@ theorem shiftedNatGreater (x t : Nat) (c : Int) :
   · have B : ¬(x:Int)<(t:Int) := by exact_mod_cast A
     have C : (t:Int)+c ≤ (x:Int)+c := by omega
     simp [A,C]
-end PowerSCA.SearchArithmetic
+end AffinityEngine.SearchArithmetic
 
-namespace PowerSCA.SearchArithmetic
+namespace AffinityEngine.SearchArithmetic
 theorem eqWithinUnit (a k : Int) :
     ((!decide (a<k)) && (!decide (k+1≤a))) = decide (a=k) := by
   by_cases L : a<k
@@ -171,4 +171,4 @@ theorem eqWithinUnit (a k : Int) :
       simp [L,U,E]
 theorem andBoth {a b c d : Bool} (h : a=b) (k : c=d) : (a&&c)=(b&&d) := by
   rw [h,k]
-end PowerSCA.SearchArithmetic
+end AffinityEngine.SearchArithmetic

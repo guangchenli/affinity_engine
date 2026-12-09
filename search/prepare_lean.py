@@ -79,10 +79,10 @@ def main():
             if x.get('status')=='rup_checked' and 'comparison' in x:
                 nm=leaf_name(h1)
                 generate(h1,[wide,fi],nm,out/('Bound_'+nm.removeprefix('Run_')+'.lean'))
-        name='OneShotGuardBridge_'+bridge.name.replace('-','_')
+        name='GuardBridge_'+bridge.name.replace('-','_')
         invoke('emit_guard_bridge.py',E,out/(name+'.lean'),'--endpoint-path',bridge.name)
-    invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),out/'OneShotRawTerminal.lean')
-    invoke('emit_weighted_chain.py',E,out/'OneShotWeightedChain.lean')
+    invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),out/'RawTerminal.lean')
+    invoke('emit_weighted_chain.py',E,out/'WeightedChain.lean')
     invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','FreshRawInput','--base-field','F')
     swap_args=['--swap-operands'] if swapped else []
     if math_rows or model!='radix8':
@@ -92,33 +92,33 @@ def main():
     invoke('emit_booth_math.py',ar,ir,ro,'--a-width',na,'--b-width',nb,
         '--base-module','FreshRawInput','--base-field','F',
         *swap_args,'--model',model,'--math-sign-rows',*math_rows)
-    invoke('emit_math_join.py',ro/'OneShotInputSpec.lean','--fresh-input-module','FreshRawInput',
+    invoke('emit_math_join.py',ro/'InputSpec.lean','--fresh-input-module','FreshRawInput',
         '--a-width',na,'--b-width',nb,'--product-bit',bit,'--model',model,*swap_args)
-    top=out/'OneShotEndToEnd.lean'
-    top.write_text(f'''import OneShotWeightedChain
-import OneShotInputSpec
+    top=out/'End2End.lean'
+    top.write_text(f'''import WeightedChain
+import InputSpec
 import ModularWeights
-open PacSat PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric PowerSCA.ModularWeights
-namespace PowerSCA.OneShotEndToEnd
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric AffinityEngine.ModularWeights
+namespace AffinityEngine.End2End
 set_option maxRecDepth 60000
 
-abbrev inputAig := PowerSCA.OneShotWeightedChain.source
+abbrev inputAig := AffinityEngine.WeightedChain.source
 
 private theorem bitOfModulo (x y : Nat) (h : x % {1<<(bit+1)} = y % {1<<(bit+1)}) :
     x / {1<<bit} % 2 = y / {1<<bit} % 2 := by omega
 
 theorem exact (i : Nat → Bool) :
     (inputAig.outputs[{order}]?).map (inputAig.denote i) =
-      some (decide ((PowerSCA.OneShotInputSpec.product i / {1<<bit}) % 2 = 1)) := by
-  have H := PowerSCA.OneShotWeightedChain.retained i
-  have N := bitOfModulo _ _ (PowerSCA.OneShotInputSpec.normalized i)
+      some (decide ((AffinityEngine.InputSpec.product i / {1<<bit}) % 2 = 1)) := by
+  have H := AffinityEngine.WeightedChain.retained i
+  have N := bitOfModulo _ _ (AffinityEngine.InputSpec.normalized i)
   exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)
 
 #print axioms exact
-end PowerSCA.OneShotEndToEnd
+end AffinityEngine.End2End
 ''')
     desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
-              entry=str(top),roots=[str(out),str(ro)],audit_theorem='PowerSCA.OneShotEndToEnd.exact',
+              entry=str(top),roots=[str(out),str(ro)],audit_theorem='AffinityEngine.End2End.exact',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
     (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
     print(json.dumps(desc,indent=2))

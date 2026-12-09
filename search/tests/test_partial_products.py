@@ -44,7 +44,7 @@ class PartialProductTest(unittest.TestCase):
 
     def emit_math_join(self, a_width, b_width, product_bit, swapped=False):
         with TemporaryDirectory(dir='/tmp') as directory:
-            output = Path(directory) / 'OneShotInputSpec.lean'
+            output = Path(directory) / 'InputSpec.lean'
             command = [sys.executable, str(SEARCH / 'emit_math_join.py'), str(output),
                        '--fresh-input-module', 'FreshRawInput', '--a-width', str(a_width),
                        '--b-width', str(b_width), '--product-bit', str(product_bit)]

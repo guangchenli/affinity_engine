@@ -92,14 +92,14 @@ import LinearBinding
 import FiniteThreshold
 import AffineCertificate
 import PairCheck
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.LinearTrace PowerSCA.LinearBinding
-open PowerSCA.FreshBoothBase PowerSCA.SearchArithmetic
-namespace PowerSCA.{name}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.LinearTrace AffinityEngine.LinearBinding
+open AffinityEngine.FreshBoothBase AffinityEngine.SearchArithmetic
+namespace AffinityEngine.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 50000
 set_option linter.unusedSimpArgs false
-abbrev F := PowerSCA.{cnfmod}.{graph_field}
+abbrev F := AffinityEngine.{cnfmod}.{graph_field}
 private theorem vConst (i : Nat → Bool) : valuation F i 0 = 1 := rfl
 private theorem vLit (i : Nat → Bool) (l : Nat) (h : l≠0) : valuation F i l = bi (F.denote i l) := if_neg h
 private theorem addCast (x y : Nat) : Int.ofNat (x+y) = Int.ofNat x + Int.ofNat y := rfl
@@ -128,18 +128,18 @@ def reduced : Linear := {fmt(r['reduced'])}
         closure=""
     elif assumption==1:
         assert root==queryRoot
-        closure=f"private theorem deny {header} : F.denote i {root} = false := PowerSCA.{cnfmod}.rootFalse i"
+        closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cnfmod}.rootFalse i"
     else:
         assert b.land(assumption,root)==queryRoot and len(G)==len(b.gates)
         if root==0:
             closure=f"private theorem deny {header} : F.denote i 0 = false := Aig.denote_zero F i"
         elif root==queryRoot:
-            closure=f"private theorem deny {header} : F.denote i {root} = false := PowerSCA.{cnfmod}.rootFalse i"
+            closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cnfmod}.rootFalse i"
         else:
             closure=f"""
 private theorem deny {header} : F.denote i {root} = false := by
-  have A := PowerSCA.PairCheck.andValue F {queryRoot} {assumption} {root} (by native_decide) i
-  rw [PowerSCA.{cnfmod}.rootFalse i,guard] at A
+  have A := AffinityEngine.PairCheck.andValue F {queryRoot} {assumption} {root} (by native_decide) i
+  rw [AffinityEngine.{cnfmod}.rootFalse i,guard] at A
   simpa using A.symm
 """
     s+=closure+chr(10)
@@ -152,15 +152,15 @@ private theorem deny {header} : F.denote i {root} = false := by
         for lit,c in ks:
             e='.ff' if lit==-1 else ast(n,G,pins,lit)[0]
             terms.append(f'⟨{0 if lit==-1 else lit}, {c}, {e}⟩')
-        s+=f"def row{row_id} : PowerSCA.AffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
+        s+=f"def row{row_id} : AffinityEngine.AffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
     moves='['+', '.join(f'({c},row{j})'for j,c in r['rewrites'])+']'
-    s+=f"\ndef moves : List (Int × PowerSCA.AffineCertificate.Rel) := {moves}\n"
+    s+=f"\ndef moves : List (Int × AffinityEngine.AffineCertificate.Rel) := {moves}\n"
     s+="theorem reduce (i : Nat → Bool) : eval (valuation F i) initial = eval (valuation F i) reduced :=\n"
     if scale==1:
-        s+="  PowerSCA.AffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
+        s+="  AffinityEngine.AffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
     else:
         s+=f"""  by
-    have h := PowerSCA.AffineCertificate.traceSound F i (scale {scale} initial)
+    have h := AffinityEngine.AffineCertificate.traceSound F i (scale {scale} initial)
       (scale {scale} reduced) moves (by native_decide) (by native_decide)
     simp only [evalScale] at h
     omega
@@ -175,7 +175,7 @@ theorem bound (i : Nat → Bool) : {cmp} := by
     "have P : high reduced < ("+str(target)+":Int) := by native_decide"}
   omega
 #print axioms bound
-end PowerSCA.{name}
+end AffinityEngine.{name}
 """
         write_source()
         return
@@ -187,24 +187,24 @@ end PowerSCA.{name}
         if body is not None:
             be='true' if side=='lower'else 'false'
             s+=f"""
-def finite : PowerSCA.FiniteThreshold.Cert :=
+def finite : AffinityEngine.FiniteThreshold.Cert :=
   ⟨{array(ps)}, {root}, {body}, {bias}, {coef}, {target}, {be}⟩
 
-private theorem checker : PowerSCA.FiniteThreshold.check F finite = true := by native_decide
+private theorem checker : AffinityEngine.FiniteThreshold.check F finite = true := by native_decide
 
 theorem bound {header} :
     {f"({target}:Int) ≤ eval (valuation F i) initial" if side=='lower' else f"eval (valuation F i) initial < ({target}:Int)"} := by
-  have S := PowerSCA.FiniteThreshold.sound F i finite checker
-  have H := equalAffine F i (PowerSCA.FiniteThreshold.symbolic finite) reduced (by native_decide)
+  have S := AffinityEngine.FiniteThreshold.sound F i finite checker
+  have H := equalAffine F i (AffinityEngine.FiniteThreshold.symbolic finite) reduced (by native_decide)
   rw [H] at S
   have Z := deny {cargs}
-  change F.denote i {root} = PowerSCA.FiniteThreshold.expectation {be} {target} (eval (valuation F i) reduced) at S
+  change F.denote i {root} = AffinityEngine.FiniteThreshold.expectation {be} {target} (eval (valuation F i) reduced) at S
   rw [Z] at S
   rw [reduce i]
   have FF := of_decide_eq_false S.symm
   exact {"le_of_not_gt" if side=="lower" else "lt_of_not_ge"} FF
 #print axioms bound
-end PowerSCA.{name}
+end AffinityEngine.{name}
 """
             write_source()
             return
@@ -233,12 +233,12 @@ private theorem reducedVal (i : Nat → Bool) :
             be='true' if side=='lower' else 'false'
             cmp=f"number < ({T}:Int)" if side=='lower' else f"({T}:Int) ≤ number"
             s+=f"""
-def wordCertificate : PowerSCA.FiniteThreshold.Cert :=
+def wordCertificate : AffinityEngine.FiniteThreshold.Cert :=
    ⟨{array(wpins)}, {root}, {wbody}, {wbias}, {wcoeff}, {T}, {be}⟩
-private theorem wordCertificateOK : PowerSCA.FiniteThreshold.check F wordCertificate = true := by native_decide
+private theorem wordCertificateOK : AffinityEngine.FiniteThreshold.check F wordCertificate = true := by native_decide
 
 private theorem certValue (i : Nat → Bool) :
-    eval (valuation F i) (PowerSCA.FiniteThreshold.symbolic wordCertificate)
+    eval (valuation F i) (AffinityEngine.FiniteThreshold.symbolic wordCertificate)
       = Int.ofNat (total F i wordTerms) := by
   rw [← wpSound]
   exact equalAffine F i _ _ (by native_decide)
@@ -251,7 +251,7 @@ private theorem certValue (i : Nat → Bool) :
                 s+=f"""
 theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected}) := by
   rw [reduce i,reducedVal i]
-  have H := PowerSCA.FiniteThreshold.sound F i wordCertificate wordCertificateOK
+  have H := AffinityEngine.FiniteThreshold.sound F i wordCertificate wordCertificateOK
   rw [certValue i] at H
   generalize valueEq : Int.ofNat (total F i wordTerms) = number at H ⊢
   change F.denote i {root} = decide ({lhs}) at H
@@ -259,7 +259,7 @@ theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected})
   change decide ({lhs}) = decide ({rhs})
   exact {"shiftedLess" if side=="lower" else "shiftedLe"} number ({T}:Int) ({X["offset"]}:Int)
 #print axioms interpreted
-end PowerSCA.{name}
+end AffinityEngine.{name}
 """
                 write_source()
                 return
@@ -267,7 +267,7 @@ end PowerSCA.{name}
 theorem bound {header} :
     {f"({target}:Int) ≤ eval (valuation F i) initial" if side=='lower' else f"eval (valuation F i) initial < ({target}:Int)"} := by
   rw [reduce i,reducedVal i]
-  have H := PowerSCA.FiniteThreshold.sound F i wordCertificate wordCertificateOK
+  have H := AffinityEngine.FiniteThreshold.sound F i wordCertificate wordCertificateOK
   rw [certValue i] at H
   generalize valueEq : Int.ofNat (total F i wordTerms) = number at H ⊢
   change F.denote i {root} = decide ({cmp}) at H
@@ -277,7 +277,7 @@ theorem bound {header} :
   have HN := of_decide_eq_false HD
   exact {"lowerShift" if side=="lower" else "upperShift"} number ({T}:Int) ({X["offset"]}:Int) HN
 #print axioms bound
-end PowerSCA.{name}
+end AffinityEngine.{name}
 """
             write_source()
             return
@@ -390,14 +390,14 @@ theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected})
             s+=f'  rw [lessRoot i]\n'
         else:
             s+=f"""
-  have N := PowerSCA.OrTree.negVal F i {less}
+  have N := AffinityEngine.OrTree.negVal F i {less}
   change F.denote i {root} = !F.denote i {less} at N
   rw [N,lessRoot i]
 """
         s+=f"""
   exact {"shiftedNatLess" if side=="lower" else "shiftedNatGreater"} (total F i wordTerms) {T} ({X["offset"]}:Int)
 #print axioms interpreted
-end PowerSCA.{name}
+end AffinityEngine.{name}
 """
         write_source()
         return
@@ -410,7 +410,7 @@ theorem bound {header} :
     if side=='lower':
         s+=f'  rw [lessRoot i] at P\n  have H := of_decide_eq_false P\n  have HC := Int.ofNat_le.mpr (Nat.le_of_not_gt H)\n  change ({T}:Int) ≤ Int.ofNat (total F i wordTerms) at HC\n  exact Int.add_le_add_right HC ({X["offset"]}:Int)\n'
     else:
-        s+=f'''  have C := PowerSCA.OrTree.negVal F i {less}
+        s+=f'''  have C := AffinityEngine.OrTree.negVal F i {less}
   change F.denote i {root} = !F.denote i {less} at C
   have P3 : F.denote i {less} = true := by
     simpa using congrArg Bool.not (C.symm.trans P)
@@ -419,7 +419,7 @@ theorem bound {header} :
   change Int.ofNat (total F i wordTerms) < ({T}:Int) at HC
   exact upperShiftLt (Int.ofNat (total F i wordTerms)) ({T}:Int) ({X["offset"]}:Int) HC
 '''
-    s+=f'#print axioms bound\nend PowerSCA.{name}\n'
+    s+=f'#print axioms bound\nend AffinityEngine.{name}\n'
     write_source()
 
 def main():

@@ -1,4 +1,4 @@
-# PowerSCA：39 个裁剪输出的 AIG
+# AffinityEngine：39 个裁剪输出的 AIG
 这是回归测试用的原始 post-ABC 裁剪网表。包含 Booth4/Booth8 的 low、middle、high 各 12 例（132 个保留输出），以及 3 个普通 AND 部分积的单位投影 `simple-area-p8/p27/p63`，共 135 个保留输出。39 个文件的 SHA-256 都与 `manifest.json` 一致。
 
 - 根目录：39 个二进制 AIGER 网表，以及机器可读的原始 `manifest.json`。

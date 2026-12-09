@@ -17,14 +17,14 @@ def build(i,row,n,G,d,solver,base_module,base_field):
         module.write_text(f'''
 import PairCheck
 import {base_module}
-open PacSat PowerSCA.PairCheck
-namespace PowerSCA.FreshAlias{i}
-abbrev F := PowerSCA.{base_module}.{base_field}
+open PacSat AffinityEngine.PairCheck
+namespace AffinityEngine.FreshAlias{i}
+abbrev F := AffinityEngine.{base_module}.{base_field}
 def pairs : List Pair := []
 theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
     F.denote i p.left = F.denote i p.right := by
   simp [pairs] at h
-end PowerSCA.FreshAlias{i}
+end AffinityEngine.FreshAlias{i}
 ''')
         return
     root=0
@@ -61,12 +61,12 @@ end PowerSCA.FreshAlias{i}
 import TseitinLast
 import PairCheck
 import {base_module}
-open PacSat PowerSCA.Original PowerSCA.Tseitin PowerSCA.CertifiedLRAT
-open PowerSCA.OrTree PowerSCA.PairCheck PowerSCA.FreeCutTruth
-namespace PowerSCA.FreshAlias{i}
+open PacSat AffinityEngine.Original AffinityEngine.Tseitin AffinityEngine.CertifiedLRAT
+open AffinityEngine.OrTree AffinityEngine.PairCheck AffinityEngine.FreeCutTruth
+namespace AffinityEngine.FreshAlias{i}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
-abbrev F := PowerSCA.{base_module}.{base_field}
+abbrev F := AffinityEngine.{base_module}.{base_field}
 opaque graph : Aig := fromFile (include_str "{f}/graph.hex") #[] #[]
 theorem graphPrefix : prefixCheck F graph = true := by native_decide
 private def C := include_str "{f}/mismatch.cnf"
@@ -93,7 +93,7 @@ theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
   exact (prefixDenote graphPrefix i _ b.1).trans
     ((pairSound graph p (List.all_eq_true.mp pairsOk p h) i falseBad).trans
       (prefixDenote graphPrefix i _ b.2).symm)
-end PowerSCA.FreshAlias{i}
+end AffinityEngine.FreshAlias{i}
 ''')
     print(i,len(pairs),len(live),flush=True)
 

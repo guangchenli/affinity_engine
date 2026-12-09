@@ -1,5 +1,5 @@
 import Lean.Elab.Tactic.Omega
-namespace PowerSCA.IntervalBridge
+namespace AffinityEngine.IntervalBridge
 
 /-- A one-unit carry changes only the two endpoints of a quotient window. -/
 theorem correctUnit (d r : Int) (u : Nat) (U : u ≤ 1)
@@ -31,4 +31,4 @@ theorem quotient (n q d : Nat) (pos : 0<d)
 
 #print axioms correctUnit
 #print axioms quotient
-end PowerSCA.IntervalBridge
+end AffinityEngine.IntervalBridge

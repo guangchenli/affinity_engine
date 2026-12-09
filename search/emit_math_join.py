@@ -31,20 +31,20 @@ def main():
         'simple':('bval',None,'productColumnsSimple'),
     }[a.model]
     extra='import PartialProductModels\n' if a.model!='radix8' else ''
-    model_open='open PowerSCA.PartialProductModels\n' if extra else ''
+    model_open='open AffinityEngine.PartialProductModels\n' if extra else ''
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
-    tail='PowerSCA.FrontierOrigin'
-    names=[f'PowerSCA.FreshRow{j}' for j in range(n)]
+    tail='AffinityEngine.FrontierOrigin'
+    names=[f'AffinityEngine.FreshRow{j}' for j in range(n)]
     base= a.fresh_input_module or 'FrontierOrigin'
     s=f'''import {base}
 {extra}'''+''.join(f'import FreshRow{j}\n' for j in range(n))+model_open+'''
 open scoped BigOperators
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
-open PowerSCA.CarryArithmetic PowerSCA.BoothArithmetic
-open PowerSCA.FreshBoothBase PowerSCA.FreshWord
-open PowerSCA.LinearTrace PowerSCA.ModularWeights
-namespace PowerSCA.{namespace}
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
+open AffinityEngine.FreshBoothBase AffinityEngine.FreshWord
+open AffinityEngine.LinearTrace AffinityEngine.ModularWeights
+namespace AffinityEngine.{namespace}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 set_option linter.unusedSimpArgs false
@@ -128,11 +128,11 @@ theorem exact (i : Nat → Bool) :
   cases source.denote i 13223 <;> decide
 
 #print axioms exact
-end PowerSCA.RestoredOriginal
+end AffinityEngine.RestoredOriginal
 '''
-    s=s.replace('{namespace}',a.out.stem).replace('end PowerSCA.RestoredOriginal','end PowerSCA.'+a.out.stem)
+    s=s.replace('{namespace}',a.out.stem).replace('end AffinityEngine.RestoredOriginal','end AffinityEngine.'+a.out.stem)
     if a.fresh_input_module:
-        f=f'PowerSCA.{a.fresh_input_module}'
+        f=f'AffinityEngine.{a.fresh_input_module}'
         beg=s.index('private theorem prefixF')
         end=s.index('private theorem padded' if overlap else 'private theorem xSpec',beg)
         s=s[:beg]+s[end:]
@@ -144,7 +144,7 @@ theorem normalized (i : Nat → Bool) :
   exact ({f}.modulo i).symm.trans (spliceMod i)
 
 #print axioms normalized
-end PowerSCA.{a.out.stem}
+end AffinityEngine.{a.out.stem}
 '''
     a.out.write_text(s)
 if __name__=='__main__':

@@ -84,7 +84,7 @@ def emit_lean(out, builder, pins, roots, propagates, raw, expected, output_index
     assumptions = []
     for name, lit in zip(names[2:], roots):
         if name in proof_modules:
-            module = f'PowerSCA.{proof_modules[name]}'
+            module = f'AffinityEngine.{proof_modules[name]}'
             branch_proofs.append(f'''  have {name}False : G.denote i {lit} = false :=
     (prefixDenote (show prefixCheck G {module}.graph = true by native_decide)
       i {lit} (by native_decide)).trans ({module}.rootFalse i)''')
@@ -100,8 +100,8 @@ theorem agreesWhenMasked (i : Nat → Bool) (stops : G.denote i {propagates} = f
 '''
     (out / 'TerminalSplit.lean').write_text(f'''import FiniteMux
 {imports}
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.FiniteMux
-namespace PowerSCA.TerminalSplit
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.FiniteMux
+namespace AffinityEngine.TerminalSplit
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 
@@ -150,7 +150,7 @@ theorem closes (i : Nat → Bool)
 
 {masked_theorem}
 #print axioms closes
-end PowerSCA.TerminalSplit
+end AffinityEngine.TerminalSplit
 ''')
 
 

@@ -1,8 +1,8 @@
 import OriginalAIG
 import WeightedTraceGeneric
-open PacSat PowerSCA.Original PowerSCA.FreeCutTruth PowerSCA.WeightedTraceGeneric
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 
-namespace PowerSCA.CarryArithmetic
+namespace AffinityEngine.CarryArithmetic
 theorem totalAppend (a : Aig) (i : Nat → Bool) (xs ys : List Term) :
     total a i (xs ++ ys) = total a i xs + total a i ys := by
   induction xs with
@@ -27,4 +27,4 @@ theorem totalPrefix (a b : Aig) (e : prefixCheck a b = true) (i : Nat → Bool) 
     simp only [total,weightAt,ih h.2]
     exact congrArg (fun v => 2^x.1 * bitN v + total b i xs) (prefixDenote e i x.2 h.1)
 
-end PowerSCA.CarryArithmetic
+end AffinityEngine.CarryArithmetic

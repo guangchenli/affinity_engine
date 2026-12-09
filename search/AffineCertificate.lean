@@ -1,8 +1,8 @@
 import FiniteMux
 import LinearTrace
-open PacSat PowerSCA.FreeCutTruth PowerSCA.LinearTrace
-open PowerSCA.FiniteMux PowerSCA.FreshBoothBase
-namespace PowerSCA.AffineCertificate
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.LinearTrace
+open AffinityEngine.FiniteMux AffinityEngine.FreshBoothBase
+namespace AffinityEngine.AffineCertificate
 
 structure T where
   lit : Nat       -- 0 is the affine constant, not the zero AIG wire.
@@ -67,4 +67,4 @@ theorem traceSound (g : Aig) (i : Nat → Bool) (initial final : Linear)
   unfold moves at hm
   obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hm
   exact valid g i q.2 (List.all_eq_true.mp K q hq)
-end PowerSCA.AffineCertificate
+end AffinityEngine.AffineCertificate

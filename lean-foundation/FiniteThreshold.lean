@@ -1,8 +1,8 @@
 import FiniteMux
 import LinearTrace
-open PacSat PowerSCA.FreeCutTruth PowerSCA.LinearTrace
-open PowerSCA.FiniteMux PowerSCA.FreshBoothBase
-namespace PowerSCA.FiniteThreshold
+open PacSat AffinityEngine.FreeCutTruth AffinityEngine.LinearTrace
+open AffinityEngine.FiniteMux AffinityEngine.FreshBoothBase
+namespace AffinityEngine.FiniteThreshold
 structure Cert where
   pins : Array Nat
   root : Nat
@@ -55,4 +55,4 @@ theorem sound (g : Aig) (i : Nat → Bool) (c : Cert) (ok : check g c = true) :
   rw [symbolic,evalAppend,maps g i c.pins c.terms ok.1.2]
   have C := (verifySound g c.pins i c.body c.root ok.1.1).symm.trans B
   simpa only [ctVal,eval,valuation,if_true,mul_one,add_zero] using C
-end PowerSCA.FiniteThreshold
+end AffinityEngine.FiniteThreshold

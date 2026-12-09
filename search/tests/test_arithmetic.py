@@ -78,7 +78,7 @@ class SearchArithmeticTests(unittest.TestCase):
         self.assertEqual(restored, [residual // 2, root // 2])
 
     def test_solver_retries_when_lrat_reaches_file_limit(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POWSCA_NO_CERT':'0'}), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'AFFINITY_ENGINE_NO_CERT':'0'}), \
                 mock.patch('carry_edges.subprocess.run') as invoke:
             here=Path(d)
             (here/'mismatch.cnf').write_text('p cnf 1 1\n1 0\n')
@@ -97,7 +97,7 @@ class SearchArithmeticTests(unittest.TestCase):
             self.assertEqual([c[4] for c in solver_calls],['65536','524288'])
 
     def test_solver_does_not_retry_an_unrelated_error(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POWSCA_NO_CERT':'0'}), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'AFFINITY_ENGINE_NO_CERT':'0'}), \
                 mock.patch('carry_edges.subprocess.run') as invoke:
             here=Path(d)
             (here/'mismatch.cnf').write_text('p cnf 1 1\n1 0\n')
@@ -110,7 +110,7 @@ class SearchArithmeticTests(unittest.TestCase):
             self.assertFalse((here/'proof.lrat').exists())
 
     def test_solver_timeout_removes_partial_proof(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POWSCA_NO_CERT':'0'}), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'AFFINITY_ENGINE_NO_CERT':'0'}), \
                 mock.patch('carry_edges.subprocess.run') as invoke:
             here=Path(d)
             (here/'mismatch.cnf').write_text('p cnf 1 1\n1 0\n')
