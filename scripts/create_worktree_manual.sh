@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: create_worktree.sh <branch> [worktree-path]
+Usage: create_worktree_manual.sh <branch> [worktree-path]
 
 Create a git worktree and link the bundled Lean toolchain dependencies
 (mathlib and friends) from the main worktree so `lake build` reuses the
@@ -24,7 +24,7 @@ Environment:
 EOF
 }
 
-die() { printf 'create_worktree: %s\n' "$*" >&2; exit 1; }
+die() { printf 'create_worktree_manual: %s\n' "$*" >&2; exit 1; }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
@@ -53,16 +53,5 @@ else
     git worktree add -b "$branch" "$worktree"
 fi
 
-src=${LEAN_PACKAGES_SRC:-"$main_root/toolchain/.lake/packages"}
-[ -d "$src" ] || die "Lean packages not found at $src (build the toolchain in the main worktree first: (cd \"$main_root/toolchain\" && lake build))"
-
-lake_dir="$worktree/toolchain/.lake"
-mkdir -p "$lake_dir"
-dest="$lake_dir/packages"
-if [ -e "$dest" ] || [ -L "$dest" ]; then
-    die "destination already exists: $dest"
-fi
-
-ln -s "$src" "$dest"
-printf 'Linked  %s\n     -> %s\n' "$dest" "$src"
+"$(dirname "$0")/link_lean_packages.sh" "$main_root" "$worktree"
 printf 'Worktree ready at %s\n' "$worktree"
