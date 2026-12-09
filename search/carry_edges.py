@@ -319,6 +319,7 @@ def local_threshold(n,g,a,T,side,b=None):
                        claims=f'value {">=" if side=="lower" else "<"} {T}')
 
 LRAT_RETRY_MIB = 512
+CONFLICT_HANG_SECONDS = 600
 
 
 def proof_limit_exceeded(returncode):
@@ -326,16 +327,28 @@ def proof_limit_exceeded(returncode):
     return returncode in (-code, 128 + code)
 
 
-def run_solver(solver,checker,here,seconds,mib):
+def conflict_limit():
+    """Deterministic SAT budget: cap CaDiCaL conflicts instead of time.
+
+    A positive ``conflicts`` argument (or AFFINITY_ENGINE_CONFLICTS) makes each
+    solver query reproducible; the wall-clock ``seconds`` stays as a hang guard.
+    """
+    return int(os.environ.get('AFFINITY_ENGINE_CONFLICTS', '0') or '0')
+
+
+def run_solver(solver,checker,here,seconds,mib,conflicts=0):
     C=here/'mismatch.cnf'; L=here/'proof.lrat'
     limit=mib
+    nconf=conflicts or conflict_limit()
+    wall=seconds if nconf<=0 else max(seconds,CONFLICT_HANG_SECONDS)
     while True:
-        tail=[str(C)] if nocert.enabled() else ['--lrat','--no-binary',str(C),str(L)]
+        budget=['-c',str(nconf)] if nconf>0 else []
+        tail=[*budget,str(C)] if nocert.enabled() else ['--lrat','--no-binary',*budget,str(C),str(L)]
         with (here/'solver.log').open('w') as log:
             call=['bash','-c','ulimit -f "$1"; shift; exec "$@"','bounded-solver',
                   str(limit*1024),str(solver),*tail]
             try:
-                rc=subprocess.run(call,timeout=seconds,stdout=log,stderr=subprocess.STDOUT).returncode
+                rc=subprocess.run(call,timeout=wall,stdout=log,stderr=subprocess.STDOUT).returncode
             except subprocess.TimeoutExpired:
                 L.unlink(missing_ok=True)
                 return 'timeout'
@@ -360,7 +373,7 @@ def run_solver(solver,checker,here,seconds,mib):
     subprocess.run(['zstd','-q','--rm',str(L)],check=True)
     return 'rup_checked'
 
-def try_carry_cofactors(builder, root, live, source, dest, folder, solver, checker, seconds):
+def try_carry_cofactors(builder, root, live, source, dest, folder, solver, checker, seconds, conflicts=0):
     """Cut at a shared incoming carry after the original comparison stalls."""
     n, gates = builder.n, builder.gates
     through_dest = {v for lit, _ in dest.terms for v in cone(gates, n, lit)}
@@ -387,7 +400,7 @@ def try_carry_cofactors(builder, root, live, source, dest, folder, solver, check
         (here / 'mismatch.cnf').write_text(cnf)
         (here / 'graph.hex').write_text(graph)
         (here / 'nodes').write_text(' '.join(str(v - n - 1) for v in nodes))
-        verdict = run_solver(solver, checker, here, max(seconds, 30), 64)
+        verdict = run_solver(solver, checker, here, max(seconds, 30), 64, conflicts)
         save(here / 'receipt.json', dict(root=lit, status=verdict, live_nodes=len(nodes)))
         return label, verdict
 
@@ -399,7 +412,7 @@ def try_carry_cofactors(builder, root, live, source, dest, folder, solver, check
     return dict(cut=cut, roots=dict(zero=zero, one=one, cover=cover), checks=checks)
 
 
-def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width):
+def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width,conflicts=0):
     folder.mkdir(parents=True)
     t=delta(s,d,columns)
     D=1<<(d.cut-s.cut)
@@ -438,13 +451,13 @@ def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width):
                 cnf, live = dimacs(b.gates, n, root, stops, required)
                 (here/'mismatch.cnf').write_text(cnf)
                 (here/'nodes').write_text(' '.join(str(v-n-1) for v in live))
-                return run_solver(solver, checker, here, seconds, 48), live
+                return run_solver(solver, checker, here, seconds, 48, conflicts), live
             phase,live=solve(pins, required)
             if pins and phase != 'rup_checked':
                 phase,live=solve(())
             trace.update(query=query,live_nodes=len(live))
             if phase in ('timeout', 'solver_no_verdict'):
-                split = try_carry_cofactors(b, root, live, s, d, here, solver, checker, seconds)
+                split = try_carry_cofactors(b, root, live, s, d, here, solver, checker, seconds, conflicts)
                 if split is not None:
                     trace['cofactor_split'] = split
                     if split['checks'].get('cover') == 'rup_checked':
@@ -464,6 +477,8 @@ def main():
     p.add_argument('--checker',type=Path,default=HERE/'screen_rup.py')
     p.add_argument('--extra-affine',type=Path,nargs='*',default=[])
     p.add_argument('--seconds',type=int,default=12);p.add_argument('--beam',type=int,default=16)
+    p.add_argument('--conflicts',type=int,default=5000000,
+                   help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS or time); default 5000000')
     p.add_argument('--max-window',type=int,default=MAX_EDGE_WINDOW,
                    help='maximum span when no carry group is recognized')
     p.add_argument('--jobs',type=int,default=4)
@@ -525,7 +540,7 @@ def main():
                         name=f'extend-{batch}-{name}'
                     folder=a.out/name
                     fut=pool.submit(run_edge,n,g,data['after'],lo,target,folder,rw,a.solver.resolve(),
-                                    a.checker.resolve(),a.seconds,a.beam)
+                                    a.checker.resolve(),a.seconds,a.beam,a.conflicts)
                     items.append((lo,folder,fut))
                 for lower,folder,fut in items:
                     ok,states=fut.result()

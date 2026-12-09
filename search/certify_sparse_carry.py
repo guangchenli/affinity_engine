@@ -1,6 +1,6 @@
 """Construct exact local mismatch proofs for sampled affine carry candidates."""
 from collections import Counter
-import argparse,json,subprocess,resource
+import argparse,json,os,subprocess,resource
 from pathlib import Path
 from aigio import Builder,read
 import nocert
@@ -75,6 +75,7 @@ def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('directory',type=Path);p.add_argument('solver',type=Path)
  p.add_argument('--after',type=int,default=8);p.add_argument('--seconds',type=int,default=12)
+ p.add_argument('--conflicts',type=int,default=5000000,help='cap CaDiCaL conflicts per query instead of time (default 5000000)')
  o=p.parse_args(); d=o.directory
  front=json.loads((d/'frontier.json').read_text())['after']
  n,g,_=read(d/'reference-augmented.aig')
@@ -114,8 +115,10 @@ def main():
   (target/'nodes').write_text(' '.join(str(v-n-1) for v in live))
   (target/'candidate.json').write_text(json.dumps(dict(cut=cut,bias=bias,start=A,compareL=l,compareR=rr,pairs=pairs,root=root,tree=tree,candidate=r),indent=2))
   def limits():resource.setrlimit(resource.RLIMIT_FSIZE,(3<<20,3<<20))
+  nconf=int(o.conflicts or os.environ.get('AFFINITY_ENGINE_CONFLICTS','0') or '0')
+  budget=['-c',str(nconf)] if nconf>0 else ['-t',str(o.seconds)]
   with (target/'solver.log').open('w') as log:
-   tail=[str(target/'mismatch.cnf')] if nocert.enabled() else ['--lrat','--no-binary','-t',str(o.seconds),str(target/'mismatch.cnf'),str(target/'proof.lrat')]
+   tail=[*budget,str(target/'mismatch.cnf')] if nocert.enabled() else ['--lrat','--no-binary',*budget,str(target/'mismatch.cnf'),str(target/'proof.lrat')]
    rc=subprocess.run([str(o.solver.resolve()),*tail],stdout=log,stderr=subprocess.STDOUT,preexec_fn=limits).returncode
   print('CUT',cut,'local_nodes',len(live),'solver_exit',rc,'candidate-only until checked',flush=True)
 

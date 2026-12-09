@@ -60,6 +60,8 @@ def main():
     p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
     p.add_argument('--jobs',type=int,default=4)
     p.add_argument('--solver-seconds',type=int,default=16)
+    p.add_argument('--conflicts',type=int,default=5000000,
+                   help='cap CaDiCaL conflicts per query instead of a time budget (0 = use AFFINITY_ENGINE_CONFLICTS or time); default 5000000')
     p.add_argument('--refine-attempts',type=int,default=1)
     p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
@@ -106,6 +108,7 @@ def main():
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
                 '--recovery-rounds',a.recovery_rounds,
+                '--conflicts',a.conflicts,
                 '--model',a.model,
                 '--external-only',check=False)
         if result.returncode and not (search_out/'status.json').is_file():

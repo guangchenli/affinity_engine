@@ -14,6 +14,7 @@ def main():
     p.add_argument('raw',type=Path);p.add_argument('front',type=Path);p.add_argument('screened',type=Path)
     p.add_argument('--solver',type=Path,required=True);p.add_argument('--checker',type=Path,required=True)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--seconds',type=int,default=30)
+    p.add_argument('--conflicts',type=int,default=5000000,help='cap CaDiCaL conflicts per query instead of time (default 5000000)')
     a=p.parse_args()
     src=json.loads((a.front/'summary.json').read_text());sha=hashlib.sha256(a.raw.read_bytes()).hexdigest()
     d=json.loads(a.screened.read_text());assert d['original_sha256']==src['original_sha256']==sha
@@ -75,7 +76,7 @@ def main():
         (out/'mismatch.cnf').write_text(cnf)
         (out/'graph.hex').write_text(b.encode([root]).hex())
         (out/'nodes').write_text(' '.join(str(v-n-1)for v in live))
-        status=run_solver(a.solver.resolve(),a.checker.resolve(),out,a.seconds,32)
+        status=run_solver(a.solver.resolve(),a.checker.resolve(),out,a.seconds,32,a.conflicts)
         rec=dict(status=status,source=sha,output_index=src['output_index'],orig=base,window_width=width,
                  normalized_const=start,normalized_terms=tokens,pack_trace=trace,word=sum_bits,
                  root=root,candidate=c,expected=level,path=out.name,

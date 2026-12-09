@@ -121,12 +121,14 @@ def _text(value):
         return value.decode(errors='replace')
     return value
 
-def run_case(case, base, no_cert, jobs, solver_seconds, timeout):
+def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=0):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
            '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
            '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
            '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
+    if conflicts:
+        cmd += ['--conflicts', str(conflicts)]
     if no_cert:
         cmd.append('--no-cert')
     start = time.monotonic()
@@ -180,6 +182,8 @@ def main():
                    help='comma-separated subset of l1,l2,l3 (default: all)')
     p.add_argument('--jobs', type=int, default=4, help='search worker threads per case (default: 4)')
     p.add_argument('--solver-seconds', type=int, help='override the per-suite SAT budget')
+    p.add_argument('--conflicts', type=int, default=5000000,
+                   help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); default 5000000')
     p.add_argument('--timeout', type=int, help='override the per-case wall-clock timeout in seconds')
     p.add_argument('--update-baseline', action='store_true', help='record observed outcomes into baseline.json')
     p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
@@ -232,7 +236,7 @@ def main():
             if not ('l2' in layers or use_l3):
                 continue
             result = run_case(case, base, no_cert=not use_l3, jobs=a.jobs,
-                              solver_seconds=solver_seconds, timeout=timeout)
+                              solver_seconds=solver_seconds, timeout=timeout, conflicts=a.conflicts)
             l2 = l2_outcome(result)
             l3 = l3_outcome(result) if use_l3 else None
             expected = expected_for(case, a.mode)

@@ -84,7 +84,7 @@ def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run,
         run(label, 'carry_edges.py', raw, front, expanded, '--out', edges, '--extend',
             '--solver', solver, '--extra-affine', front / 'affine-four.jsonl',
             '--allow-relaxed-window',
-            '--seconds', a.seconds, '--jobs', a.jobs, timeout=1800)
+            '--seconds', a.seconds, '--conflicts', getattr(a, 'conflicts', 0), '--jobs', a.jobs, timeout=1800)
         return merge_receipts(edges, tail, endpoint)
 
     def refine(label):
@@ -92,7 +92,7 @@ def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run,
             run(label, 'carry_refine.py', raw, front, expanded, edges / 'index.json',
                 '--out', endpoint, '--solver', solver, '--checker', check,
                 '--extend', '--stop-after-success', '--prefer-short-chain',
-                '--seconds', max(60, a.seconds), '--attempts', a.refine_attempts, timeout=1800)
+                '--seconds', max(60, a.seconds), '--conflicts', getattr(a, 'conflicts', 0), '--attempts', a.refine_attempts, timeout=1800)
         return merge_receipts(edges, tail, endpoint)
 
     def exact_in_window(checked):

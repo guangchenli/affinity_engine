@@ -18,7 +18,7 @@ import nocert
 def encode(x,path):
     return dict(x.encode(),path=path)
 
-def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam):
+def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conflicts=0):
     n,raw_g,_=read(raw);m,g,_=read(front/'augmented.aig')
     assert n==m and g[:len(raw_g)]==raw_g
     F=load(front/'weighted-frontiers.json')
@@ -43,7 +43,7 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam):
                     key=lambda x:(candidate.cut-x.cut,x.terms))
         for j,pre in enumerate(opts[:2]):
             folder=out/f'cut{candidate.cut}-via{pre.cut}-{j}'
-            accepted,result=run_edge(n,g,F['after'],pre,candidate,folder,rw,solver,checker,seconds,beam)
+            accepted,result=run_edge(n,g,F['after'],pre,candidate,folder,rw,solver,checker,seconds,beam,conflicts)
             connect.append(dict(path=str(folder),source=pre.encode(),dest=candidate.encode(),
                                 checks=result,status='screened' if accepted else 'unclosed'))
             if accepted:
@@ -62,6 +62,8 @@ def main():
     p.add_argument('--product-bit',type=int,required=True);p.add_argument('--solver',type=Path,required=True)
     p.add_argument('--affine-extractor',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--jobs',type=int,default=4);p.add_argument('--seconds',type=int,default=25)
+    p.add_argument('--conflicts',type=int,default=5000000,
+                   help='cap CaDiCaL conflicts per query instead of a time budget (0 = use AFFINITY_ENGINE_CONFLICTS or time); default 5000000')
     p.add_argument('--refine-attempts',type=int,default=2)
     p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
@@ -94,18 +96,18 @@ def main():
         subprocess.run([str(aff),str(raw),'--four'],check=True,timeout=120,stdout=f)
     roster=cand/'candidate-roster.json'
     run('edges','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
-        '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,timeout=1800)
+        '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,timeout=1800)
     endpoint=[]
     if not any(r['cut']==a.product_bit and r['width']==0
                for r in load(edges/'index.json')['verified_up_to_screen_only']):
         if a.refine_attempts:
             run('endpoint','carry_refine.py',raw,front,roster,edges/'index.json','--out',refine,
                 '--solver',solver,'--checker',check,'--prefer-short-chain','--seconds',max(60,a.seconds),
-                '--attempts',a.refine_attempts,timeout=1800)
+                '--conflicts',a.conflicts,'--attempts',a.refine_attempts,timeout=1800)
             path=refine/'index.json'
             if path.exists(): endpoint.append(path)
     measured=monotonic()
-    final_edges(raw,front,roster,edges/'index.json',tail,endpoint,solver,check,a.seconds,24)
+    final_edges(raw,front,roster,edges/'index.json',tail,endpoint,solver,check,a.seconds,24,a.conflicts)
     status['steps']['tail']=round(monotonic()-measured,3)
     def terminal(name):
         current=out/'terminal'
@@ -115,7 +117,7 @@ def main():
             current.rename(history/name)
         try:
             run(name,'check_terminal.py',raw,front,tail/'index.json','--out',current,
-                '--solver',solver,'--checker',check,'--seconds',a.seconds)
+                '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
         except subprocess.CalledProcessError as exc:
             if exc.returncode!=2 or not (current/'result.json').is_file():
                 raise

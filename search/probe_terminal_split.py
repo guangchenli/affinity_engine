@@ -164,6 +164,7 @@ def main():
     parser.add_argument('--solver', type=Path, default=shutil.which('cadical'))
     parser.add_argument('--checker', type=Path, default=Path(__file__).with_name('screen_rup.py'))
     parser.add_argument('--seconds', type=int, default=16)
+    parser.add_argument('--conflicts', type=int, default=5000000, help='cap CaDiCaL conflicts per query instead of time (default 5000000)')
     args = parser.parse_args()
     out = args.out.resolve()
     if not out.is_relative_to('/tmp') or args.seconds <= 0 or args.solver is None or nocert.enabled():
@@ -213,7 +214,7 @@ def main():
         (folder / 'mismatch.cnf').write_text(cnf)
         (folder / 'nodes').write_text(' '.join(str(v - n - 1) for v in live))
         (folder / 'graph.hex').write_text(graph)
-        status = run_solver(args.solver.resolve(), args.checker.resolve(), folder, args.seconds, 32)
+        status = run_solver(args.solver.resolve(), args.checker.resolve(), folder, args.seconds, 32, args.conflicts)
         result = dict(root=root, status=status, live_ands=len(live))
         (folder / 'receipt.json').write_text(json.dumps(result) + '\n')
         module = check_artifact(folder, out, out / 'raw.hex')

@@ -97,16 +97,17 @@ def substitute(a,known):
     return new,use
 
 class Refiner:
-    def __init__(self,n,g,g0,columns,rw,solver,checker,seconds,beam,out):
+    def __init__(self,n,g,g0,columns,rw,solver,checker,seconds,beam,out,conflicts=0):
         self.n=n;self.g=g;self.g0=g0;self.columns=columns;self.rw=rw
         self.solver=solver;self.checker=checker;self.seconds=seconds;self.beam=beam;self.out=out
+        self.conflicts=conflicts
     def solve(self,b,root,folder,trace):
         folder.mkdir(parents=True,exist_ok=False)
         cnf,live=dimacs(b.gates,b.n,root)
         (folder/'graph.hex').write_text(b.encode([root]).hex())
         (folder/'nodes').write_text(' '.join(str(k-b.n-1) for k in live))
         (folder/'mismatch.cnf').write_text(cnf)
-        status=run_solver(self.solver,self.checker,folder,self.seconds,64)
+        status=run_solver(self.solver,self.checker,folder,self.seconds,64,self.conflicts)
         save(folder/'receipt.json',dict(trace,status=status,root=root,live=len(live)))
         return status=='rup_checked'
     def shrink(self,start,threshold,side,P):
@@ -203,6 +204,7 @@ def main():
     p.add_argument('screened',type=Path);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--solver',type=Path,required=True);p.add_argument('--checker',type=Path,required=True)
     p.add_argument('--seconds',type=int,default=55);p.add_argument('--beam',type=int,default=28)
+    p.add_argument('--conflicts',type=int,default=5000000,help='cap CaDiCaL conflicts per query instead of time (default 5000000)')
     p.add_argument('--attempts',type=int,default=5);p.add_argument('--samples',type=int,default=65536)
     p.add_argument('--prefer-short-chain',action='store_true')
     p.add_argument('--extend',action='store_true',help='try previously untested refinements in the existing output')
@@ -236,7 +238,7 @@ def main():
     work.sort(key=lambda i:(i[0].cut < 7*width//8, i[0].cut-i[1].cut+(14*len(i[2]) if a.prefer_short_chain else 0),len(i[2]),i[0].cut,i[1].terms))
     for k,(d,s,chain) in enumerate(work[:a.attempts],start=len(history)):
         folder=a.out/f'try{k}-{s.cut}-{d.cut}'
-        R=Refiner(n,g,g0,columns,rw,a.solver.resolve(),a.checker.resolve(),a.seconds,a.beam,folder)
+        R=Refiner(n,g,g0,columns,rw,a.solver.resolve(),a.checker.resolve(),a.seconds,a.beam,folder,a.conflicts)
         ok=R.bridge(chain,d,a.samples)
         entry={'src':s.encode(),'dst':d.encode(),'status':'screened' if ok else 'unclosed','path':folder.name}
         history.append(entry)

@@ -11,7 +11,7 @@ python3 run_example.py radix8-area_speed-high
 
 `scripts/build.sh` 是统一构建入口：默认依次构建 Lean/Lake toolchain、foundation .olean 和 `affine-extract`，也可只构建单项（`scripts/build.sh toolchain|foundation|affine`），已存在的产物默认跳过（`-f` 强制重建）。
 
-直接入口是 `python3 search/run_with_lean.py`。它会自动识别 CaDiCaL、Lean 与 `affine-extract`（缺失时自动运行 `scripts/build_affine.sh` 构建），并从 `toolchain/` 汇出 Lean 依赖路径；也可用环境变量 `LEAN`、`CADICAL`、`PAC_SAT_LEAN_DIR` 覆盖。并发用 `--jobs`（默认 4），SAT 单次时限用 `--solver-seconds`（正整数秒，默认 16）。每次运行打印输出目录；`--out` 必须位于 /tmp 且尚不存在。完整参数见 `python3 search/run_with_lean.py --help`。
+直接入口是 `python3 search/run_with_lean.py`。它会自动识别 CaDiCaL、Lean 与 `affine-extract`（缺失时自动运行 `scripts/build_affine.sh` 构建），并从 `toolchain/` 汇出 Lean 依赖路径；也可用环境变量 `LEAN`、`CADICAL`、`PAC_SAT_LEAN_DIR` 覆盖。并发用 `--jobs`（默认 4）。SAT 预算默认用 CaDiCaL 冲突数 `--conflicts`（默认 5000000，结果可复现）；`--solver-seconds` 退化为挂起兜底（有冲突预算时下限 600s）。传 `--conflicts 0` 可回到时间预算，环境变量 `AFFINITY_ENGINE_CONFLICTS` 可作默认值。每次运行打印输出目录；`--out` 必须位于 /tmp 且尚不存在。完整参数见 `python3 search/run_with_lean.py --help`。
 
 选择 `examples/unsigned_mult_partial_out` 中的例子并自动创建输出目录：
 
