@@ -1,0 +1,4 @@
+scripts:
+  setup: |
+    scripts/orca_create_worktree.sh
+setupAgentStartupPolicy: wait-for-setup
