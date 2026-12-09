@@ -39,6 +39,10 @@ python3 search/run_with_lean.py \
 
 省略输出选择时使用 PO0，乘积位默认为 `A宽度+B宽度-1`。新搜索省略操作数宽度时为兼容旧用法沿用 32×32；其他宽度需显式传入 `--a-width` 和 `--b-width`。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。
 
+证书模式若因 LRAT 达到文件大小限额而中止，会删除部分证明并自动以 512 MiB 限额重试一次。超时或其他求解失败也会清理部分证明，避免无效产物持续占用 `/tmp`。
+
+进位搜索会从 AIG 中识别前缀进位组，并恢复组内两行加法器输入的位权。采样提供候选位权，整数仿射重写与 LRAT 证明共同验证每条边。SAT 查询只展开进位组和残余项所需的门定义，Lean 重放仿射重写、门定义和上下界证书。
+
 ### 无证书（speed-first）模式
 给 `run_with_lean.py` 或 `run_example.py` 加 `--no-cert` 可让搜索优先速度：SAT 筛选不再写/检查 LRAT（求解器的 UNSAT 直接采信），并且完全跳过 Lean 源码生成与内核审计。搜索决策与证书模式一致，但**不产生任何证书**——闭合只表示「求解器说 UNSAT」，不能算证明。
 
@@ -58,7 +62,7 @@ python3 run_example.py simple-area-p8 --no-cert
 - Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `cold/frontier/summary.json`。
 - 搜索未闭合时，脚本打印原因和结果目录，并以状态码 2 退出。详细原因见 `cold/terminal/result.json`。
 - 初次搜索未闭合时，程序会尝试补搜断档附近的区间进位。区间细化得到精确进位后，程序会用它继续验证后续候选，并在有新的终端进位时重试输出检查。默认最多进行 4 轮。可给 `run_with_lean.py` 加 `--recovery-rounds 0` 来跳过这一步。恢复过程的日志名以 `recovery-` 开头。
-- 算法细节见 `search/PROOF_DESIGN.md`，分阶段入口见 `search/README.md`。
+- 从二进制乘法入门，见 [端到端算法原理导读](docs/algorithm-overview.md)。长进位边的实现细节见 [前缀进位恢复专题](docs/cold-carry-recovery.md)，分阶段入口见 [搜索说明](search/README.md)。
 
 ### 输出目录与恢复
 如果一次运行已完成外部搜索，可用 `python3 search/run_with_lean.py 原始输入.aig --out /tmp/原输出目录 --resume-lean` 恢复。程序从已有搜索记录读取输出索引和乘积位，并在该目录下新建子目录重新生成、构建和审计证明。顶层 `status.json` 的 `lean_audit` 指向实际审计索引。

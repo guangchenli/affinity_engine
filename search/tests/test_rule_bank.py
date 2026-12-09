@@ -16,3 +16,12 @@ class RuleBankOrder(unittest.TestCase):
             self.assertEqual(table[0]['row'], [[4, 1], [8, -1]])
             with self.assertRaises(ValueError):
                 resolve_rule_table([a, b], [[4, 1]], [[10, 1]], [[0, -1]])
+
+    def test_replay_applies_scaling_to_both_ends(self):
+        with TemporaryDirectory() as base:
+            bank = Path(base) / 'affine.jsonl'
+            row = {'row': [[4, 2], [6, -2]]}
+            bank.write_text(json.dumps(row) + '\n')
+            self.assertEqual(resolve_rule_table([bank], [[4, 1]], [[6, 1]], [[0, -1]], 2), [row])
+            with self.assertRaises(ValueError):
+                resolve_rule_table([bank], [[4, 1]], [[6, 1]], [[0, -1]])

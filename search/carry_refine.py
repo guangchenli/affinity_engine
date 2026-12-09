@@ -5,51 +5,19 @@ The recursive lower obligation only references the previous interval plus its
 digit. Candidate cubes are learned from regenerated simulations; completeness
 is determined by exact proofs, never the simulations.
 """
-import argparse,json,heapq,random,hashlib
+import argparse,json,heapq,hashlib
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict, deque
 import numpy as np
 from aigio import read
-from carry_edges import Carry,Rewriter,bounds,delta,local_threshold,run_solver
+from carry_samples import sampled, scores
+from carry_edges import MAX_REFINEMENT_WINDOW,Carry,Rewriter,bounds,delta,local_threshold,run_solver
 from certify_sparse_carry import cone,dimacs
 from run_raw_frontier import save
 
 def state(r):
     return Carry(r['cut'],r['offset'],r['width'],tuple(map(tuple,r['terms'])))
-
-def sampled(n,g,columns,cut,size):
-    rng=random.Random(901735)
-    points=[]
-    for j in range(size):
-        p,q=rng.getrandbits(n),rng.getrandbits(n)
-        points.append((p,p&q,p|q)[j%3])
-    M=(1<<size)-1
-    # Construct bit signatures linearly in sample size before bit packing.
-    cols=np.transpose(np.array([[(p>>j)&1 for j in range(n)] for p in points],dtype=np.uint8))
-    sig=[0]+[int.from_bytes(np.packbits(r,bitorder='little').tobytes(),'little') for r in cols]
-    def sv(l): return sig[l//2]^(M if l&1 else 0)
-    for l,r in g:
-        sig.append(sv(l)&sv(r))
-    def arr(l):
-        raw=sv(l).to_bytes((size+7)//8,'little')
-        return np.unpackbits(np.frombuffer(raw,dtype=np.uint8),bitorder='little')[:size].astype(np.int64)
-    rc={0:np.zeros(size,dtype=np.int64)}
-    cols={}
-    for k,l,c in columns:
-        cols.setdefault(k,[]).append((l,c))
-    for j in range(cut):
-        w=rc[j].copy()
-        for l,c in cols.get(j,[]):
-            w+=c*arr(l)
-        rc[j+1]=w//2
-    return sig,M,arr,rc
-
-def scores(arr,t,size):
-    out=np.full(size,t.get(-1,0),dtype=np.int64)
-    for l,c in t.items():
-        if l!=-1: out+=c*arr(l)
-    return out
 
 def mask(arr):
     return int.from_bytes(np.packbits(arr.astype(np.uint8),bitorder='little').tobytes(),'little')
@@ -258,7 +226,7 @@ def main():
     for d in [Carry.from_record(x) for x in candidates['exact']]:
         if d in closed: continue
         for s in closed:
-            if s.width==1 and 0<d.cut-s.cut<=16 and (s,d) not in tried:
+            if s.width==1 and 0<d.cut-s.cut<=MAX_REFINEMENT_WINDOW and (s,d) not in tried:
                 chain=[s]
                 while chain[-1].width:
                     chain.append(parents[chain[-1]])

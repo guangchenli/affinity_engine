@@ -2,6 +2,10 @@
 """Emit Lean checks for raw-generated edge certificates, preserving graph/CNF binding."""
 import argparse,json,re,subprocess
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from aigio import read
+from emit_booth_math import array, ast
 
 def leaf_name(folder):
     """Use the same receipt namespace regardless of the output directory."""
@@ -11,6 +15,8 @@ def leaf_name(folder):
 def check_artifact(folder,out,raw):
     r=json.loads((folder/'receipt.json').read_text())
     if r['status']!='rup_checked':return None
+    if 'cofactor_split' in r:
+        return emit_cofactor_cover(folder, out, raw, r)
     name=leaf_name(folder)
     L=folder/'proof.lrat'
     if not L.exists():
@@ -41,6 +47,56 @@ theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false :=
 end PowerSCA.{name}
 ''')
     return src
+
+def emit_cofactor_cover(folder, out, raw, receipt):
+    """Recover the usual rootFalse interface from three bound LRAT leaves."""
+    name = leaf_name(folder)
+    root = receipt['query']['root']
+    roots = receipt['cofactor_split']['roots']
+    modules = {}
+    for label in ('zero', 'one', 'cover'):
+        leaf = folder / 'cofactors' / label
+        branch = json.loads((leaf / 'receipt.json').read_text())
+        if branch['root'] != roots[label] or branch['status'] != 'rup_checked':
+            raise ValueError(f'Missing checked {label} cofactor premise in {folder}')
+        modules[label] = check_artifact(leaf, out, raw).stem
+    source = folder / 'cofactors' / 'cover' / 'graph.hex'
+    with NamedTemporaryFile() as f:
+        f.write(bytes.fromhex(source.read_text()))
+        f.flush()
+        n, gates, _ = read(Path(f.name))
+    pins = sorted({lit for lit in (root, roots['zero'], roots['one']) if lit > 1})
+    cover_expr, _ = ast(n, gates, pins, roots['cover'], budget=[64])
+    imports = '\n'.join(f'import {module}' for module in modules.values())
+    src = out / f'{name}.lean'
+    src.write_text(f'''{imports}
+open PacSat PowerSCA.Original PowerSCA.FreeCutTruth
+namespace PowerSCA.{name}
+set_option maxHeartbeats 0
+set_option maxRecDepth 100000
+opaque original : Aig := fromFile (include_str "{raw}") #[] #[]
+opaque graph : Aig := fromFile (include_str "{folder}/graph.hex") #[] #[]
+abbrev G := PowerSCA.{modules['cover']}.graph
+private def pins : Array Nat := {array(pins)}
+private def body : Expr := {cover_expr}
+theorem extendsRaw : prefixCheck original graph = true := by native_decide
+theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false := by
+  rw [prefixDenote (show prefixCheck graph G = true by native_decide) i {root} (by native_decide)]
+  have zeroFalse : G.denote i {roots['zero']} = false :=
+    (prefixDenote (show prefixCheck PowerSCA.{modules['zero']}.graph G = true by native_decide)
+      i {roots['zero']} (by native_decide)).symm.trans (PowerSCA.{modules['zero']}.rootFalse i)
+  have oneFalse : G.denote i {roots['one']} = false :=
+    (prefixDenote (show prefixCheck PowerSCA.{modules['one']}.graph G = true by native_decide)
+      i {roots['one']} (by native_decide)).symm.trans (PowerSCA.{modules['one']}.rootFalse i)
+  have h := verifySound G pins i body {roots['cover']} (by native_decide)
+  rw [PowerSCA.{modules['cover']}.rootFalse i] at h
+  cases p : G.denote i {root} <;>
+    simp_all [body, pins, Expr.eval, Aig.denote_zero, Aig.denote_one]
+#print axioms rootFalse
+end PowerSCA.{name}
+''')
+    return src
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
