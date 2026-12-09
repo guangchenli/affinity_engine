@@ -28,7 +28,9 @@ python3 search/run_with_lean.py your-input.aig --out /tmp/powsca-out \
     --output-index 1 --product-bit 29
 ```
 
-省略输出选择时沿用 PO0 对应第 63 位的默认值。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。
+省略输出选择时沿用 PO0 对应第 63 位的默认值。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。证书模式若因 LRAT 达到文件大小限额而中止，会删除部分证明并自动以 512 MiB 限额重试一次；超时或其他求解失败也会清理部分证明，避免无效产物持续占用 `/tmp`。
+
+进位搜索会从 AIG 中识别前缀进位组，并恢复组内两行加法器输入的位权。采样提供候选位权，整数仿射重写与 LRAT 证明共同验证每条边。SAT 查询只展开进位组和残余项所需的门定义，Lean 重放仿射重写、门定义和上下界证书。
 
 ### 无证书（speed-first）模式
 给 `run_with_lean.py` 或 `run_example.py` 加 `--no-cert` 可让搜索优先速度：SAT 筛选不再写/检查 LRAT（求解器的 UNSAT 直接采信），并且完全跳过 Lean 源码生成与内核审计。搜索决策与证书模式一致，但**不产生任何证书**——闭合只表示「求解器说 UNSAT」，不能算证明。

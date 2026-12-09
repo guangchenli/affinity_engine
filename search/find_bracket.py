@@ -1,6 +1,7 @@
 """Search one-unit affine quotient brackets using simulation only.
 
 A sample fit is a proposal. Never report a circuit proved from this tool.
+Independent-sample counterexamples are added to later bounded MILP rounds.
 """
 from collections import defaultdict
 from pathlib import Path
@@ -52,9 +53,12 @@ for k in o.cuts:
  pool=list(dict.fromkeys(list(sorted(chosen))+list(np.argsort(-score,kind='stable')[:o.pool])))[:o.pool]
  V=X[:,pool]; m=V.shape[1]; H=np.c_[np.ones(len(y)),V,-V]
  obj=np.r_[0.,np.ones(2*m)]
- search=[];keep=list(range(192));fit=None
+ search=[];keep=list(range(192));fit=None;stress_keep=[];stress_rows=[]
  for iteration in range(4):
-  K=np.r_[H[keep],obj[None,:]]; L=np.r_[y[keep],0]; U2=np.r_[y[keep]+1,16]
+  K=H[keep];L=y[keep];U2=y[keep]+1
+  if stress_keep:
+   K=np.r_[K,np.array(stress_rows)];L=np.r_[L,VY[k][stress_keep]];U2=np.r_[U2,VY[k][stress_keep]+1]
+  K=np.r_[K,obj[None,:]];L=np.r_[L,0];U2=np.r_[U2,16]
   sol=milp(obj,integrality=np.ones(len(obj)),bounds=Bounds(np.r_[-16.,np.zeros(2*m)],np.r_[24.,np.full(2*m,2.)]),constraints=LinearConstraint(csc_matrix(K),L,U2),options={"time_limit":o.time})
   if sol.x is None:break
   c=np.rint(sol.x).astype(np.int64); f=H@c
@@ -67,7 +71,11 @@ for k in o.cuts:
   vbad=np.flatnonzero((error<0)|(error>1))
   fit=dict(cut=k,iteration=iteration,training_bad=len(bad),stress_bad=len(vbad),residual_min=int(error.min()),residual_max=int(error.max()),offset=int(c[0]),terms=[(2*ids[a],int(b)) for a,b in zip(pool,coeff)if b])
   search.append(fit)
-  if not len(bad):break
+  new=[int(v) for v in vbad if int(v) not in stress_keep][:80]
+  for v in new:
+   x=np.array([VB(VU[ids[a]])[v] for a in pool],dtype=np.float64)
+   stress_rows.append(np.r_[1.,x,-x]);stress_keep.append(v)
+  if not len(bad) and not new:break
   have=set(keep);keep+=list(v for v in bad if v not in have)[:80]
  rec=dict(cut=k,pool=m,fit=fit,detail=search)
  output.append(rec);print(rec,flush=True)

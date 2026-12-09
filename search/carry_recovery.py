@@ -1,7 +1,9 @@
 """Extend a stalled carry search using fresh interval candidates."""
 import os
 
-from carry_edges import MAX_EDGE_WINDOW
+from aigio import read
+from carry_edges import MAX_EDGE_WINDOW, MAX_REFINEMENT_WINDOW
+from certify_sparse_carry import cone
 from check_terminal import MAX_TERMINAL_WIDTH
 from receipt_route import key
 from run_raw_frontier import load, save
@@ -44,6 +46,27 @@ def probe_cuts(states, target, probed):
     return [cut for cut in nearby if cut not in known][:MAX_EDGE_WINDOW // 2]
 
 
+def relax_exact_candidates(raw, exact, states):
+    """Replace the largest unit-coefficient term with an unknown bit."""
+    n, gates, _ = read(raw)
+    high = max(s['cut'] for s in states)
+    if not any(high < r['cut'] <= high + MAX_REFINEMENT_WINDOW for r in exact):
+        return []
+    candidates = []
+    for row in exact:
+        if row['cut'] <= high:
+            continue
+        choices = [(lit, coef) for lit, coef in row['terms']
+                   if abs(coef) == 1 and n < lit // 2 <= n + len(gates)]
+        if not choices:
+            continue
+        lit, coef = max(choices, key=lambda term: (len(cone(gates, n, term[0])), term[0]))
+        candidates.append(dict(cut=row['cut'], offset=row['offset'] + min(0, coef),
+                               terms=[term for term in row['terms'] if term[0] != lit],
+                               bracket_only=True, relaxed_from_exact=lit))
+    return candidates
+
+
 def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run, terminal):
     roster = load(cand / 'candidate-roster.json')
     expanded = cand / 'recovery-roster.json'
@@ -52,10 +75,15 @@ def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run,
                    'MKL_NUM_THREADS': '1'}
     states = merge_receipts(edges, tail, endpoint)
     probed = set()
+    endpoint_index = endpoint / 'index.json'
+
+    def refinement_count():
+        return len(load(endpoint_index)['attempts']) if endpoint_index.exists() else 0
 
     def extend(label):
         run(label, 'carry_edges.py', raw, front, expanded, '--out', edges, '--extend',
             '--solver', solver, '--extra-affine', front / 'affine-four.jsonl',
+            '--allow-relaxed-window',
             '--seconds', a.seconds, '--jobs', a.jobs, timeout=1800)
         return merge_receipts(edges, tail, endpoint)
 
@@ -75,13 +103,26 @@ def recover(a, out, raw, front, cand, edges, tail, endpoint, solver, check, run,
     for round_no in range(1, a.recovery_rounds + 1):
         label = f'recovery-{round_no}'
         before = {key(s) for s in states}
+        previous_attempts = refinement_count()
         states = extend(label + '-edges')
         states = refine(label + '-refine')
         if {key(s) for s in states} != before:
             states = extend(label + '-propagate')
+        else:
+            new = [r for r in relax_exact_candidates(raw, roster['exact'], states)
+                   if r not in roster['interval']]
+            if new:
+                roster['interval'].extend(new)
+                save(expanded, roster)
+                states = extend(label + '-relaxed')
+                states = refine(label + '-relaxed-bridge')
         if {key(s) for s in states} == before:
             cuts = probe_cuts(states, a.product_bit, probed)
             if not cuts:
+                # An interval at the output can exhaust the column probes
+                # while several exact endpoint pairs still await screening.
+                if refinement_count() > previous_attempts:
+                    continue
                 break
             probed.update(cuts)
             result = cand / f'{label}-brackets.json'

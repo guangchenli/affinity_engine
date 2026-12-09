@@ -29,16 +29,40 @@ def pack(b,terms,w):
  assert Counter((c,l) for c,l in actual if l)==Counter((c,l) for c,l in enumerate(bits) if l)
  return dict(initial=terms,final=actual,seq=seq,bits=bits)
 
-def cone(g,n,root):
+def cone(g,n,root,stops=()):
  live=set();todo=[root//2]
  while todo:
   v=todo.pop()
-  if v<=n or v in live:continue
+  if v<=n or v in live or v in stops:continue
   live.add(v);todo.extend(x//2 for x in g[v-n-1])
  return sorted(live)
 
-def dimacs(g,n,root):
- live=cone(g,n,root)
+def gate_cofactors(builder, root, cut):
+    """Substitute both values of an internal cut, sharing unaffected fanins."""
+    n, gates = builder.n, builder.gates
+    cut //= 2
+    cofactors = {cut: (0, 1)}
+    pins = {2 * cut}
+
+    def value(lit, bit):
+        pair = cofactors.get(lit // 2)
+        return lit if pair is None else pair[bit] ^ (lit & 1)
+
+    for node in cone(gates, n, root):
+        if node == cut:
+            continue
+        x, y = gates[node - n - 1]
+        if x // 2 not in cofactors and y // 2 not in cofactors:
+            continue
+        pins.update(lit & ~1 for lit in (x, y) if lit > 1 and lit // 2 not in cofactors)
+        cofactors[node] = tuple(builder.land(value(x, bit), value(y, bit)) for bit in (0, 1))
+    if cut <= n or root // 2 not in cofactors:
+        raise ValueError('Expected an internal AND gate in the selected cone')
+    return value(root, 0), value(root, 1), sorted(pins)
+
+def dimacs(g,n,root,stops=(),required=()):
+ live=cone(g,n,root,stops)
+ if required: live=sorted(set(live).union(required))
  def enc(l):return (l//2+1)*(-1 if l&1 else 1)
  clauses=[(-1,)]
  for v in live:

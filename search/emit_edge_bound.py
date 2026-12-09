@@ -34,7 +34,7 @@ def prod_line(p):
 def to_expr(n,G,ls,l):
     return ast(n,G,ls,l)
 
-def resolve_rule_table(rule_files, initial, reduced, rewrites):
+def resolve_rule_table(rule_files, initial, reduced, rewrites, scale=1):
     """Resolve positional rule IDs by a complete integer trace replay.
 
     Prefix search and legacy tail search enumerated the same two source
@@ -42,10 +42,10 @@ def resolve_rule_table(rule_files, initial, reduced, rewrites):
     entire claimed normal form; Lean checks the chosen rules independently.
     """
     banks=[[json.loads(x) for x in p.read_text().splitlines() if x.strip()] for p in rule_files]
-    expected=linear(reduced)
+    expected=linear((lit, scale * coeff) for lit, coeff in reduced)
     for order in (banks, list(reversed(banks))):
         table=[row for bank in order for row in bank]
-        state=linear(initial)
+        state=linear((lit, scale * coeff) for lit, coeff in initial)
         for j,coefficient in rewrites:
             if not 0<=j<len(table):
                 break
@@ -61,7 +61,10 @@ def resolve_rule_table(rule_files, initial, reduced, rewrites):
 def generate(folder,rule_files,cnfmod,out,bind_only=False,base_aig=None):
     r=json.loads((folder/'receipt.json').read_text())
     r['rewrites']=r.get('rewrites',r.get('rewrite',[]))
-    rule_table=resolve_rule_table(rule_files,r['initial'],r['reduced'],r['rewrites'])
+    scale=r.get('rewrite_scale',1)
+    if type(scale) is not int or scale<=0:
+        raise ValueError('Expected a positive integer rewrite scale')
+    rule_table=resolve_rule_table(rule_files,r['initial'],r['reduced'],r['rewrites'],scale)
     reflected=(r.get('status')=='arithmetic_screen_checked')
     if reflected:
         X={};Z={};T=0;root=0;queryRoot=0
@@ -151,10 +154,16 @@ private theorem deny {header} : F.denote i {root} = false := by
             terms.append(f'⟨{0 if lit==-1 else lit}, {c}, {e}⟩')
         s+=f"def row{row_id} : PowerSCA.ColdAffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
     moves='['+', '.join(f'({c},row{j})'for j,c in r['rewrites'])+']'
-    s+=f"""
-def moves : List (Int × PowerSCA.ColdAffineCertificate.Rel) := {moves}
-theorem reduce (i : Nat → Bool) : eval (valuation F i) initial = eval (valuation F i) reduced :=
-  PowerSCA.ColdAffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)
+    s+=f"\ndef moves : List (Int × PowerSCA.ColdAffineCertificate.Rel) := {moves}\n"
+    s+="theorem reduce (i : Nat → Bool) : eval (valuation F i) initial = eval (valuation F i) reduced :=\n"
+    if scale==1:
+        s+="  PowerSCA.ColdAffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
+    else:
+        s+=f"""  by
+    have h := PowerSCA.ColdAffineCertificate.traceSound F i (scale {scale} initial)
+      (scale {scale} reduced) moves (by native_decide) (by native_decide)
+    simp only [evalScale] at h
+    omega
 """
     if reflected:
         cmp=f"({target}:Int) ≤ eval (valuation F i) initial" if side=='lower' else f"eval (valuation F i) initial < ({target}:Int)"
@@ -284,6 +293,7 @@ end PowerSCA.{name}
   cases x <;> simp only [bitN] <;>
     by_cases h : a < b <;> simp [h] <;> omega
 '''
+    zero_prefix = True
     for j,x in enumerate(reversed(Z['bits']),1):
         k=len(Z['bits'])-j;t=(T>>k)&1
         lv=b.lor(less,b.land(eq,x^1)) if t else less
@@ -298,6 +308,36 @@ end PowerSCA.{name}
             return q
         Eexp,Eval=to_expr(n,G,ps,ev)
         Lexp,Lval=to_expr(n,G,ps,lv)
+        s+=f'\ndef w{j} (i : Nat → Bool) : Nat := prefixWord (w{j-1} i) {chip(x)}\n'
+        if zero_prefix and x > 1:
+            # At the first data bit, check the comparison on an abstract
+            # Boolean. Rewriting a concrete AIG value here can unfold its cone.
+            previous_words = ','.join(f'w{index}' for index in range(j))
+            s+=f'''
+private theorem zeroPrefix{j} (i : Nat → Bool) : w{j-1} i = 0 := by
+  simp only [{previous_words}, prefixWord, Aig.denote_zero, bitN, Nat.mul_zero, Nat.zero_add] <;> decide
+'''
+            for label, op, output, expression, value in (
+                    ('less', '<', lv, Lexp, Lval), ('eq', '=', ev, Eexp, Eval)):
+                helper=f'initial{label}{j}'
+                s+=f'''
+private theorem {helper} : ∀ (v{x} : Bool), {convert(value)} =
+    decide (prefixWord 0 v{x} {op} {T>>k}) := by decide
+private theorem {label}{j} (i : Nat → Bool) : F.denote i {output} = decide (w{j} i {op} {T>>k}) := by
+'''
+                step = f'{helper} {chip(x)}'
+                if output != x:
+                    s+=f'''  have h := verifySound F {array(ps)} i {expression} {output} {cert(ps,expression,output)}
+  change {value} = F.denote i {output} at h
+'''
+                    step = f'h.symm.trans ({step})'
+                s+=f'''  exact ({step}).trans
+    (congrArg (fun a => decide (prefixWord a {chip(x)} {op} {T>>k})) (zeroPrefix{j} i).symm)
+'''
+            less, eq = lv, ev
+            zero_prefix = False
+            continue
+        zero_prefix = zero_prefix and x == 0
         tB='true' if t else 'false'
         if t:
             less_block=f'''private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < {T>>k}) := by
@@ -311,11 +351,9 @@ end PowerSCA.{name}
 '''
         else:
             less_block=f'''private theorem less{j} (i : Nat → Bool) : F.denote i {lv} = decide (w{j} i < {T>>k}) := by
-  rw [less{j-1} i]
-  exact ltDouble (w{j-1} i) {chip(x)} {T>>(k+1)}
+  exact (less{j-1} i).trans (ltDouble (w{j-1} i) {chip(x)} {T>>(k+1)})
 '''
         s+=f'''
-def w{j} (i : Nat → Bool) : Nat := prefixWord (w{j-1} i) {chip(x)}
 private theorem gateLT{j} : {binder}{convert(Lval)} = ({bit(less)} || ({bit(eq)} && (!{bit(x)} && {tB}))) := by decide
 private theorem gateEQ{j} : {binder}{convert(Eval)} = ({bit(eq)} && ({bit(x)} == {tB})) := by decide
 {less_block}private theorem eq{j} (i : Nat → Bool) : F.denote i {ev} = decide (w{j} i = {T>>k}) := by
