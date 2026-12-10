@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Generate the small unsigned MAC corpus under examples/mac_small/.
+"""Generate the small unsigned MAC cases in the shared examples/mac/ corpus.
 
 Each case is the combinational netlist ``R = A*B + C`` synthesized with Yosys
 into binary AIGER (LSB-first, ports ``A | B | C -> R``). Result width is the
-no-overflow width ``max(na+nb, nc) + 1``. The generator also rewrites
-``outputs.csv`` (one row per retained result bit) and checks every netlist
-against an integer oracle.
+no-overflow width ``max(na+nb, nc) + 1``. The generator merges one row per
+retained result bit into ``outputs.csv`` (keeping rows from other MAC sources)
+and checks every netlist against an integer oracle.
 
-Usage:  python3 scripts/make_mac_examples.py [--out examples/mac_small]
+Usage:  python3 scripts/make_mac_examples.py [--out examples/mac]
 """
 import argparse
 import csv
@@ -73,7 +73,7 @@ def oracle_check(aig_path, na, nb, nc, w, vectors=4096, seed=0x5EED):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--out', type=Path, default=REPO / 'examples' / 'mac_small')
+    ap.add_argument('--out', type=Path, default=REPO / 'examples' / 'mac')
     a = ap.parse_args()
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
@@ -99,11 +99,20 @@ def main():
     fields = ['case', 'aig', 'projection', 'po_index_0_based', 'product_bit_0_based',
               'aiger_output_literal', 'a_width', 'b_width', 'c_width',
               'signed_a', 'signed_b', 'signed_c', 'input_sha256']
-    with (out / 'outputs.csv').open('w', newline='') as f:
+    # Merge into the shared corpus: keep rows from other MAC sources, replace
+    # only this generator's own case rows.
+    manifest = out / 'outputs.csv'
+    kept = []
+    if manifest.is_file():
+        with manifest.open() as f:
+            kept = [r for r in csv.DictReader(f) if r['case'] not in {c[0] for c in CONFIGS}]
+    with manifest.open('w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
+        for r in kept:
+            w.writerow({k: r.get(k, '') for k in fields})
         w.writerows(rows)
-    print(f'wrote {out / "outputs.csv"} ({len(rows)} rows)')
+    print(f'wrote {manifest} ({len(kept)} kept + {len(rows)} generated rows)')
 
 
 if __name__ == '__main__':
