@@ -80,6 +80,7 @@ def main():
         nocert.enable()
     resolve_tools(a,p)
     raw=a.raw.resolve();d=a.out.resolve()
+    raw_sha=sha256(raw.read_bytes()).hexdigest()
     print(f'Proof output: {d}',flush=True)
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     search_out=d/'search'
@@ -94,7 +95,7 @@ def main():
         if a.model not in ('auto',saved.get('model','radix8')):
             p.error('partial product model does not match the saved search')
         request=legacy_unsigned(na,nb,target,order)
-        if saved.get('spec_sha256',request.spec_sha256())!=request.spec_sha256():
+        if not identity_matches(saved,raw_sha,request):
             p.error('the saved search was built for a different proof specification')
     else:
         na=32 if a.a_width is None else a.a_width
@@ -120,7 +121,6 @@ def main():
         if result.returncode and not (search_out/'status.json').is_file():
             result.check_returncode()
     evidence=json.loads((search_out/'status.json').read_text())
-    raw_sha=sha256(raw.read_bytes()).hexdigest()
     if evidence['sha256']!=raw_sha:
         p.error('the external result was not linked to this raw AIG')
     if not identity_matches(evidence,raw_sha,request):

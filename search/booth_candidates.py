@@ -6,6 +6,7 @@ from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
 from input_spec import pi_literal, legacy_unsigned, sample_operands
+from solver_budget import budget_args, hang_seconds
 import nocert
 
 def lp(i):return pi_literal(i) if i>=0 else 0
@@ -128,6 +129,8 @@ def main():
     p.add_argument('--samples',type=int,default=384);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--sat-budget',type=int,default=0);p.add_argument('--solver',type=Path)
     p.add_argument('--rup-checker',type=Path)
+    p.add_argument('--conflicts',type=int,default=None,
+                   help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time)')
     p.add_argument('--model',choices=('auto',*MODELS),default='radix8')
     p.add_argument('--product-bit',type=int)
     args=p.parse_args()
@@ -198,9 +201,10 @@ def main():
             cnf(n,b.gates,bad,P)
             (a/'combined.aig').write_bytes(b.encode([l,r,bad]))
             with (a/'solve.log').open('w') as log:
+                extra=budget_args(args.conflicts);wall=hang_seconds(args.conflicts,20)
                 try:
-                    tail=[str(P)] if nocert.enabled() else ['--lrat','--no-binary',str(P),str(L)]
-                    res=subprocess.run([str(args.solver),*tail],timeout=20,stdout=log,stderr=subprocess.STDOUT)
+                    tail=[*extra,str(P)] if nocert.enabled() else ['--lrat','--no-binary',*extra,str(P),str(L)]
+                    res=subprocess.run([str(args.solver),*tail],timeout=wall,stdout=log,stderr=subprocess.STDOUT)
                     if res.returncode==20:
                         if nocert.enabled():
                             row['status']='exact_RUP'

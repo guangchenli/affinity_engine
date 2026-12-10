@@ -5,6 +5,8 @@ from pathlib import Path
 from aigio import Builder,read
 import nocert
 
+CONFLICT_HANG_SECONDS=600
+
 def pack(b,terms,w):
  actual=list(terms); seq=[]; H=[[]for _ in range(w+1)]
  for c,l in terms:H[c].append(l)
@@ -115,11 +117,20 @@ def main():
   (target/'nodes').write_text(' '.join(str(v-n-1) for v in live))
   (target/'candidate.json').write_text(json.dumps(dict(cut=cut,bias=bias,start=A,compareL=l,compareR=rr,pairs=pairs,root=root,tree=tree,candidate=r),indent=2))
   def limits():resource.setrlimit(resource.RLIMIT_FSIZE,(3<<20,3<<20))
-  nconf=int(o.conflicts or os.environ.get('AFFINITY_ENGINE_CONFLICTS','0') or '0')
+  try:
+   nconf=int(o.conflicts or os.environ.get('AFFINITY_ENGINE_CONFLICTS','0') or '0')
+  except ValueError:
+   raise SystemExit('AFFINITY_ENGINE_CONFLICTS must be an integer')
+  if nconf<0:
+   raise SystemExit('--conflicts must be nonnegative')
   budget=['-c',str(nconf)] if nconf>0 else ['-t',str(o.seconds)]
+  wall=max(o.seconds,CONFLICT_HANG_SECONDS) if nconf>0 else o.seconds+60
   with (target/'solver.log').open('w') as log:
    tail=[*budget,str(target/'mismatch.cnf')] if nocert.enabled() else ['--lrat','--no-binary',*budget,str(target/'mismatch.cnf'),str(target/'proof.lrat')]
-   rc=subprocess.run([str(o.solver.resolve()),*tail],stdout=log,stderr=subprocess.STDOUT,preexec_fn=limits).returncode
+   try:
+    rc=subprocess.run([str(o.solver.resolve()),*tail],stdout=log,stderr=subprocess.STDOUT,preexec_fn=limits,timeout=wall).returncode
+   except subprocess.TimeoutExpired:
+    rc='timeout'
   print('CUT',cut,'local_nodes',len(live),'solver_exit',rc,'candidate-only until checked',flush=True)
 
 if __name__=='__main__':main()

@@ -17,6 +17,8 @@ def main():
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--solver",type=Path,required=True)
     p.add_argument("--check",type=Path,required=True)
+    p.add_argument('--conflicts',type=int,default=None,
+                   help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time)')
     p.add_argument('--local-triples', action='store_true')
     p.add_argument('--local-and-xor', action='store_true')
     a=p.parse_args()
@@ -101,7 +103,7 @@ def main():
             info.append(best)
         if group:
             d=a.out/f"row{j}"
-            status,root,bad=solve_group(b,n,group,d,a.solver,a.check,12)
+            status,root,bad=solve_group(b,n,group,d,a.solver,a.check,12,a.conflicts)
             records.append(dict(row=j,status=status,group=group,root=root,path=d.name))
             checked.append({"row":j,"status":status,"covered":len(group),"bad":bad})
         out+=info

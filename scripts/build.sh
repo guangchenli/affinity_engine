@@ -52,13 +52,14 @@ has_target() {
 }
 
 build_toolchain() {
-    local core=toolchain/.lake/build/lib/lean
+    local dir="${PAC_SAT_LEAN_DIR:-toolchain}"
+    local core="$dir/.lake/build/lib/lean"
     if [ "$force" -eq 0 ] && [ -f "$core/PacSat.olean" ]; then
         printf 'toolchain: up to date\n'
         return 0
     fi
     (
-        cd toolchain
+        cd "$dir"
         if [ ! -d .lake/packages ]; then
             lake exe cache get
         fi
@@ -67,7 +68,7 @@ build_toolchain() {
 }
 
 build_foundation() {
-    if [ "$force" -eq 0 ] && [ -f lean-foundation/OriginalAIG.olean ]; then
+    if [ "$force" -eq 0 ] && "$here/build_foundation.sh" --check >/dev/null 2>&1; then
         printf 'foundation: up to date\n'
         return 0
     fi

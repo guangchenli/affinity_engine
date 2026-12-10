@@ -15,6 +15,7 @@ from carry_samples import sampled, scores
 from carry_edges import MAX_REFINEMENT_WINDOW,Carry,Rewriter,bounds,delta,local_threshold,run_solver
 from certify_sparse_carry import cone,dimacs
 from run_raw_frontier import save
+from input_spec import IDENTITY_FIELDS
 
 def state(r):
     return Carry(r['cut'],r['offset'],r['width'],tuple(map(tuple,r['terms'])))
@@ -97,10 +98,11 @@ def substitute(a,known):
     return new,use
 
 class Refiner:
-    def __init__(self,n,g,g0,columns,rw,solver,checker,seconds,beam,out,conflicts=0):
+    def __init__(self,n,g,g0,columns,rw,solver,checker,seconds,beam,out,conflicts=0,identity=None):
         self.n=n;self.g=g;self.g0=g0;self.columns=columns;self.rw=rw
         self.solver=solver;self.checker=checker;self.seconds=seconds;self.beam=beam;self.out=out
         self.conflicts=conflicts
+        self.identity=identity or {}
     def solve(self,b,root,folder,trace):
         folder.mkdir(parents=True,exist_ok=False)
         cnf,live=dimacs(b.gates,b.n,root)
@@ -108,7 +110,9 @@ class Refiner:
         (folder/'nodes').write_text(' '.join(str(k-b.n-1) for k in live))
         (folder/'mismatch.cnf').write_text(cnf)
         status=run_solver(self.solver,self.checker,folder,self.seconds,64,self.conflicts)
-        save(folder/'receipt.json',dict(trace,status=status,root=root,live=len(live)))
+        receipt=dict(trace,status=status,root=root,live=len(live))
+        receipt.update(self.identity)
+        save(folder/'receipt.json',receipt)
         return status=='rup_checked'
     def shrink(self,start,threshold,side,P):
         end,trace=self.rw.limit(start,threshold,side,width=self.beam,depth=40,max_scale=2*P)
@@ -214,6 +218,7 @@ def main():
     candidates=json.loads(a.roster.read_text())
     sha=hashlib.sha256(a.raw.read_bytes()).hexdigest()
     assert supported['original_sha256']==candidates['input_sha256']==sha
+    identity={k:supported[k] for k in IDENTITY_FIELDS if k in supported}
     n,g0,_=read(a.raw);N,g,_=read(a.front/'augmented.aig');assert n==N and g[:len(g0)]==g0
     columns=json.loads((a.front/'weighted-frontiers.json').read_text())['after']
     rows=[json.loads(l)for f in sorted(a.front.glob('affine*.jsonl')) for l in f.read_text().splitlines()if l]
@@ -238,11 +243,11 @@ def main():
     work.sort(key=lambda i:(i[0].cut < 7*width//8, i[0].cut-i[1].cut+(14*len(i[2]) if a.prefer_short_chain else 0),len(i[2]),i[0].cut,i[1].terms))
     for k,(d,s,chain) in enumerate(work[:a.attempts],start=len(history)):
         folder=a.out/f'try{k}-{s.cut}-{d.cut}'
-        R=Refiner(n,g,g0,columns,rw,a.solver.resolve(),a.checker.resolve(),a.seconds,a.beam,folder,a.conflicts)
+        R=Refiner(n,g,g0,columns,rw,a.solver.resolve(),a.checker.resolve(),a.seconds,a.beam,folder,a.conflicts,identity)
         ok=R.bridge(chain,d,a.samples)
         entry={'src':s.encode(),'dst':d.encode(),'status':'screened' if ok else 'unclosed','path':folder.name}
         history.append(entry)
-        save(index,{'attempts':history,'qualification':'external checked screening, not Lean'})
+        save(index,{'attempts':history,'qualification':'external checked screening, not Lean',**identity})
         print(entry,flush=True)
         if ok and a.stop_after_success:
             break

@@ -20,6 +20,7 @@ from typing import Optional, Tuple
 
 SPEC_VERSION = 1
 SEMANTICS_MOD = 'mod'
+IDENTITY_FIELDS = ('raw_sha256', 'spec_sha256', 'spec_version')
 
 
 def pi_literal(index):
@@ -34,6 +35,15 @@ class BitSource:
     kind: str
     index: int = 0
     value: int = 0
+
+    def __post_init__(self):
+        if self.kind not in ('pi', 'const'):
+            raise ValueError(f'unknown bit source kind {self.kind!r}')
+        if self.kind == 'const':
+            if self.value not in (0, 1):
+                raise ValueError(f'const bit value must be 0 or 1, got {self.value!r}')
+        elif self.index < 0:
+            raise ValueError(f'primary input index must be nonnegative, got {self.index!r}')
 
     @staticmethod
     def pi(index):
@@ -57,9 +67,12 @@ class BitSource:
 
     @staticmethod
     def from_obj(obj):
-        if obj['kind'] == 'const':
+        kind = obj.get('kind')
+        if kind == 'const':
             return BitSource.const(obj['value'])
-        return BitSource.pi(obj['index'])
+        if kind == 'pi':
+            return BitSource.pi(obj['index'])
+        raise ValueError(f'unknown bit source kind {kind!r}')
 
 
 @dataclass(frozen=True)
@@ -69,6 +82,12 @@ class Operand:
     width: int
     signed: bool
     bits: Tuple[BitSource, ...]
+
+    def __post_init__(self):
+        if self.width <= 0:
+            raise ValueError('operand width must be positive')
+        if len(self.bits) != self.width:
+            raise ValueError('operand width does not match its bit list')
 
     @staticmethod
     def contiguous(width, signed, offset):
@@ -127,6 +146,10 @@ class InputSpec:
         for operand in self.operands():
             if operand.width != len(operand.bits):
                 raise ValueError('operand width does not match its bit list')
+        if self.result_width <= 0:
+            raise ValueError('result_width must be positive')
+        if not 0 <= self.output_index:
+            raise ValueError('output_index must be nonnegative')
         if not 0 <= self.result_bit < self.result_width:
             raise ValueError('result_bit is outside result_width')
         if pi_count is not None:
@@ -153,7 +176,7 @@ class InputSpec:
     @staticmethod
     def from_obj(obj):
         return InputSpec(Operand.from_obj(obj['a']), Operand.from_obj(obj['b']),
-                         Operand.from_obj(obj['c']) if 'c' in obj else None,
+                         Operand.from_obj(obj['c']) if obj.get('c') is not None else None,
                          int(obj['result_width']), int(obj['result_bit']),
                          int(obj['output_index']), obj.get('semantics', SEMANTICS_MOD),
                          int(obj.get('spec_version', SPEC_VERSION)))
@@ -227,13 +250,25 @@ def sample_operands(spec, count, seed, pi_count=None):
 
 def pack_operand_inputs(spec, values, pi_count):
     """Packed per-input bit-vectors for the AIG simulator from operand values."""
+    operands = spec.operands()
     vectors = [0] * pi_count
+    assigned = [0] * pi_count
     for s, vals in enumerate(values):
-        for operand, value in zip(spec.operands(), vals):
+        if len(vals) != len(operands):
+            raise ValueError(f'expected {len(operands)} operand values, got {len(vals)}')
+        marker = 1 << s
+        for operand, value in zip(operands, vals):
             word = value % (1 << operand.width)
             for k, bit in enumerate(operand.bits):
-                if bit.kind == 'pi':
-                    vectors[bit.index] |= ((word >> k) & 1) << s
+                if bit.kind != 'pi':
+                    continue
+                if bit.index >= pi_count:
+                    raise ValueError(f'primary input {bit.index} exceeds pi_count {pi_count}')
+                b = (word >> k) & 1
+                if assigned[bit.index] & marker and ((vectors[bit.index] >> s) & 1) != b:
+                    raise ValueError(f'conflicting values for primary input {bit.index}')
+                assigned[bit.index] |= marker
+                vectors[bit.index] |= b << s
     return vectors
 
 
@@ -248,8 +283,37 @@ def proof_identity(raw_sha256, spec):
             'spec_version': spec.spec_version}
 
 
+def spec_identity(record):
+    """The identity triple carried by ``record``.
+
+    Returns None only for a legacy record that carries no specification identity
+    at all; a partially specified record yields missing fields as None, so an
+    incomplete artifact never compares equal to a complete identity.
+    """
+    if 'spec_sha256' not in record and 'spec_version' not in record:
+        return None
+    return {field: record.get(field) for field in IDENTITY_FIELDS}
+
+
+def _record_raw_sha256(record):
+    for field in IDENTITY_FIELDS[0], 'original_sha256', 'sha256':
+        if field in record:
+            return record[field]
+    return None
+
+
 def identity_matches(record, raw_sha256, spec):
-    return (record.get('raw_sha256') == raw_sha256
-            and record.get('spec_sha256') == spec.spec_sha256()
-            and record.get('spec_version') == spec.spec_version)
+    """True when ``record`` agrees with the raw AIG and the requested specification.
+
+    A record carrying the identity triple must match it exactly; a legacy record
+    that carries no specification identity is accepted once the raw AIG bytes
+    agree, preserving resumability of pre-M0 artifacts.
+    """
+    if _record_raw_sha256(record) != raw_sha256:
+        return False
+    carried = spec_identity(record)
+    if carried is None:
+        return True
+    return (carried['spec_sha256'] == spec.spec_sha256()
+            and carried['spec_version'] == spec.spec_version)
 

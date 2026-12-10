@@ -114,6 +114,39 @@ class ValidationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             legacy_unsigned(2, 2, 3, 0).validate(pi_count=3)
 
+    def test_const_value_and_index_are_bounded(self):
+        with self.assertRaises(ValueError):
+            BitSource('const', value=2)
+        with self.assertRaises(ValueError):
+            BitSource('pi', index=-1)
+
+    def test_unknown_bit_source_kind_is_rejected(self):
+        with self.assertRaises(ValueError):
+            BitSource('future')
+        with self.assertRaises(ValueError):
+            BitSource.from_obj({'kind': 'future', 'index': 0})
+
+    def test_operand_width_is_bounded(self):
+        with self.assertRaises(ValueError):
+            Operand(0, False, ())
+        with self.assertRaises(ValueError):
+            Operand(2, False, (BitSource.pi(0),))
+
+    def test_negative_output_index_is_rejected(self):
+        with self.assertRaises(ValueError):
+            InputSpec(Operand.contiguous(2, False, 0), Operand.contiguous(2, False, 2),
+                      None, 4, 0, -1).validate()
+
+    def test_pack_rejects_inconsistent_operands(self):
+        spec = legacy_unsigned(2, 2, 0, 0)
+        with self.assertRaises(ValueError):
+            pack_operand_inputs(spec, [(0b01,)], 4)
+        shared = InputSpec(Operand.contiguous(2, False, 0),
+                           Operand(2, False, (BitSource.pi(0), BitSource.pi(1))),
+                           None, 4, 0, 0)
+        with self.assertRaises(ValueError):
+            pack_operand_inputs(shared, [(0b01, 0b10)], 2)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -121,13 +121,13 @@ def _text(value):
         return value.decode(errors='replace')
     return value
 
-def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=0):
+def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
            '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
            '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
            '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
-    if conflicts:
+    if conflicts is not None:
         cmd += ['--conflicts', str(conflicts)]
     if no_cert:
         cmd.append('--no-cert')
@@ -182,8 +182,9 @@ def main():
                    help='comma-separated subset of l1,l2,l3 (default: all)')
     p.add_argument('--jobs', type=int, default=4, help='search worker threads per case (default: 4)')
     p.add_argument('--solver-seconds', type=int, help='override the per-suite SAT budget')
-    p.add_argument('--conflicts', type=int, default=5000000,
-                   help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); default 5000000')
+    p.add_argument('--conflicts', type=int, default=None,
+                   help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); '
+                        'default: the search default (5000000), pass 0 for the time budget')
     p.add_argument('--timeout', type=int, help='override the per-case wall-clock timeout in seconds')
     p.add_argument('--update-baseline', action='store_true', help='record observed outcomes into baseline.json')
     p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
@@ -245,6 +246,8 @@ def main():
                    'mode': 'l3' if use_l3 else 'l2'}
             records[case['id']] = rec
             bad = expected == 'pass' and (l2 != 'pass' or (use_l3 and l3 != 'pass'))
+            if expected == 'fail' and (l2 == 'pass' or (use_l3 and l3 == 'pass')):
+                bad = True
             if bad:
                 failures += 1
             print(f"  {case['id']:34s} {expected:4s} l2={fmt(l2, expected):11s} "
@@ -260,7 +263,7 @@ def main():
             baseline = json.loads(BASELINE.read_text()).get('cases', {})
         except json.JSONDecodeError:
             baseline = {}
-    regressions, improvements = [], []
+    regressions, unexpected = [], []
     for cid, rec in records.items():
         prev = baseline.get(cid)
         if cid == '__unit__':
@@ -268,15 +271,15 @@ def main():
         if rec['expected'] == 'pass':
             if (rec.get('l2') and rec['l2'] != 'pass') or (rec.get('l3') and rec['l3'] != 'pass'):
                 regressions.append(cid)
-        if rec['expected'] == 'fail' and rec.get('l2') == 'pass':
-            improvements.append(cid)
+        if rec['expected'] == 'fail' and (rec.get('l2') == 'pass' or rec.get('l3') == 'pass'):
+            unexpected.append(cid)
         if prev and prev.get('l2') == 'pass' and rec.get('l2') not in (None, 'pass'):
             if cid not in regressions:
                 regressions.append(cid)
     if regressions:
         print(f'[regressions] {len(regressions)}: ' + ', '.join(regressions))
-    if improvements:
-        print(f'[now-passing] {len(improvements)}: ' + ', '.join(improvements))
+    if unexpected:
+        print(f'[unexpected-closure] {len(unexpected)}: ' + ', '.join(unexpected))
     passed = sum(1 for cid, r in records.items() if cid != '__unit__' and r['expected'] == 'pass'
                  and r.get('l2') == 'pass' and (r.get('l3') in (None, 'pass')))
     print(f'[summary] {passed} passing-expected case(s) ok, {failures} failure(s)')

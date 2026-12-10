@@ -25,6 +25,7 @@ from aigio import Builder, read
 from certify_sparse_carry import cone, dimacs, gate_cofactors, pack
 from peel_miter import table
 from run_raw_frontier import save
+from input_spec import spec_identity
 
 HERE = Path(__file__).resolve().parent
 MAX_EDGE_WINDOW = 13
@@ -333,7 +334,10 @@ def conflict_limit():
     A positive ``conflicts`` argument (or AFFINITY_ENGINE_CONFLICTS) makes each
     solver query reproducible; the wall-clock ``seconds`` stays as a hang guard.
     """
-    return int(os.environ.get('AFFINITY_ENGINE_CONFLICTS', '0') or '0')
+    try:
+        return int(os.environ.get('AFFINITY_ENGINE_CONFLICTS', '0') or '0')
+    except ValueError:
+        raise ValueError('AFFINITY_ENGINE_CONFLICTS must be an integer')
 
 
 def run_solver(solver,checker,here,seconds,mib,conflicts=0):
@@ -366,14 +370,19 @@ def run_solver(solver,checker,here,seconds,mib,conflicts=0):
         return 'solver_no_verdict'
     if nocert.enabled():
         return 'rup_checked'
+    check_wall=max(30,seconds) if nconf<=0 else max(seconds,CONFLICT_HANG_SECONDS)
     with L.open() as f, (here/'proof-check.log').open('w') as log:
-        rc=subprocess.run([str(checker),str(C)],stdin=f,stdout=log,stderr=subprocess.STDOUT,
-                          timeout=max(30,seconds)).returncode
+        try:
+            rc=subprocess.run([str(checker),str(C)],stdin=f,stdout=log,stderr=subprocess.STDOUT,
+                              timeout=check_wall).returncode
+        except subprocess.TimeoutExpired:
+            L.unlink(missing_ok=True)
+            return 'checker_timeout'
     if rc!=0: return 'rup_rejected'
     subprocess.run(['zstd','-q','--rm',str(L)],check=True)
     return 'rup_checked'
 
-def try_carry_cofactors(builder, root, live, source, dest, folder, solver, checker, seconds, conflicts=0):
+def try_carry_cofactors(builder, root, live, source, dest, folder, solver, checker, seconds, conflicts=0, identity=None):
     """Cut at a shared incoming carry after the original comparison stalls."""
     n, gates = builder.n, builder.gates
     through_dest = {v for lit, _ in dest.terms for v in cone(gates, n, lit)}
@@ -401,7 +410,9 @@ def try_carry_cofactors(builder, root, live, source, dest, folder, solver, check
         (here / 'graph.hex').write_text(graph)
         (here / 'nodes').write_text(' '.join(str(v - n - 1) for v in nodes))
         verdict = run_solver(solver, checker, here, max(seconds, 30), 64, conflicts)
-        save(here / 'receipt.json', dict(root=lit, status=verdict, live_nodes=len(nodes)))
+        receipt = dict(root=lit, status=verdict, live_nodes=len(nodes))
+        receipt.update(identity or {})
+        save(here / 'receipt.json', receipt)
         return label, verdict
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -412,7 +423,7 @@ def try_carry_cofactors(builder, root, live, source, dest, folder, solver, check
     return dict(cut=cut, roots=dict(zero=zero, one=one, cover=cover), checks=checks)
 
 
-def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width,conflicts=0):
+def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width,conflicts=0,identity=None):
     folder.mkdir(parents=True)
     t=delta(s,d,columns)
     D=1<<(d.cut-s.cut)
@@ -457,17 +468,21 @@ def run_edge(n,g,columns,s,d,folder,rewriter,solver,checker,seconds,max_width,co
                 phase,live=solve(())
             trace.update(query=query,live_nodes=len(live))
             if phase in ('timeout', 'solver_no_verdict'):
-                split = try_carry_cofactors(b, root, live, s, d, here, solver, checker, seconds, conflicts)
+                split = try_carry_cofactors(b, root, live, s, d, here, solver, checker, seconds, conflicts, identity)
                 if split is not None:
                     trace['cofactor_split'] = split
                     if split['checks'].get('cover') == 'rup_checked':
                         phase = 'rup_checked'
         states[side]=phase
-        save(here/'receipt.json',dict(trace,status=phase))
+        receipt=dict(trace,status=phase)
+        receipt.update(identity or {})
+        save(here/'receipt.json',receipt)
     accept={'rup_checked','arithmetic_screen_checked'}
     ok=all(x in accept for x in states.values())
-    save(folder/'receipt.json',{'status':'cert_screen_pass' if ok else 'unclosed','checks':states,
-                                'source':s.encode(),'dest':d.encode()})
+    receipt={'status':'cert_screen_pass' if ok else 'unclosed','checks':states,
+             'source':s.encode(),'dest':d.encode()}
+    receipt.update(identity or {})
+    save(folder/'receipt.json',receipt)
     return ok, states
 
 def main():
@@ -486,6 +501,12 @@ def main():
                    help='allow refinement-sized windows into derived unit intervals')
     p.add_argument('--extend',action='store_true',help='append new checks to an existing screened carry index')
     a=p.parse_args()
+    if a.conflicts < 0:
+        p.error('--conflicts must be nonnegative')
+    try:
+        conflict_limit()
+    except ValueError as exc:
+        p.error(str(exc))
     manifest=json.loads(a.roster.read_text())
     sha=hashlib.sha256(a.raw.read_bytes()).hexdigest()
     if manifest['input_sha256']!=sha: p.error('roster does not match original')
@@ -506,7 +527,7 @@ def main():
         previous=json.loads((a.out/'index.json').read_text())
         if previous['original_sha256']!=sha:
             p.error('carry index does not match original')
-        if 'spec_sha256' in identity and previous.get('spec_sha256',identity['spec_sha256'])!=identity['spec_sha256']:
+        if spec_identity(previous)!=spec_identity(identity):
             p.error('carry index was built for a different specification')
         latest.update((Carry.from_record(dict(s,bracket_only=s['width'])),s['path'])
                       for s in previous['verified_up_to_screen_only'])
@@ -544,7 +565,7 @@ def main():
                         name=f'extend-{batch}-{name}'
                     folder=a.out/name
                     fut=pool.submit(run_edge,n,g,data['after'],lo,target,folder,rw,a.solver.resolve(),
-                                    a.checker.resolve(),a.seconds,a.beam,a.conflicts)
+                                    a.checker.resolve(),a.seconds,a.beam,a.conflicts,identity)
                     items.append((lo,folder,fut))
                 for lower,folder,fut in items:
                     ok,states=fut.result()

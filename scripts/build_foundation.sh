@@ -2,12 +2,38 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Compile the shared Lean foundation sources (lean-foundation/*.lean) into
-# .olean files. These are build artifacts and are not tracked; run this once
-# after checking out the repository (and again whenever a foundation .lean
-# file changes). Requires the bundled toolchain to be built first.
+# Modules in dependency order.
+modules=(
+  OriginalAIG BoothArithmetic CertifiedLRAT IntervalBridge Tseitin
+  OrTree FreeCutTruth WeightedTraceGeneric LinearTrace LinearBinding
+  ModularWeights CarryArithmetic FreshBoothBase FiniteMux FiniteThreshold
+  PairCheck ListAlias AffineCertificate SearchArithmetic TseitinLast
+)
+
 lake_dir=${PAC_SAT_LEAN_DIR:-$(pwd)/toolchain}
 core=$lake_dir/.lake/build/lib/lean
+
+check_only=0
+case "${1:-}" in
+  --check) check_only=1 ;;
+  "") ;;
+  *) echo "usage: build_foundation.sh [--check]" >&2; exit 2 ;;
+esac
+
+foundation_ready() {
+  [ -f "$core/PacSat.olean" ] || return 1
+  local m
+  for m in "${modules[@]}"; do
+    [ -f "lean-foundation/$m.olean" ] || return 1
+  done
+  return 0
+}
+
+if [ "$check_only" -eq 1 ]; then
+  foundation_ready
+  exit $?
+fi
+
 if [ ! -f "$core/PacSat.olean" ]; then
   echo "build the bundled toolchain first: (cd $lake_dir && lake build), or set PAC_SAT_LEAN_DIR" >&2
   exit 1
@@ -18,14 +44,6 @@ if [ -z "$lean" ]; then
   echo "set LEAN or put the Lean executable on PATH" >&2
   exit 1
 fi
-
-# Modules in dependency order.
-modules=(
-  OriginalAIG BoothArithmetic CertifiedLRAT IntervalBridge Tseitin
-  OrTree FreeCutTruth WeightedTraceGeneric LinearTrace LinearBinding
-  ModularWeights CarryArithmetic FreshBoothBase FiniteMux FiniteThreshold
-  PairCheck ListAlias AffineCertificate SearchArithmetic TseitinLast
-)
 
 pkgpath=
 for d in "$lake_dir"/.lake/packages/*/.lake/build/lib/lean; do

@@ -6,6 +6,7 @@ from aigio import Builder,read
 from booth_candidates import lp,selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
 from input_spec import legacy_unsigned, operand_roles, pack_operand_inputs
+from solver_budget import budget_args, hang_seconds
 import nocert
 
 def operand_layout(na,nb,swap_operands=False):
@@ -59,17 +60,18 @@ def reference(b,na,nb,rows,bound,alts,model='radix8',swap_operands=False):
 def parity_vector(ns,p,size):
     return pack_operand_inputs(legacy_unsigned(ns[0],ns[1],0,0),p,size)
 
-def solve_group(b,n,group,out,solver,checker,budget):
+def solve_group(b,n,group,out,solver,checker,budget,conflicts=0):
     root=0
     for item in group:root=b.lor(root,b.lxor(item[2],item[3]))
     out.mkdir(parents=True,exist_ok=True)
     c=out/'mismatch.cnf';proof=out/'proof.lrat'
     cnf(n,b.gates,root,c)
-    tail=[str(c)] if nocert.enabled() else ['--lrat','--no-binary',str(c),str(proof)]
+    extra=budget_args(conflicts);wall=hang_seconds(conflicts,budget)
+    tail=[*extra,str(c)] if nocert.enabled() else ['--lrat','--no-binary',*extra,str(c),str(proof)]
     r=None
     try:
         with (out/'solve.log').open('w') as log:
-            r=subprocess.run([str(solver),*tail],timeout=budget,stdout=log,stderr=subprocess.STDOUT)
+            r=subprocess.run([str(solver),*tail],timeout=wall,stdout=log,stderr=subprocess.STDOUT)
     except subprocess.TimeoutExpired:
         return 'timeout',root,[]
     if r.returncode==20:
@@ -94,6 +96,8 @@ def run():
     p.add_argument('--solver',type=Path,required=True);p.add_argument('--rup-checker',type=Path,required=True)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--output-index',type=int,default=0)
     p.add_argument('--product-bit',type=int,required=True);p.add_argument('--group-budget',type=int,default=8)
+    p.add_argument('--conflicts',type=int,default=None,
+                   help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time)')
     p.add_argument('--top-budget',type=int,default=30);p.add_argument('--groups',type=int,default=64)
     a=p.parse_args()
     na,nb=a.a_width,a.b_width
@@ -135,7 +139,7 @@ def run():
     while work and trials<a.groups:
         model,g=work.pop(0);trials+=1
         d=a.out/'row-groups'/str(trials)
-        status,z,bad=solve_group(b,n,g,d,a.solver,a.rup_checker,a.group_budget)
+        status,z,bad=solve_group(b,n,g,d,a.solver,a.rup_checker,a.group_budget,a.conflicts)
         checked[model].append(dict(row=model[1],group=g,root=z,status=status,
                                    refused=bad,path=str(d.relative_to(a.out))))
         if status=='exact_RUP':
@@ -169,9 +173,10 @@ def run():
     (a.out/'combined.aig').write_bytes(b.encode([O[a.output_index],ref,bad]+[e['root']for e in logs]))
     top='not_run'
     if a.top_budget:
+        extra=budget_args(a.conflicts);wall=hang_seconds(a.conflicts,a.top_budget)
         with (a.out/'top-solve.log').open('w') as log:
             try:
-                rc=subprocess.run([str(a.solver),str(a.out/'top-mismatch.cnf')],timeout=a.top_budget,stdout=log,stderr=subprocess.STDOUT).returncode
+                rc=subprocess.run([str(a.solver),*extra,str(a.out/'top-mismatch.cnf')],timeout=wall,stdout=log,stderr=subprocess.STDOUT).returncode
                 top='UNSAT_solver_only' if rc==20 else ('SAT'if rc==10 else 'solver_failed')
             except subprocess.TimeoutExpired:top='timeout'
     report=dict(original_sha256=digest,input_widths=[na,nb],original_output=O[a.output_index],product_bit=a.product_bit,

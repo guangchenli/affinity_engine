@@ -20,7 +20,7 @@ from booth_splice import make_rows, parity_vector
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
-from input_spec import legacy_unsigned, proof_identity
+from input_spec import legacy_unsigned, proof_identity, result_bit_value, sample_assignments
 
 HERE = Path(__file__).resolve().parent
 
@@ -115,11 +115,13 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
                 heap[col+1].append(c)
     spec=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:width])[-1]
     orig=outputs[po]
+    reference_spec=legacy_unsigned(na,nb,target,po)
     cases=samples(na,nb,900,287386)
+    assignments=sample_assignments(reference_spec,900,287386,pi_count=na+nb)
     mask=(1<<len(cases))-1
     vals=signed_eval(n,b.gates,parity_vector((na,nb),cases,n),mask)
     predicted=vals[spec//2]^(mask if spec&1 else 0)
-    expected=sum((((a*b)>>target)&1)<<i for i,(a,b) in enumerate(cases))
+    expected=sum(result_bit_value(reference_spec,a)<<i for i,a in enumerate(assignments))
     if predicted!=expected:
         raise ValueError('Arithmetic reconstruction failed independent simulation')
     (out / 'augmented.aig').write_bytes(b.encode([orig,spec,b.lxor(orig,spec)]))
@@ -136,6 +138,8 @@ def main():
     p.add_argument('--solver',type=Path,required=True); p.add_argument('--affine-extractor',type=Path,required=True)
     p.add_argument('--checker',type=Path,default=HERE/'screen_rup.py')
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
+    p.add_argument('--conflicts',type=int,default=5000000,
+                   help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time); default 5000000')
     p.add_argument('--out',type=Path,required=True)
     a=p.parse_args()
     for prop in ('raw','solver','affine_extractor','checker','out'):
@@ -152,12 +156,12 @@ def main():
     layout=['--a-width',a.a_width,'--b-width',a.b_width]
     t={}
     t['signatures']=stage(out,'signatures',sys.executable,HERE/'booth_candidates.py',a.raw,
-                         *layout,'--model',a.model,'--product-bit',a.product_bit,'--out',out/'candidates')
+                         *layout,'--model',a.model,'--product-bit',a.product_bit,'--conflicts',a.conflicts,'--out',out/'candidates')
     t['splice']=stage(out,'splice',sys.executable,HERE/'booth_splice.py',a.raw,out/'candidates/results.json',
                      *layout,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,'--product-bit',a.product_bit,
-                     '--output-index',a.output_index,'--out',out/'splice')
+                     '--output-index',a.output_index,'--conflicts',a.conflicts,'--out',out/'splice')
     t['repair']=stage(out,'repair',sys.executable,HERE/'row_pairs.py',a.raw,out/'splice/summary.json',
-                      '--solver',a.solver,'--check',a.checker,'--out',out/'repairs')
+                      '--solver',a.solver,'--check',a.checker,'--conflicts',a.conflicts,'--out',out/'repairs')
     aff=out/'affine.jsonl'
     with aff.open('w') as candidates,(out/'affine.log').open('w') as log:
         subprocess.run([str(a.affine_extractor),str(a.raw)],check=True,timeout=120,stdout=candidates,stderr=log)

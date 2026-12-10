@@ -12,6 +12,7 @@ from emit_edge_bound import generate
 from receipt_route import read_route
 from aigio import Builder, read
 from booth_splice import make_rows
+from input_spec import spec_identity
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
@@ -34,7 +35,17 @@ def main():
     sha=hashlib.sha256(src.read_bytes()).hexdigest()
     if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
     W=E/'frontier/weighted-frontiers.json'
+    want=spec_identity(floor)
+    def require(record,label):
+        if spec_identity(record)!=want:
+            p.error(f'{label} was produced for a different proof specification')
     terminal,route=read_route(E)
+    require(terminal,'the terminal receipt')
+    require(load(E/'edges/index.json'),'the edge index')
+    require(load(E/'tail/index.json'),'the tail index')
+    endpoint_index=E/'endpoint/index.json'
+    if endpoint_index.exists():
+        require(load(endpoint_index),'the endpoint index')
     leaf=E/'terminal'/terminal['path']
     if terminal['output_index']!=order or terminal['candidate']['cut']+terminal['window_width']!=bit+1:
         p.error('terminal receipt does not match the selected bit and output')
@@ -46,7 +57,9 @@ def main():
     checked=[]
     for f in proof_leaves:
         for q in sorted(f.rglob('receipt.json')):
-            if load(q).get('status')=='rup_checked':
+            r=load(q)
+            if r.get('status')=='rup_checked':
+                require(r,f'the receipt {q}')
                 checked.append(check_artifact(q.parent,out,raw))
     ar=E/'frontier/augmented.aig'
     ro=out/'rows'

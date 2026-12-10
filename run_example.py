@@ -31,7 +31,10 @@ def main():
     selection.add_argument('--product-bit', type=int, metavar='N',
                            help='select the retained port for this product bit')
     parser.add_argument('--sat-seconds', type=positive_int, default=16,
-                        help='SAT time limit in seconds for edges, tail and terminal (default: 16)')
+                        help='wall-clock hang guard in seconds for edges, tail and terminal (default: 16)')
+    parser.add_argument('--conflicts', type=int, default=None,
+                        help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); '
+                             'default: the search default (5000000), pass 0 for the time budget')
     parser.add_argument('--jobs', type=positive_int, default=4, help='parallel jobs (default: 4)')
     parser.add_argument('--model', choices=('auto', 'radix8', 'radix4', 'simple'), default='auto',
                         help='partial product model (default: detect from the AIG)')
@@ -91,6 +94,8 @@ def main():
     bit = row['product_bit_0_based']
     print(f'{name}: PO{index} = product[{bit}]', flush=True)
     extra = ['--no-cert'] if args.no_cert else []
+    if args.conflicts is not None:
+        extra += ['--conflicts', str(args.conflicts)]
     os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
                               '--a-width', str(a_width), '--b-width', str(b_width),
                               '--output-index', str(index), '--product-bit', bit, '--model', args.model,

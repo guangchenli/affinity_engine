@@ -169,7 +169,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=search \
   python3 -m unittest discover -s tests -v
 ```
 
-结果为 **20 个测试全部通过**。这些测试主要覆盖纯算术、部分积、少量 RUP、solver mock 和恢复逻辑。
+结果为 **51 个测试全部通过**。这些测试主要覆盖纯算术、部分积、少量 RUP、solver mock 和恢复逻辑。
 
 完整移植还需要补充：
 

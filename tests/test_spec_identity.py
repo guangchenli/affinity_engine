@@ -54,6 +54,21 @@ class ResumeRejectionTest(unittest.TestCase):
         saved = proof_identity(RAW, spec)
         self.assertFalse(identity_matches(saved, 'other-raw', spec))
 
+    def test_legacy_record_without_spec_identity_is_accepted(self):
+        spec = legacy_unsigned(16, 16, 30, 0)
+        legacy = {'original_sha256': RAW, 'input_widths': [16, 16], 'product_bit': 30, 'output_index': 0}
+        self.assertTrue(identity_matches(legacy, RAW, spec))
+
+    def test_legacy_record_with_other_raw_is_rejected(self):
+        spec = legacy_unsigned(16, 16, 30, 0)
+        self.assertFalse(identity_matches({'original_sha256': 'other'}, RAW, spec))
+
+    def test_partial_identity_is_not_treated_as_legacy(self):
+        spec = legacy_unsigned(16, 16, 30, 0)
+        full = proof_identity(RAW, spec)
+        partial = {'raw_sha256': RAW, 'spec_sha256': full['spec_sha256']}
+        self.assertFalse(identity_matches(partial, RAW, spec))
+
 
 class OperandRolesTest(unittest.TestCase):
     def test_direct_and_swapped_layouts(self):

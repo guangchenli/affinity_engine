@@ -95,7 +95,7 @@ def main():
         finally:
             save(out/'status.json',status)
     run('frontier','run_raw_frontier.py',raw,*layout,'--out',front,'--solver',solver,
-        '--affine-extractor',aff,'--model',a.model)
+        '--affine-extractor',aff,'--model',a.model,'--conflicts',a.conflicts)
     status['model']=load(front/'summary.json')['model']
     run('candidates','run_carry_discovery.py',raw,front,'--out',cand,'--jobs',a.jobs)
     wide=front/'affine-four.jsonl'
