@@ -56,6 +56,7 @@ def expand_corpora(catalog):
                     'aig': str(Path('examples') / corpus / row['aig']),
                     'a_width': int(row['a_width']),
                     'b_width': int(row['b_width']),
+                    'c_width': int(row.get('c_width') or 0),
                     'output_index': int(row['po_index_0_based']),
                     'product_bit': int(row['product_bit_0_based']),
                     'signed_a': row.get('signed_a', 'False').strip().lower() == 'true',
@@ -127,6 +128,8 @@ def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None)
            '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
            '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
            '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
+    if case.get('c_width'):
+        cmd += ['--c-width', str(case['c_width'])]
     if conflicts is not None:
         cmd += ['--conflicts', str(conflicts)]
     if no_cert:

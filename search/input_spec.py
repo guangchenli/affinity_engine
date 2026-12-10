@@ -193,6 +193,19 @@ def legacy_unsigned(a_width, b_width, product_bit, output_index):
     return InputSpec(a, b, None, a_width + b_width, product_bit, output_index)
 
 
+def mac_unsigned(a_width, b_width, c_width, result_bit, output_index):
+    """Unsigned ``R = A*B + C`` with the contiguous ``A | B | C`` LSB-first layout.
+
+    ``result_width`` is the no-overflow width ``max(a+b, c) + 1``.
+    """
+    if c_width <= 0:
+        raise ValueError('addend width must be positive')
+    a = Operand.contiguous(a_width, False, 0)
+    b = Operand.contiguous(b_width, False, a_width)
+    c = Operand.contiguous(c_width, False, a_width + b_width)
+    return InputSpec(a, b, c, max(a_width + b_width, c_width) + 1, result_bit, output_index)
+
+
 def operand_roles(spec, swap_operands=False):
     """The (recoder, data) operands for the Booth layout, honoring a swap."""
     return (spec.b, spec.a) if swap_operands else (spec.a, spec.b)

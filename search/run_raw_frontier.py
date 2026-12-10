@@ -20,7 +20,8 @@ from booth_splice import make_rows, parity_vector
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
-from input_spec import legacy_unsigned, proof_identity, result_bit_value, sample_assignments
+from input_spec import (legacy_unsigned, mac_unsigned, pi_literal, proof_identity,
+                        result_bit_value, sample_assignments)
 
 HERE = Path(__file__).resolve().parent
 
@@ -37,7 +38,7 @@ def stage(out, name, *args, timeout=360, env=None):
                        stderr=subprocess.STDOUT, cwd=HERE, env=env)
         return round(monotonic()-t, 3)
 
-def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target):
+def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target, nc=0):
     n, gates, outputs = read(raw)
     b = Builder(n)
     b.gates = gates[:]
@@ -95,6 +96,13 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
             for c in step['carry_terms']:
                 before[col+1,c]+=1
     before=+before
+    # The standalone addend C joins the frontier after compression and before
+    # modular normalization, as one column term per C bit (weight 2**k).
+    if nc:
+        for k in range(min(nc, width)):
+            lit=pi_literal(na+nb+k)
+            if lit:
+                before[k,lit]+=1
     after=normalize_weighted_frontier(before,width)
     if modular_signature(after,width)!=modular_signature(before,width):
         raise ValueError('Non-preserving modular rewrite')
@@ -115,11 +123,11 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
                 heap[col+1].append(c)
     spec=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:width])[-1]
     orig=outputs[po]
-    reference_spec=legacy_unsigned(na,nb,target,po)
-    cases=samples(na,nb,900,287386)
-    assignments=sample_assignments(reference_spec,900,287386,pi_count=na+nb)
+    reference_spec=mac_unsigned(na,nb,nc,target,po) if nc else legacy_unsigned(na,nb,target,po)
+    cases=samples(na,nb,900,287386,nc)
+    assignments=sample_assignments(reference_spec,900,287386,pi_count=n)
     mask=(1<<len(cases))-1
-    vals=signed_eval(n,b.gates,parity_vector((na,nb),cases,n),mask)
+    vals=signed_eval(n,b.gates,parity_vector(reference_spec,cases),mask)
     predicted=vals[spec//2]^(mask if spec&1 else 0)
     expected=sum(result_bit_value(reference_spec,a)<<i for i,a in enumerate(assignments))
     if predicted!=expected:
@@ -133,7 +141,9 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('raw',type=Path); p.add_argument('--a-width',type=int,required=True)
-    p.add_argument('--b-width',type=int,required=True); p.add_argument('--product-bit',type=int,required=True)
+    p.add_argument('--b-width',type=int,required=True); p.add_argument('--c-width',type=int,
+                     help='addend width for R = A*B + C (default: none)')
+    p.add_argument('--product-bit',type=int,required=True)
     p.add_argument('--output-index',type=int,default=0)
     p.add_argument('--solver',type=Path,required=True); p.add_argument('--affine-extractor',type=Path,required=True)
     p.add_argument('--checker',type=Path,default=HERE/'screen_rup.py')
@@ -144,16 +154,18 @@ def main():
     a=p.parse_args()
     for prop in ('raw','solver','affine_extractor','checker','out'):
         setattr(a,prop,getattr(a,prop).resolve())
-    if a.a_width<=0 or a.b_width<=0:
+    nc=a.c_width or 0
+    if a.a_width<=0 or a.b_width<=0 or nc<0:
         p.error('operand widths must be positive')
-    if not 0<=a.product_bit<a.a_width+a.b_width:
-        p.error('product bit is outside declared unsigned multiplication width')
+    result_width=max(a.a_width+a.b_width,nc)+1 if nc else a.a_width+a.b_width
+    if not 0<=a.product_bit<result_width:
+        p.error('result bit is outside the declared arithmetic width')
     n,_,po=read(a.raw)
-    if n != a.a_width+a.b_width or not 0<=a.output_index<len(po):
+    if n != a.a_width+a.b_width+nc or not 0<=a.output_index<len(po):
         p.error('operand width or output selection disagrees with AIG')
     out=a.out
     out.mkdir(parents=True,exist_ok=False)
-    layout=['--a-width',a.a_width,'--b-width',a.b_width]
+    layout=['--a-width',a.a_width,'--b-width',a.b_width]+(['--c-width',nc] if nc else [])
     t={}
     t['signatures']=stage(out,'signatures',sys.executable,HERE/'booth_candidates.py',a.raw,
                          *layout,'--model',a.model,'--product-bit',a.product_bit,'--conflicts',a.conflicts,'--out',out/'candidates')
@@ -170,11 +182,13 @@ def main():
                            out/'splice/summary.json',aff,'--out',trace)
     splice=load(out/'splice/summary.json')
     s=make_frontier(a.raw,splice,load(out/'repairs/summary.json'),aff,
-                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit)
+                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit,nc)
     raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
-    spec = legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index).validate(pi_count=n)
+    spec = (mac_unsigned(a.a_width, a.b_width, nc, a.product_bit, a.output_index) if nc
+            else legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index)).validate(pi_count=n)
     s.update(original_sha256=raw_sha, output_index=a.output_index,
-             input_widths=[a.a_width,a.b_width],product_bit=a.product_bit, stage_wall_seconds=t,
+             input_widths=[a.a_width,a.b_width],**({'c_width':nc} if nc else {}),
+             product_bit=a.product_bit, stage_wall_seconds=t,
              swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
              model=splice['model'],model_coverage=splice['model_coverage'],
              spec=spec.obj(), **proof_identity(raw_sha, spec),

@@ -3,8 +3,9 @@ import unittest
 from itertools import product
 
 from input_spec import (BitSource, InputSpec, Operand, expected_result_bits,
-                        legacy_unsigned, pack_operand_inputs, result_bit_value,
-                        sample_assignments, sample_operands, signed_value)
+                        legacy_unsigned, mac_unsigned, pack_operand_inputs,
+                        result_bit_value, result_value, sample_assignments,
+                        sample_operands, signed_value)
 
 
 class BitSourceTest(unittest.TestCase):
@@ -101,6 +102,38 @@ class ResultBitTest(unittest.TestCase):
         spec = legacy_unsigned(2, 2, 0, 0)
         vectors = pack_operand_inputs(spec, [(0b01, 0b10), (0b11, 0b00)], 4)
         self.assertEqual(vectors, [0b11, 0b10, 0b00, 0b01])
+
+
+class MacSpecTest(unittest.TestCase):
+    def test_layout_and_result_width(self):
+        spec = mac_unsigned(2, 3, 4, 5, 0)
+        self.assertEqual(spec.result_width, 6)
+        self.assertEqual(spec.pi_indices(), list(range(9)))
+        self.assertEqual([op.width for op in spec.operands()], [2, 3, 4])
+        self.assertEqual(spec.a.bits[0].index, 0)
+        self.assertEqual(spec.b.bits[0].index, 2)
+        self.assertEqual(spec.c.bits[0].index, 5)
+
+    def test_result_width_is_max_of_product_and_addend(self):
+        self.assertEqual(mac_unsigned(4, 4, 2, 0, 0).result_width, 9)
+        self.assertEqual(mac_unsigned(4, 4, 8, 0, 0).result_width, 9)
+        self.assertEqual(mac_unsigned(4, 4, 10, 0, 0).result_width, 11)
+
+    def test_result_value_wraps_a_times_b_plus_c(self):
+        spec = mac_unsigned(3, 2, 4, 0, 0).validate(pi_count=9)
+        for assignment in sample_assignments(spec, 200, 11, pi_count=9):
+            a = sum(assignment[k] << k for k in range(3))
+            b = sum(assignment[3 + k] << k for k in range(2))
+            c = sum(assignment[5 + k] << k for k in range(4))
+            self.assertEqual(result_value(spec, assignment), (a * b + c) % (1 << spec.result_width))
+
+    def test_mac_identity_differs_from_two_operand(self):
+        self.assertNotEqual(mac_unsigned(4, 4, 8, 5, 0).spec_sha256(),
+                            legacy_unsigned(4, 4, 5, 0).spec_sha256())
+
+    def test_mac_requires_positive_addend(self):
+        with self.assertRaises(ValueError):
+            mac_unsigned(4, 4, 0, 0, 0)
 
 
 class ValidationTest(unittest.TestCase):

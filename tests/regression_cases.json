@@ -123,7 +123,9 @@
   "corpus_fast": [
     "simple-area-p8:po0",
     "simple-area-p27:po0",
-    "radix4-area-low:po0"
+    "radix4-area-low:po0",
+    "mac-u-2x3-c4:po0",
+    "mac-u-2x3-c4:po5"
   ],
   "corpora": {
     "unsigned_mult_partial_out": {
@@ -134,6 +136,16 @@
       "expected": "fail",
       "tiers": ["full"],
       "tag": "signed"
+    },
+    "mac_small": {
+      "expected": "pass",
+      "tiers": ["full"],
+      "tag": "mac-small"
+    },
+    "mac_arithmicon": {
+      "expected": "fail",
+      "tiers": ["full"],
+      "tag": "mac-arithmicon"
     }
   },
   "corpus_overrides": {

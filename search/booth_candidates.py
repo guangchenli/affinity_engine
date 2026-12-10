@@ -5,7 +5,7 @@ import hashlib,json,subprocess
 from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
-from input_spec import pi_literal, legacy_unsigned, sample_operands
+from input_spec import pi_literal, legacy_unsigned, mac_unsigned, sample_operands
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -27,8 +27,9 @@ def signed_eval(n,g,words,mask):
     return v
 def bits(ec,vec,k=1):
     return sum(((int(x)>>k)&1)<<j for j,x in enumerate(vec))
-def samples(na,nb,size,seed):
-    return sample_operands(legacy_unsigned(na,nb,0,0),size,seed,pi_count=na+nb)
+def samples(na,nb,size,seed,nc=0):
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    return sample_operands(spec,size,seed,pi_count=na+nb+nc)
 def digits(x,j,stride=3):
     z=stride*j
     def b(k):return 0 if k<0 else (x>>k)&1
@@ -83,7 +84,7 @@ def mkref(b,na,nb,F,model='radix8'):
 
 def signatures(P,na,nb,model='radix8'):
     W=row_width(model,nb)
-    A,B=zip(*P)
+    A=[p[0] for p in P]; B=[p[1] for p in P]
     if model=='simple':
         a_words=[bits(None,A,j) for j in range(na)]
         b_words=[bits(None,B,k) for k in range(nb)]
@@ -126,6 +127,7 @@ def cnf(n,g,r,path):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('aig',type=Path);p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--c-width',type=int,help='addend width for R = A*B + C (default: none)')
     p.add_argument('--samples',type=int,default=384);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--sat-budget',type=int,default=0);p.add_argument('--solver',type=Path)
     p.add_argument('--rup-checker',type=Path)
@@ -134,13 +136,15 @@ def main():
     p.add_argument('--model',choices=('auto',*MODELS),default='radix8')
     p.add_argument('--product-bit',type=int)
     args=p.parse_args()
-    n,G,O=read(args.aig);na,nb=args.a_width,args.b_width
-    assert na+nb==n and na>0 and nb>0 and args.samples>0
-    if args.product_bit is not None and not 0<=args.product_bit<na+nb:
-        p.error('--product-bit is outside the unsigned product width')
-    P=samples(na,nb,args.samples,0x239031)+samples(na,nb,args.samples,0xFE49827)
+    n,G,O=read(args.aig);na,nb,nc=args.a_width,args.b_width,args.c_width or 0
+    assert na+nb+nc==n and na>0 and nb>0 and args.samples>0
+    result_width=max(na+nb,nc)+1 if nc else na+nb
+    if args.product_bit is not None and not 0<=args.product_bit<result_width:
+        p.error('--product-bit is outside the result width')
+    P=samples(na,nb,args.samples,0x239031,nc)+samples(na,nb,args.samples,0xFE49827,nc)
     mask=(1<<len(P))-1
-    words=[bits(None,[q[t] for q in P],i) for t,w in enumerate((na,nb)) for i in range(w)]
+    widths=(na,nb) if not nc else (na,nb,nc)
+    words=[bits(None,[q[t] for q in P],i) for t,w in enumerate(widths) for i in range(w)]
     v=signed_eval(n,G,words,mask)
     lookup=defaultdict(list)
     for i in range(n+1,len(v)):
@@ -162,13 +166,14 @@ def main():
         return matches
 
     alternatives=MODELS if args.model=='auto' else (args.model,)
-    swapped_points=[(y,x) for x,y in P]
+    swapped_points=[(p[1],p[0],*p[2:]) for p in P]
+    cov_target=min(args.product_bit if args.product_bit is not None else na+nb-1, na+nb-1)
     models={}
     for model in alternatives:
         direct=find_matches(P,na,nb,model)
         swapped=find_matches(swapped_points,nb,na,model) if model!='simple' else []
         def coverage(matches,recoder,data):
-            target=na+nb-1 if args.product_bit is None else args.product_bit
+            target=cov_target
             stride=STRIDE[model]
             slots=[(j,k) for j in range(row_count(model,recoder))
                    for k in range(row_width(model,data)) if stride*j+k<=target]
@@ -218,6 +223,7 @@ def main():
     book= {'original_sha256':hashlib.sha256(args.aig.read_bytes()).hexdigest(),'inputs':n,'outputs':O,
            'sampling_assignments':len(P) if isinstance(P,list) else 2*args.samples,
            'candidates':candidates,'swapped_candidates':swapped,
+           **({'c_width':nc} if nc else {}),
            'model':model,'model_coverage':{name:value[0] for name,value in models.items()}}
     (args.out/'results.json').write_text(json.dumps(book,indent=2)+'\n')
     from collections import Counter

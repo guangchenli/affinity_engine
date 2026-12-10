@@ -1,0 +1,7 @@
+name,file,width_a,width_b,width_c,width_out,signedness,pp,compressor,final_adder,after_ands,sha256
+mac_unsigned_16x16_USP_c42_RP,16/mac_unsigned_16x16_USP_c42_RP.aig,16,16,32,33,unsigned,USP,c42,RP,2323,c0e1fe8af18027c452a16a42b90bbded065896e9974976e029b79278cb7f501a
+mac_unsigned_16x16_USP_DT_BK,16/mac_unsigned_16x16_USP_DT_BK.aig,16,16,32,33,unsigned,USP,DT,BK,2377,56968c832b38c7ca9894c162a32dc6cadb7c029ebeb14515e1a7bc4a317b3f5b
+mac_unsigned_16x16_UB2_DT_RP,16/mac_unsigned_16x16_UB2_DT_RP.aig,16,16,32,33,unsigned,UB2,DT,RP,3287,0307038f3e9e152c0ffca88f23b5ccc5f418cd0c1c807ff732f625b7e80f34a6
+mac_unsigned_16x16_UB2_c42_HC,16/mac_unsigned_16x16_UB2_c42_HC.aig,16,16,32,33,unsigned,UB2,c42,HC,3287,070ed62b7a6238b4d86f84acebb27bfaedb3cee2debc4167803bec322eccb3b1
+mac_unsigned_16x16_UB4_DT_KS,16/mac_unsigned_16x16_UB4_DT_KS.aig,16,16,32,33,unsigned,UB4,DT,KS,2880,1740da4f09295ced39f1d3501d150b1db5d90142a291d086d8aeea57c4436da5
+mac_unsigned_16x16_UB8_WT_RP,16/mac_unsigned_16x16_UB8_WT_RP.aig,16,16,32,33,unsigned,UB8,WT,RP,3311,62e2ba7901f2e20f7662d6e8e6d43cfe9adf12ee9da0a27863ae36c60b017041

@@ -13,7 +13,7 @@ from carry_recovery import recover
 from aigio import read
 from run_raw_frontier import HERE,load,save,stage
 from partial_product_model import MODELS
-from input_spec import legacy_unsigned, proof_identity
+from input_spec import legacy_unsigned, mac_unsigned, proof_identity
 import nocert
 
 def encode(x,path):
@@ -62,7 +62,8 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conf
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('raw',type=Path);p.add_argument('--a-width',type=int,required=True)
-    p.add_argument('--b-width',type=int,required=True);p.add_argument('--output-index',type=int,default=0)
+    p.add_argument('--b-width',type=int,required=True);p.add_argument('--c-width',type=int)
+    p.add_argument('--output-index',type=int,default=0)
     p.add_argument('--product-bit',type=int,required=True);p.add_argument('--solver',type=Path,required=True)
     p.add_argument('--affine-extractor',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--jobs',type=int,default=4);p.add_argument('--seconds',type=int,default=25)
@@ -81,12 +82,15 @@ def main():
     front=out/'frontier';cand=out/'candidates';edges=out/'edges';tail=out/'tail';refine=out/'endpoint'
     layout=['--a-width',a.a_width,'--b-width',a.b_width,'--product-bit',a.product_bit,
             '--output-index',a.output_index]
+    if a.c_width: layout += ['--c-width',a.c_width]
     raw_sha=sha256(raw.read_bytes()).hexdigest()
-    spec=legacy_unsigned(a.a_width,a.b_width,a.product_bit,a.output_index)
+    spec=(mac_unsigned(a.a_width,a.b_width,a.c_width,a.product_bit,a.output_index) if a.c_width
+          else legacy_unsigned(a.a_width,a.b_width,a.product_bit,a.output_index))
     status={'sha256':raw_sha,'lean_end_to_end':'not_run',
             'external_terminal':'not_run','cert_mode':nocert.mode(),
             'input_widths':[a.a_width,a.b_width],'product_bit':a.product_bit,
             'output_index':a.output_index,'steps':{},'spec':spec.obj(),
+            **({'c_width':a.c_width} if a.c_width else {}),
             **proof_identity(raw_sha,spec)}
     def run(name,path,*args,timeout=800,env=None):
         try:

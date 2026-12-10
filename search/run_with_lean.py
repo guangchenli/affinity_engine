@@ -9,7 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
-from input_spec import legacy_unsigned, proof_identity, identity_matches
+from input_spec import legacy_unsigned, mac_unsigned, proof_identity, identity_matches
 import nocert
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parent
@@ -57,7 +57,8 @@ def main():
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--a-width',type=int,help='width of input operand A (default: 32 for a new search)')
     p.add_argument('--b-width',type=int,help='width of input operand B (default: 32 for a new search)')
-    p.add_argument('--product-bit',type=int,metavar='N',help='product bit to prove (default: A width + B width - 1)')
+    p.add_argument('--c-width',type=int,help='width of the addend C for R = A*B + C (default: none, a plain multiplier)')
+    p.add_argument('--product-bit',type=int,metavar='N',help='product/result bit to prove (default: the top bit)')
     p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
     p.add_argument('--jobs',type=int,default=4)
     p.add_argument('--solver-seconds',type=int,default=16)
@@ -76,6 +77,7 @@ def main():
     if a.recovery_rounds < 0:p.error('--recovery-rounds must be nonnegative')
     if a.a_width is not None and a.a_width <= 0:p.error('--a-width must be positive')
     if a.b_width is not None and a.b_width <= 0:p.error('--b-width must be positive')
+    if a.c_width is not None and a.c_width <= 0:p.error('--c-width must be positive')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)
@@ -84,34 +86,43 @@ def main():
     print(f'Proof output: {d}',flush=True)
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     search_out=d/'search'
+    def make_request(na,nb,nc,bit,order):
+        return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
     if a.resume_lean:
         saved=json.loads((search_out/'frontier/summary.json').read_text())
         na,nb=saved['input_widths']
+        nc=saved.get('c_width')
         target=saved['product_bit']
         order=saved['output_index']
         if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
+                a.c_width not in (None,nc) or
                 a.product_bit not in (None,target) or a.output_index not in (None,order)):
             p.error('operand widths or output selection do not match the saved search')
         if a.model not in ('auto',saved.get('model','radix8')):
             p.error('partial product model does not match the saved search')
-        request=legacy_unsigned(na,nb,target,order)
+        request=make_request(na,nb,nc,target,order)
         if not identity_matches(saved,raw_sha,request):
             p.error('the saved search was built for a different proof specification')
     else:
         na=32 if a.a_width is None else a.a_width
         nb=32 if a.b_width is None else a.b_width
-        target=na+nb-1 if a.product_bit is None else a.product_bit
+        nc=a.c_width
+        top=max(na+nb,nc)+1-1 if nc else na+nb-1
+        target=top if a.product_bit is None else a.product_bit
         order=0 if a.output_index is None else a.output_index
-        request=legacy_unsigned(na,nb,target,order)
+        request=make_request(na,nb,nc,target,order)
     n,_,outputs=read(raw)
     request=request.validate(pi_count=n)
-    if n!=na+nb or not 0<=order<len(outputs):
-        p.error(f'expected {na+nb} inputs for {na} × {nb} and an output index present in the AIG')
-    if not 0<=target<na+nb:
-        p.error(f'product bit must be in 0..{na+nb-1} for {na} × {nb}')
+    inputs=na+nb+(nc or 0)
+    cw=({'c_width':nc} if nc else {})
+    if n!=inputs or not 0<=order<len(outputs):
+        p.error(f'expected {inputs} inputs for {na} × {nb}{" + C" if nc else ""} and an output index present in the AIG')
+    if not 0<=target<request.result_width:
+        p.error(f'result bit must be in 0..{request.result_width-1} for {na} × {nb}{" + C" if nc else ""}')
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
-        result=command('run_search.py',raw,'--a-width',na,'--b-width',nb,'--product-bit',target,'--output-index',order,
+        c_args=['--c-width',nc] if nc else []
+        result=command('run_search.py',raw,'--a-width',na,'--b-width',nb,*c_args,'--product-bit',target,'--output-index',order,
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
                 '--recovery-rounds',a.recovery_rounds,
@@ -126,6 +137,7 @@ def main():
     if not identity_matches(evidence,raw_sha,request):
         p.error('the external result was produced for a different proof specification')
     if (evidence.get('input_widths',[na,nb])!=[na,nb] or
+            evidence.get('c_width',nc or None)!=(nc or None) or
             evidence.get('product_bit',target)!=target or evidence.get('output_index',order)!=order):
         p.error('the external result does not match the requested operand widths and output selection')
     if evidence['external_terminal']!='screened':
@@ -144,10 +156,10 @@ def main():
         # Search closed on solver-trusted screens; no LRAT or Lean is produced.
         evidence['cert_mode']='none'
         evidence['lean_end_to_end']='skipped_no_cert'
-        evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,
+        evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,**cw,
                         spec=request.obj(),**proof_identity(raw_sha,request))
         (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')
-        print(f'no-cert: PO{order} = product[{target}] search closed (solver-trusted); '
+        print(f'no-cert: PO{order} = result[{target}] search closed (solver-trusted); '
               f'no certificate produced.',file=sys.stderr)
         return 0
     # The search gives an index of proved edges; the assembler reads its receipts
@@ -169,11 +181,11 @@ def main():
         result.check_returncode()
     v=json.loads(audit.read_text())
     if not v['independently_audited']:
-        print(f'Lean did not complete the audit for PO{order} = product[{target}]. See {audit}.',
+        print(f'Lean did not complete the audit for PO{order} = result[{target}]. See {audit}.',
               file=sys.stderr)
         return 2
     evidence['lean_end_to_end']='audited'
-    evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,
+    evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,**cw,
                     spec=request.obj(),**proof_identity(raw_sha,request))
     evidence['audit_theorem']=m['audit_theorem']
     evidence['lean_audit']=str(replay/'lean-audit/index.json')

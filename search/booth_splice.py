@@ -5,7 +5,7 @@ from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import lp,selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
-from input_spec import legacy_unsigned, operand_roles, pack_operand_inputs
+from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -57,8 +57,12 @@ def reference(b,na,nb,rows,bound,alts,model='radix8',swap_operands=False):
             if k:heap[j+1].append(k)
     return b.ripple(tuple((h+[0,0])[:2]) for h in heap[:bound])
 
-def parity_vector(ns,p,size):
-    return pack_operand_inputs(legacy_unsigned(ns[0],ns[1],0,0),p,size)
+def parity_vector(spec,p,size=None):
+    if isinstance(spec,tuple):
+        spec=legacy_unsigned(spec[0],spec[1],0,0)
+    if size is None:
+        size=spec.pi_indices()[-1]+1
+    return pack_operand_inputs(spec,p,size)
 
 def solve_group(b,n,group,out,solver,checker,budget,conflicts=0):
     root=0
@@ -93,6 +97,7 @@ def run():
     p=argparse.ArgumentParser()
     p.add_argument('aig',type=Path);p.add_argument('candidates',type=Path)
     p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--c-width',type=int,help='addend width for R = A*B + C (default: none)')
     p.add_argument('--solver',type=Path,required=True);p.add_argument('--rup-checker',type=Path,required=True)
     p.add_argument('--out',type=Path,required=True);p.add_argument('--output-index',type=int,default=0)
     p.add_argument('--product-bit',type=int,required=True);p.add_argument('--group-budget',type=int,default=8)
@@ -100,8 +105,8 @@ def run():
                    help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time)')
     p.add_argument('--top-budget',type=int,default=30);p.add_argument('--groups',type=int,default=64)
     a=p.parse_args()
-    na,nb=a.a_width,a.b_width
-    n,G,O=read(a.aig);assert n==na+nb
+    na,nb,nc=a.a_width,a.b_width,a.c_width or 0
+    n,G,O=read(a.aig);assert n==na+nb+nc
     digest=hashlib.sha256(a.aig.read_bytes()).hexdigest()
     cand=json.loads(a.candidates.read_text())
     assert cand['original_sha256']==digest and cand['outputs']==O
@@ -163,10 +168,14 @@ def run():
     accepted={(j,k):lit for log in logs if log['status']=='exact_RUP' for j,k,lit,_ in log['group']}
     rows=[models[swapped,math_sign][j] for _,j,math_sign in winning]
     ref=reference(b,na,nb,rows,a.product_bit+1,accepted,model_name,swapped)[a.product_bit]
-    P=samples(na,nb,640,0x14B8ED)
+    # ``ref`` is the product reference; C is not part of this splice, but the
+    # simulation must still drive every circuit input (including C) so the
+    # netlist gates that consume C are evaluated with real values.
+    P=samples(na,nb,640,0x14B8ED,nc)
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     mask=(1<<len(P))-1
-    vv=signed_eval(n,b.gates,parity_vector((na,nb),P,n),mask)
-    exp=sum((((x*y)>>a.product_bit)&1)<<k for k,(x,y) in enumerate(P))
+    vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
+    exp=sum((((x*y)>>a.product_bit)&1)<<k for k,(x,y,*_) in enumerate(P))
     assert vv[ref//2]^(mask if ref&1 else 0)==exp, "spliced reference failed independent multiplication simulation"
     bad=b.lxor(O[a.output_index],ref)
     cnf(n,b.gates,bad,a.out/'top-mismatch.cnf')
@@ -179,7 +188,7 @@ def run():
                 rc=subprocess.run([str(a.solver),*extra,str(a.out/'top-mismatch.cnf')],timeout=wall,stdout=log,stderr=subprocess.STDOUT).returncode
                 top='UNSAT_solver_only' if rc==20 else ('SAT'if rc==10 else 'solver_failed')
             except subprocess.TimeoutExpired:top='timeout'
-    report=dict(original_sha256=digest,input_widths=[na,nb],original_output=O[a.output_index],product_bit=a.product_bit,
+    report=dict(original_sha256=digest,input_widths=[na,nb],**({'c_width':nc} if nc else {}),original_output=O[a.output_index],product_bit=a.product_bit,
                 references_spliced=sum(k>=0 for _,k in accepted),
                 original_row_matches=sum(sum(k>=0 for _,k,_,_ in grouped[m]) for m in winning),
                 swap_operands=swapped,math_sign_rows=math_rows,
