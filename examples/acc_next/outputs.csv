@@ -1,0 +1,4 @@
+case,aig,projection,po_index_0_based,product_bit_0_based,aiger_output_literal,a_width,b_width,c_width,signed_a,signed_b,signed_c,input_sha256
+acc-next-u-4x4-a8,acc-next-u-4x4-a8.aig,acc-next,0,0,40,4,4,8,False,False,False,6ce2b54a204f9cc2d2d3d19980dd7d906849d8a7193daf772f22b2a016ba4106
+acc-next-u-4x4-a8,acc-next-u-4x4-a8.aig,acc-next,4,4,240,4,4,8,False,False,False,6ce2b54a204f9cc2d2d3d19980dd7d906849d8a7193daf772f22b2a016ba4106
+acc-next-u-4x4-a8,acc-next-u-4x4-a8.aig,acc-next,8,8,393,4,4,8,False,False,False,6ce2b54a204f9cc2d2d3d19980dd7d906849d8a7193daf772f22b2a016ba4106

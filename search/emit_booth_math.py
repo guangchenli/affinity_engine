@@ -261,13 +261,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
     p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--c-width',type=int,default=0,help='addend width for R = A*B + C (default: 0)')
     p.add_argument('--base-module',default='CarryCut9Final')
     p.add_argument('--base-field',default='frontier')
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
     p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args();n,G,_=read(a.prefix)
-    assert n==a.a_width+a.b_width
+    assert n==a.a_width+a.b_width+a.c_width
     b=gates_builder(n,G)
     na,nb,recoder,data=operand_layout(a.a_width,a.b_width,a.swap_operands)
     words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field,a.model)

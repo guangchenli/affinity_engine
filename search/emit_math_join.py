@@ -12,6 +12,7 @@ def main():
     p.add_argument('--fresh-input-module')
     p.add_argument('--a-width',type=int,default=32)
     p.add_argument('--b-width',type=int,default=32)
+    p.add_argument('--c-width',type=int,default=0,help='addend width for R = A*B + C (default: 0)')
     p.add_argument('--product-bit',type=int)
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--model',choices=MODELS,default='radix8')
@@ -19,8 +20,9 @@ def main():
     if a.a_width<=0 or a.b_width<=0:
         p.error('operand widths must be positive')
     target=a.a_width+a.b_width-1 if a.product_bit is None else a.product_bit
-    if not 0<=target<a.a_width+a.b_width:
-        p.error(f'product bit must be in 0..{a.a_width+a.b_width-1}')
+    result_width=max(a.a_width+a.b_width,a.c_width)+1 if a.c_width else a.a_width+a.b_width
+    if not 0<=target<result_width:
+        p.error(f'product bit must be in 0..{result_width-1}')
     if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')
     recoder_width,data_width,x_offset,_=operand_layout(a.a_width,a.b_width,a.swap_operands)
@@ -67,10 +69,37 @@ private theorem r{j} (i : Nat → Bool) :
   norm_num <;> ring
 '''
     s+='def grouped : Linear := '+' ++ '.join(f'({x})'for x in rterm)+'\n'
+    nc=a.c_width
     s+=f'''
 abbrev M := ({1<<(target+1)}:Nat)
 abbrev product (i : Nat → Bool) := {product_words}
+'''
+    if nc:
+        off=a.a_width+a.b_width
+        cw=lean_input_word(off,nc)
+        cnat='['+', '.join(str(2*(off+k+1)) for k in range(nc))+']'
+        hlines='\n'.join(f'  have h{k} := pi i {2*(off+k+1)} (by decide) (by decide) (by decide)'
+                         for k in range(nc))
+        hnames=','.join(f'h{k}' for k in range(nc))
+        s+=f'''
+def cNat : List Nat := {cnat}
+def cLinear : Linear := wpLinear (cols cNat 0)
+def full : Linear := grouped ++ cLinear
+abbrev addend (i : Nat → Bool) := {cw}
+abbrev result (i : Nat → Bool) := product i + addend i
 
+private theorem cWh (i : Nat → Bool) : wh F i cNat = Int.ofNat ({cw}) := by
+{hlines}
+  simp only [wh,cNat,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
+  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
+  norm_num [show bi false = 0 by decide] <;> ring
+
+private theorem cEval (i : Nat → Bool) : eval (valuation F i) cLinear = Int.ofNat ({cw}) := by
+  rw [cLinear,wpSound,valTotal]
+  simp only [pow_zero,one_mul,wh]
+  exact cWh i
+'''
+    s+=f'''
 private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
 '''
@@ -88,6 +117,17 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
         for k in range(pad):
             s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
         s+='  simp only ['+', '.join(f'X{k}' for k in range(pad))+', zero_mul, add_zero]\n'
+    acb=''
+    if nc:
+        acb='''
+private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNat (result i) := by
+  rw [full,evalAppend,arith i,cEval i]
+  simp only [result,addend]
+  norm_num
+'''
+    s_rhs='result i' if nc else 'product i'
+    s_full='full' if nc else 'grouped'
+    s_arith='arithC' if nc else 'arith'
     s+=f'''
   change (∑ j ∈ Finset.range {recoder_width}, bval (aInput i) j * (2:Int)^j) =
     ((∑ j ∈ Finset.range {recoder_width}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
@@ -107,12 +147,12 @@ private theorem arith (i : Nat → Bool) : eval (valuation F i) grouped =
     Int.ofNat (product i) := by
   rw [expandRows,{product_columns} (aInput i) (wh F i w1) {n}{' (padded i)' if overlap else ''},xSpec i,ySpec i]
   {arith_finish}
-
+{acb}
 private theorem spliceMod (i : Nat → Bool) :
-    total F i {tail}.spliced % M = product i % M := by
+    total F i {tail}.spliced % M = {s_rhs} % M := by
   have R := canonicalModuloSound (valuation F i) (Int.ofNat M) (wpLinear {tail}.spliced)
-    grouped (by native_decide)
-  rw [wpSound,arith i] at R
+    {s_full} (by native_decide)
+  rw [wpSound,{s_arith} i] at R
   exact Int.ofNat_inj.mp R
 
 private theorem rawBit (i : Nat → Bool) : product i / {1<<63} % 2 =
@@ -143,7 +183,7 @@ end AffinityEngine.RestoredOriginal
         pos=s.index('private theorem rawBit')
         s=s[:pos]+f'''
 theorem normalized (i : Nat → Bool) :
-    total F i {f}.frontier % M = product i % M := by
+    total F i {f}.frontier % M = {s_rhs} % M := by
   exact ({f}.modulo i).symm.trans (spliceMod i)
 
 #print axioms normalized

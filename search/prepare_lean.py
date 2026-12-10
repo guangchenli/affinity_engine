@@ -27,10 +27,12 @@ def main():
     floor=load(E/'frontier/summary.json')
     bit,order=floor['product_bit'],floor['output_index']
     na,nb=floor['input_widths']
-    if na<=0 or nb<=0 or not 0<=bit<na+nb:
-        p.error('invalid unsigned operand widths or product bit in the frontier summary')
+    nc=floor.get('c_width',0)
+    result_width=max(na+nb,nc)+1 if nc else na+nb
+    if na<=0 or nb<=0 or not 0<=bit<result_width:
+        p.error('invalid operand widths or result bit in the frontier summary')
     raw_n,_,raw_outputs=read(src)
-    if raw_n!=na+nb or not 0<=order<len(raw_outputs):
+    if raw_n!=na+nb+nc or not 0<=order<len(raw_outputs):
         p.error('operand widths or output selection disagree with the raw AIG')
     sha=hashlib.sha256(src.read_bytes()).hexdigest()
     if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
@@ -66,7 +68,7 @@ def main():
     ir=out/'arithmetic-rows.json'
     rows=load(E/'frontier/row-aliases.json')
     n,gates,_=read(ar)
-    if n!=na+nb:p.error('operand widths disagree with the augmented AIG')
+    if n!=na+nb+nc:p.error('operand widths disagree with the augmented AIG')
     builder=Builder(n)
     builder.gates=gates[:]
     builder.canon={gate:2*(n+i+1) for i,gate in enumerate(gates)}
@@ -102,11 +104,20 @@ def main():
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',na,'--b-width',nb,
+    c_args=['--c-width',nc] if nc else []
+    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',na,'--b-width',nb,*c_args,
         '--base-module','FreshRawInput','--base-field','F',
         *swap_args,'--model',model,'--math-sign-rows',*math_rows)
     invoke('emit_math_join.py',ro/'InputSpec.lean','--fresh-input-module','FreshRawInput',
-        '--a-width',na,'--b-width',nb,'--product-bit',bit,'--model',model,*swap_args)
+        '--a-width',na,'--b-width',nb,*c_args,'--product-bit',bit,'--model',model,*swap_args)
+    top_ref='result' if nc else 'product'
+    # With an addend the theorem is the one-step combinational next-state
+    # relation next_acc = A*B + acc_current (acc_current = C); name it so it is
+    # never mistaken for a multi-cycle/temporal property.
+    top_name='nextState' if nc else 'exact'
+    top_comment=('/-- One-step combinational next-state relation: '
+                 'next_acc = A * B + acc_current (the addend C is acc_current). -/\n'
+                 if nc else '')
     top=out/'End2End.lean'
     top.write_text(f'''import WeightedChain
 import InputSpec
@@ -120,19 +131,20 @@ abbrev inputAig := AffinityEngine.WeightedChain.source
 private theorem bitOfModulo (x y : Nat) (h : x % {1<<(bit+1)} = y % {1<<(bit+1)}) :
     x / {1<<bit} % 2 = y / {1<<bit} % 2 := by omega
 
-theorem exact (i : Nat → Bool) :
+{top_comment}theorem {top_name} (i : Nat → Bool) :
     (inputAig.outputs[{order}]?).map (inputAig.denote i) =
-      some (decide ((AffinityEngine.InputSpec.product i / {1<<bit}) % 2 = 1)) := by
+      some (decide ((AffinityEngine.InputSpec.{top_ref} i / {1<<bit}) % 2 = 1)) := by
   have H := AffinityEngine.WeightedChain.retained i
   have N := bitOfModulo _ _ (AffinityEngine.InputSpec.normalized i)
   exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)
 
-#print axioms exact
+#print axioms {top_name}
 end AffinityEngine.End2End
 ''')
     desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
+              **({'c_width':nc} if nc else {}),
               **{k:floor[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in floor},
-              entry=str(top),roots=[str(out),str(ro)],audit_theorem='AffinityEngine.End2End.exact',
+              entry=str(top),roots=[str(out),str(ro)],audit_theorem=f'AffinityEngine.End2End.{top_name}',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
     (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
     print(json.dumps(desc,indent=2))

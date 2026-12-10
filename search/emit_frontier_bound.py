@@ -30,6 +30,12 @@ def main():
             d0=col-k
             l=alt.get(bits[d0],bits[d0]) if d0<len(bits)else sign
             if l:orig.append((col,l))
+    # The standalone addend joins the frontier after compression; mirror it in
+    # the start/finish tokens so the compressor replay and the modular frontier
+    # stay consistent.
+    na,nb=m['input_widths']; nc=m.get('c_width',0)
+    for k in range(min(nc,width)):
+        orig.append((k,2*(na+nb+k+1)))
     active=orig[:]
     skeleton=[];moves=[]
     for item in ints['steps']:

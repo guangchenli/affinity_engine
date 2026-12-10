@@ -146,6 +146,11 @@
       "expected": "fail",
       "tiers": ["full"],
       "tag": "mac-arithmicon"
+    },
+    "acc_next": {
+      "expected": "pass",
+      "tiers": ["full"],
+      "tag": "acc-next"
     }
   },
   "corpus_overrides": {
@@ -169,6 +174,26 @@
     "radix4-area-low:po0": {
       "tiers": ["fast", "full"],
       "tag": "corpus-radix4"
+    },
+    "mac-u-2x3-c4:po0": {
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "tag": "mac-small-cert"
+    },
+    "mac-u-4x4-c8:po8": {
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "tag": "mac-small-cert"
+    },
+    "acc-next-u-4x4-a8:po0": {
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "tag": "acc-next-cert"
+    },
+    "acc-next-u-4x4-a8:po8": {
+      "tiers": ["full"],
+      "l3": true,
+      "tag": "acc-next-cert"
     }
   }
 }
