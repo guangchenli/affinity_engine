@@ -5,10 +5,12 @@ from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import lp,selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
+from input_spec import legacy_unsigned, operand_roles
 import nocert
 
 def operand_layout(na,nb,swap_operands=False):
-    return (nb,na,na,0) if swap_operands else (na,nb,0,na)
+    recoder,data=operand_roles(legacy_unsigned(na,nb,0,0),swap_operands)
+    return recoder.width,data.width,recoder.bits[0].index,data.bits[0].index
 
 def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
     na,nb,recoder,data=operand_layout(na,nb,swap_operands)

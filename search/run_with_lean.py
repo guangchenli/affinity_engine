@@ -9,6 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
+from input_spec import legacy_unsigned, proof_identity, identity_matches
 import nocert
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parent
@@ -83,21 +84,26 @@ def main():
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     search_out=d/'search'
     if a.resume_lean:
-        spec=json.loads((search_out/'frontier/summary.json').read_text())
-        na,nb=spec['input_widths']
-        target=spec['product_bit']
-        order=spec['output_index']
+        saved=json.loads((search_out/'frontier/summary.json').read_text())
+        na,nb=saved['input_widths']
+        target=saved['product_bit']
+        order=saved['output_index']
         if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
                 a.product_bit not in (None,target) or a.output_index not in (None,order)):
             p.error('operand widths or output selection do not match the saved search')
-        if a.model not in ('auto',spec.get('model','radix8')):
+        if a.model not in ('auto',saved.get('model','radix8')):
             p.error('partial product model does not match the saved search')
+        request=legacy_unsigned(na,nb,target,order)
+        if saved.get('spec_sha256',request.spec_sha256())!=request.spec_sha256():
+            p.error('the saved search was built for a different proof specification')
     else:
         na=32 if a.a_width is None else a.a_width
         nb=32 if a.b_width is None else a.b_width
         target=na+nb-1 if a.product_bit is None else a.product_bit
         order=0 if a.output_index is None else a.output_index
+        request=legacy_unsigned(na,nb,target,order)
     n,_,outputs=read(raw)
+    request=request.validate(pi_count=n)
     if n!=na+nb or not 0<=order<len(outputs):
         p.error(f'expected {na+nb} inputs for {na} × {nb} and an output index present in the AIG')
     if not 0<=target<na+nb:
@@ -114,8 +120,11 @@ def main():
         if result.returncode and not (search_out/'status.json').is_file():
             result.check_returncode()
     evidence=json.loads((search_out/'status.json').read_text())
-    if evidence['sha256']!=sha256(raw.read_bytes()).hexdigest():
+    raw_sha=sha256(raw.read_bytes()).hexdigest()
+    if evidence['sha256']!=raw_sha:
         p.error('the external result was not linked to this raw AIG')
+    if not identity_matches(evidence,raw_sha,request):
+        p.error('the external result was produced for a different proof specification')
     if (evidence.get('input_widths',[na,nb])!=[na,nb] or
             evidence.get('product_bit',target)!=target or evidence.get('output_index',order)!=order):
         p.error('the external result does not match the requested operand widths and output selection')
@@ -135,7 +144,8 @@ def main():
         # Search closed on solver-trusted screens; no LRAT or Lean is produced.
         evidence['cert_mode']='none'
         evidence['lean_end_to_end']='skipped_no_cert'
-        evidence.update(input_widths=[na,nb],product_bit=target,output_index=order)
+        evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,
+                        spec=request.obj(),**proof_identity(raw_sha,request))
         (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')
         print(f'no-cert: PO{order} = product[{target}] search closed (solver-trusted); '
               f'no certificate produced.',file=sys.stderr)
@@ -163,7 +173,8 @@ def main():
               file=sys.stderr)
         return 2
     evidence['lean_end_to_end']='audited'
-    evidence.update(input_widths=[na,nb],product_bit=target,output_index=order)
+    evidence.update(input_widths=[na,nb],product_bit=target,output_index=order,
+                    spec=request.obj(),**proof_identity(raw_sha,request))
     evidence['audit_theorem']=m['audit_theorem']
     evidence['lean_audit']=str(replay/'lean-audit/index.json')
     (d/'status.json').write_text(json.dumps(evidence,indent=2)+'\n')

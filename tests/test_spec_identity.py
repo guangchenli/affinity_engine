@@ -1,0 +1,67 @@
+import unittest
+
+from input_spec import (BitSource, InputSpec, Operand, identity_matches,
+                        legacy_unsigned, operand_roles, proof_identity)
+
+RAW = 'e1c510458a707e1f16c75255fe44895f585cb56d29e3d4e4b87d4c244bf3c5e9'
+
+
+class IdentityDistinctionTest(unittest.TestCase):
+    def test_same_raw_different_bit_is_a_different_identity(self):
+        a = proof_identity(RAW, legacy_unsigned(32, 32, 63, 0))
+        b = proof_identity(RAW, legacy_unsigned(32, 32, 62, 0))
+        self.assertNotEqual(a['spec_sha256'], b['spec_sha256'])
+
+    def test_same_raw_different_output_mapping_is_a_different_identity(self):
+        a = proof_identity(RAW, legacy_unsigned(32, 32, 63, 0))
+        b = proof_identity(RAW, legacy_unsigned(32, 32, 63, 1))
+        self.assertNotEqual(a['spec_sha256'], b['spec_sha256'])
+
+    def test_same_raw_different_widths_is_a_different_identity(self):
+        a = proof_identity(RAW, legacy_unsigned(32, 32, 63, 0))
+        b = proof_identity(RAW, legacy_unsigned(31, 33, 63, 0))
+        self.assertNotEqual(a['spec_sha256'], b['spec_sha256'])
+
+    def test_signedness_fixed_bits_and_addend_change_identity(self):
+        base = legacy_unsigned(4, 4, 7, 0)
+        signed = InputSpec(Operand.contiguous(4, True, 0), Operand.contiguous(4, True, 4),
+                           None, 8, 7, 0)
+        fixed = InputSpec(Operand(4, False, (BitSource.const(0), BitSource.pi(1),
+                                             BitSource.pi(2), BitSource.pi(3))),
+                          Operand.contiguous(4, False, 4), None, 8, 7, 0)
+        with_c = InputSpec(Operand.contiguous(4, False, 0), Operand.contiguous(4, False, 4),
+                           Operand.contiguous(4, False, 8), 9, 7, 0)
+        hashes = {spec.spec_sha256() for spec in (base, signed, fixed, with_c)}
+        self.assertEqual(len(hashes), 4)
+
+    def test_identity_is_stable(self):
+        self.assertEqual(proof_identity(RAW, legacy_unsigned(8, 5, 11, 2)),
+                         proof_identity(RAW, legacy_unsigned(8, 5, 11, 2)))
+
+
+class ResumeRejectionTest(unittest.TestCase):
+    def test_matching_identity_is_accepted(self):
+        spec = legacy_unsigned(16, 16, 30, 0)
+        saved = proof_identity(RAW, spec)
+        self.assertTrue(identity_matches(saved, RAW, spec))
+
+    def test_different_spec_is_rejected(self):
+        saved = proof_identity(RAW, legacy_unsigned(16, 16, 30, 0))
+        self.assertFalse(identity_matches(saved, RAW, legacy_unsigned(16, 16, 29, 0)))
+
+    def test_different_raw_is_rejected(self):
+        spec = legacy_unsigned(16, 16, 30, 0)
+        saved = proof_identity(RAW, spec)
+        self.assertFalse(identity_matches(saved, 'other-raw', spec))
+
+
+class OperandRolesTest(unittest.TestCase):
+    def test_direct_and_swapped_layouts(self):
+        rec, dat = operand_roles(legacy_unsigned(4, 3, 0, 0), False)
+        self.assertEqual((rec.width, dat.width, rec.bits[0].index, dat.bits[0].index), (4, 3, 0, 4))
+        rec, dat = operand_roles(legacy_unsigned(4, 3, 0, 0), True)
+        self.assertEqual((rec.width, dat.width, rec.bits[0].index, dat.bits[0].index), (3, 4, 4, 0))
+
+
+if __name__ == '__main__':
+    unittest.main()

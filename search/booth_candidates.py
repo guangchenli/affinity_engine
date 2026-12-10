@@ -5,9 +5,10 @@ import hashlib,json,random,subprocess
 from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
+from input_spec import pi_literal
 import nocert
 
-def lp(i):return 2*(i+1) if i>=0 else 0
+def lp(i):return pi_literal(i) if i>=0 else 0
 def fanin(g,n,lit):
     todo=[lit//2]; gates=set(); pi=set()
     while todo:

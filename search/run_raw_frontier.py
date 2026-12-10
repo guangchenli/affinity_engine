@@ -20,6 +20,7 @@ from booth_splice import make_rows, parity_vector
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
+from input_spec import legacy_unsigned, proof_identity
 
 HERE = Path(__file__).resolve().parent
 
@@ -166,10 +167,13 @@ def main():
     splice=load(out/'splice/summary.json')
     s=make_frontier(a.raw,splice,load(out/'repairs/summary.json'),aff,
                     load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit)
-    s.update(original_sha256=hashlib.sha256(a.raw.read_bytes()).hexdigest(), output_index=a.output_index,
+    raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
+    spec = legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index).validate(pi_count=n)
+    s.update(original_sha256=raw_sha, output_index=a.output_index,
              input_widths=[a.a_width,a.b_width],product_bit=a.product_bit, stage_wall_seconds=t,
              swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
              model=splice['model'],model_coverage=splice['model_coverage'],
+             spec=spec.obj(), **proof_identity(raw_sha, spec),
              status='frontier_rebuilt_not_end_to_end_proved', python=platform.python_version())
     save(out/'summary.json',s)
     print(json.dumps(s,indent=2))

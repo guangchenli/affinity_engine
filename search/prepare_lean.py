@@ -118,6 +118,7 @@ theorem exact (i : Nat → Bool) :
 end AffinityEngine.End2End
 ''')
     desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
+              **{k:floor[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in floor},
               entry=str(top),roots=[str(out),str(ro)],audit_theorem='AffinityEngine.End2End.exact',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
     (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')

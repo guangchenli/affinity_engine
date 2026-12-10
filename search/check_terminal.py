@@ -17,6 +17,7 @@ def main():
     p.add_argument('--conflicts',type=int,default=5000000,help='cap CaDiCaL conflicts per query instead of time (default 5000000)')
     a=p.parse_args()
     src=json.loads((a.front/'summary.json').read_text());sha=hashlib.sha256(a.raw.read_bytes()).hexdigest()
+    identity={k:src[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in src}
     d=json.loads(a.screened.read_text());assert d['original_sha256']==src['original_sha256']==sha
     k=src['product_bit']
     exact=[r for r in d['verified_up_to_screen_only'] if r['cut']<=k and r['width']==0]
@@ -26,6 +27,7 @@ def main():
     if not candidates:
         reason='no_exact_carry_in_terminal_window' if exact else 'no_certified_exact_terminal_carry'
         save(a.out/'result.json',{'status':reason,'cut':k,'closed_by_external_screen':False,'attempts':[],
+                                  **identity,
                                   'highest_exact_cut':max((r['cut'] for r in exact),default=None)})
         return 2
     n,g,o=read(a.raw);m,G,_=read(a.front/'augmented.aig')
@@ -78,6 +80,7 @@ def main():
         (out/'nodes').write_text(' '.join(str(v-n-1)for v in live))
         status=run_solver(a.solver.resolve(),a.checker.resolve(),out,a.seconds,32,a.conflicts)
         rec=dict(status=status,source=sha,output_index=src['output_index'],orig=base,window_width=width,
+                 **identity,
                  normalized_const=start,normalized_terms=tokens,pack_trace=trace,word=sum_bits,
                  root=root,candidate=c,expected=level,path=out.name,
                  qualification='external RUP checked, not Lean')
@@ -85,7 +88,7 @@ def main():
         if status=='rup_checked':
             break
     ok=any(r['status']=='rup_checked'for r in records)
-    save(a.out/'result.json',{'attempts':records,'closed_by_external_screen':ok})
+    save(a.out/'result.json',{'attempts':records,'closed_by_external_screen':ok,**identity})
     return 0 if ok else 2
 
 if __name__=='__main__':

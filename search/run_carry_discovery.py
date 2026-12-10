@@ -34,6 +34,7 @@ def main():
     sha=hashlib.sha256(raw.read_bytes()).hexdigest()
     if src['original_sha256']!=sha or src['product_bit']+1!=width:
         p.error('frontier and source disagree')
+    identity={k:src[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in src}
     out.mkdir(parents=True,exist_ok=False)
     context=out/'candidate-input'
     context.mkdir()
@@ -63,7 +64,7 @@ def main():
         return name,p.returncode,read(loc)['records'] if loc.exists() else []
     recovered={}
     exact,interval=[],[]
-    atomic(out/'candidate-roster.json',{'input_sha256':sha,'status_by_job':recovered,
+    atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
            'exact':exact,'interval':interval,'qualification':'sample candidates only; not evidence of equivalence'})
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         for name,code,rs in pool.map(run,tasks):
@@ -75,7 +76,7 @@ def main():
                     if x and x['stress_bad']==0 and x['training_bad']==0:
                         interval.append({'cut':r['cut'],'offset':x['offset']-1,'terms':x['terms'],
                                          'bracket_only':True,'source':name})
-            atomic(out/'candidate-roster.json',{'input_sha256':sha,'status_by_job':recovered,
+            atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
                    'exact':sorted(exact,key=lambda a:a['cut']),
                    'interval':sorted(interval,key=lambda a:a['cut']),
                    'qualification':'sample candidates only; not evidence of equivalence'})
@@ -104,7 +105,7 @@ def main():
                     for x in rs:
                         if x.get('errors')==0 and x['cut'] not in known:
                             exact.append(x);known.add(x['cut'])
-                    atomic(out/'candidate-roster.json',{'input_sha256':sha,'status_by_job':recovered,
+                    atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
                         'exact':sorted(exact,key=lambda z:z['cut']),
                         'interval':sorted(interval,key=lambda z:z['cut']),
                         'qualification':'sample candidates only; not evidence of equivalence'})

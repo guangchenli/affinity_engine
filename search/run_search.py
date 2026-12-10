@@ -13,6 +13,7 @@ from carry_recovery import recover
 from aigio import read
 from run_raw_frontier import HERE,load,save,stage
 from partial_product_model import MODELS
+from input_spec import legacy_unsigned, proof_identity
 import nocert
 
 def encode(x,path):
@@ -22,6 +23,8 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conf
     n,raw_g,_=read(raw);m,g,_=read(front/'augmented.aig')
     assert n==m and g[:len(raw_g)]==raw_g
     F=load(front/'weighted-frontiers.json')
+    summary=load(front/'summary.json')
+    identity={k:summary[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in summary}
     rules=[json.loads(l)for p in sorted(front.glob('affine*.jsonl'))for l in p.read_text().splitlines()if l]
     rw=Rewriter(rules)
     ctx=load(scr)
@@ -49,7 +52,8 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conf
             if accepted:
                 states[candidate]=str(folder)
                 break
-    index={'original_sha256':sha256(raw.read_bytes()).hexdigest(),'refinements_and_tail_edges':connect,
+    index={'original_sha256':sha256(raw.read_bytes()).hexdigest(),**identity,
+           'refinements_and_tail_edges':connect,
            'verified_up_to_screen_only':[encode(x,p)for x,p in states.items()],
            'qualification':'externally screened carry states; not Lean proofs'}
     save(out/'index.json',index)
@@ -77,10 +81,13 @@ def main():
     front=out/'frontier';cand=out/'candidates';edges=out/'edges';tail=out/'tail';refine=out/'endpoint'
     layout=['--a-width',a.a_width,'--b-width',a.b_width,'--product-bit',a.product_bit,
             '--output-index',a.output_index]
-    status={'sha256':sha256(raw.read_bytes()).hexdigest(),'lean_end_to_end':'not_run',
+    raw_sha=sha256(raw.read_bytes()).hexdigest()
+    spec=legacy_unsigned(a.a_width,a.b_width,a.product_bit,a.output_index)
+    status={'sha256':raw_sha,'lean_end_to_end':'not_run',
             'external_terminal':'not_run','cert_mode':nocert.mode(),
             'input_widths':[a.a_width,a.b_width],'product_bit':a.product_bit,
-            'output_index':a.output_index,'steps':{}}
+            'output_index':a.output_index,'steps':{},'spec':spec.obj(),
+            **proof_identity(raw_sha,spec)}
     def run(name,path,*args,timeout=800,env=None):
         try:
             status['steps'][name]=stage(out,name,sys.executable,HERE/path,*args,timeout=timeout,env=env)

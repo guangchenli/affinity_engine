@@ -1,0 +1,109 @@
+import json
+import unittest
+from itertools import product
+
+from input_spec import (BitSource, InputSpec, Operand, expected_result_bits,
+                        legacy_unsigned, result_bit_value, sample_operands,
+                        signed_value)
+
+
+class BitSourceTest(unittest.TestCase):
+    def test_literals(self):
+        self.assertEqual(BitSource.pi(0).literal(), 2)
+        self.assertEqual(BitSource.pi(4).literal(), 10)
+        self.assertEqual(BitSource.const(0).literal(), 0)
+        self.assertEqual(BitSource.const(1).literal(), 1)
+
+
+class SpecIdentityTest(unittest.TestCase):
+    def test_legacy_hash_is_stable(self):
+        spec = legacy_unsigned(32, 32, 63, 0)
+        self.assertEqual(spec.spec_sha256(), legacy_unsigned(32, 32, 63, 0).spec_sha256())
+
+    def test_different_logic_gives_different_hash(self):
+        base = legacy_unsigned(4, 3, 4, 0).spec_sha256()
+        self.assertNotEqual(base, legacy_unsigned(4, 3, 3, 0).spec_sha256())
+        self.assertNotEqual(base, legacy_unsigned(4, 3, 4, 1).spec_sha256())
+        self.assertNotEqual(base, legacy_unsigned(5, 3, 4, 0).spec_sha256())
+        signed = InputSpec(Operand.contiguous(4, True, 0), Operand.contiguous(3, True, 4),
+                           None, 7, 4, 0)
+        self.assertNotEqual(base, signed.spec_sha256())
+        tied = InputSpec(Operand.contiguous(4, False, 0),
+                         Operand(3, False, (BitSource.pi(4), BitSource.const(0), BitSource.pi(6))),
+                         None, 7, 4, 0)
+        self.assertNotEqual(base, tied.spec_sha256())
+
+    def test_json_roundtrip_preserves_hash(self):
+        for spec in (legacy_unsigned(32, 32, 63, 0),
+                     InputSpec(Operand.contiguous(4, True, 0), Operand.contiguous(3, False, 4),
+                               Operand.contiguous(5, True, 7), 8, 6, 2)):
+            again = InputSpec.from_json(spec.canonical_json())
+            self.assertEqual(spec.spec_sha256(), again.spec_sha256())
+            self.assertEqual(spec, again)
+
+
+class ValueTest(unittest.TestCase):
+    def test_signed_value(self):
+        self.assertEqual(signed_value(0b010, 3), 2)
+        self.assertEqual(signed_value(0b110, 3), -2)
+        self.assertEqual(signed_value(0b111, 3), -1)
+
+    def test_operand_value_honors_signedness_and_constants(self):
+        spec = InputSpec(Operand(2, True, (BitSource.const(0), BitSource.pi(0))),
+                         Operand(2, False, (BitSource.pi(1), BitSource.const(1))), None, 4, 0, 0)
+        assignment = {0: 1, 1: 0}
+        values = tuple(sample_operands(spec, 1, 0)[0])
+        self.assertEqual(values, (-2, 2))
+
+    def test_const_bits_are_never_sampled(self):
+        spec = InputSpec(Operand.tied(5, False, 0b10110), Operand.contiguous(2, False, 5),
+                         None, 7, 6, 0)
+        for (a, _), _ in zip(sample_operands(spec, 50, 7), range(50)):
+            self.assertEqual(a, 0b10110)
+
+
+class ResultBitTest(unittest.TestCase):
+    def brute(self, spec):
+        def value(op):
+            unsigned = sum(((b.value if b.kind == 'const' else assignment[b.index]) & 1) << k
+                           for k, b in enumerate(op.bits))
+            return signed_value(unsigned, op.width) if op.signed else unsigned
+
+        for bits in product((0, 1), repeat=len(spec.pi_indices())):
+            assignment = dict(zip(spec.pi_indices(), bits))
+            values = [value(op) for op in spec.operands()]
+            total = values[0] * values[1] + (values[2] if len(values) > 2 else 0)
+            expected = (total % (1 << spec.result_width) >> spec.result_bit) & 1
+            self.assertEqual(result_bit_value(spec, assignment), expected)
+
+    def test_unsigned_product_bits(self):
+        for bit in range(7):
+            self.brute(legacy_unsigned(4, 3, bit, 0))
+
+    def test_signed_product_plus_const(self):
+        spec = InputSpec(Operand.contiguous(3, True, 0), Operand.contiguous(3, True, 3),
+                         Operand(3, False, (BitSource.const(1), BitSource.pi(6), BitSource.const(1))),
+                         7, 5, 0)
+        self.brute(spec)
+
+    def test_sample_and_expected_agree(self):
+        spec = legacy_unsigned(8, 5, 11, 0)
+        self.assertEqual(expected_result_bits(spec, 200, 3),
+                         [result_bit_value(spec, a)
+                          for a in __import__('input_spec').sample_assignments(spec, 200, 3)])
+
+
+class ValidationTest(unittest.TestCase):
+    def test_result_bit_bounds(self):
+        with self.assertRaises(ValueError):
+            legacy_unsigned(2, 2, 4, 0).validate()
+        legacy_unsigned(2, 2, 3, 0).validate()
+
+    def test_pi_count(self):
+        legacy_unsigned(2, 2, 3, 0).validate(pi_count=4)
+        with self.assertRaises(ValueError):
+            legacy_unsigned(2, 2, 3, 0).validate(pi_count=3)
+
+
+if __name__ == '__main__':
+    unittest.main()

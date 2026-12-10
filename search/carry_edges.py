@@ -493,6 +493,8 @@ def main():
     n,g,_=read(a.frontier/'augmented.aig')
     if n!=n0 or g[:len(g0)]!=g0: p.error('augmented graph does not extend the original graph')
     data=json.loads((a.frontier/'weighted-frontiers.json').read_text())
+    summary=json.loads((a.frontier/'summary.json').read_text())
+    identity={k:summary[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in summary}
     if not a.extend:
         a.out.mkdir(parents=True,exist_ok=False)
     rows=[json.loads(l) for f in [a.frontier/'affine.jsonl',*a.extra_affine] for l in f.read_text().splitlines() if l]
@@ -504,6 +506,8 @@ def main():
         previous=json.loads((a.out/'index.json').read_text())
         if previous['original_sha256']!=sha:
             p.error('carry index does not match original')
+        if 'spec_sha256' in identity and previous.get('spec_sha256',identity['spec_sha256'])!=identity['spec_sha256']:
+            p.error('carry index was built for a different specification')
         latest.update((Carry.from_record(dict(s,bracket_only=s['width'])),s['path'])
                       for s in previous['verified_up_to_screen_only'])
         seen=previous['attempts']
@@ -514,7 +518,7 @@ def main():
                       key=lambda x:(x.cut,x.width,x.offset,x.terms))
     relaxed={Carry.from_record(x) for x in manifest['interval'] if x.get('relaxed_from_exact')}
     def record():
-        save(a.out/'index.json',{'original_sha256':sha,'verified_up_to_screen_only':
+        save(a.out/'index.json',{'original_sha256':sha,**identity,'verified_up_to_screen_only':
                     [dict(x.encode(),path=latest[x]) for x in latest],'attempts':seen,
                     'qualification':'carry arithmetic/RUP screening only; not Lean'})
     record()
