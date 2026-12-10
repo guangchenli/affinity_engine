@@ -175,6 +175,11 @@ def operand_roles(spec, swap_operands=False):
     return (spec.b, spec.a) if swap_operands else (spec.a, spec.b)
 
 
+def lean_input_word(offset, width):
+    """Lean reference to the unsigned word over contiguous inputs ``offset..offset+width``."""
+    return f'inputNat i {offset} {width}'
+
+
 def signed_value(unsigned, width):
     """Two's-complement value of a ``width``-bit word."""
     top = 1 << (width - 1)
@@ -203,17 +208,33 @@ def result_bit_value(spec, assignment):
     return (result_value(spec, assignment) >> spec.result_bit) & 1
 
 
-def sample_assignments(spec, count, seed):
-    """``count`` random ``{pi_index: bit}`` assignments over the spec's inputs."""
+def sample_assignments(spec, count, seed, pi_count=None):
+    """``count`` random ``{pi_index: bit}`` assignments over the spec's inputs.
+
+    ``pi_count`` samples every circuit input ``0..pi_count-1`` (needed to drive
+    the AIG simulator); otherwise only the primary inputs named by the spec.
+    """
     rng = random.Random(seed)
-    pis = spec.pi_indices()
+    pis = list(range(pi_count)) if pi_count is not None else spec.pi_indices()
     return [{i: rng.getrandbits(1) for i in pis} for _ in range(count)]
 
 
-def sample_operands(spec, count, seed):
+def sample_operands(spec, count, seed, pi_count=None):
     """``count`` tuples of operand values, consistent with fixed and constant bits."""
     return [tuple(operand_value(operand, a) for operand in spec.operands())
-            for a in sample_assignments(spec, count, seed)]
+            for a in sample_assignments(spec, count, seed, pi_count)]
+
+
+def pack_operand_inputs(spec, values, pi_count):
+    """Packed per-input bit-vectors for the AIG simulator from operand values."""
+    vectors = [0] * pi_count
+    for s, vals in enumerate(values):
+        for operand, value in zip(spec.operands(), vals):
+            word = value % (1 << operand.width)
+            for k, bit in enumerate(operand.bits):
+                if bit.kind == 'pi':
+                    vectors[bit.index] |= ((word >> k) & 1) << s
+    return vectors
 
 
 def expected_result_bits(spec, count, seed):

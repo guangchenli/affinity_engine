@@ -7,6 +7,7 @@ from aigio import Builder,read
 from booth_candidates import control_pins, lp
 from booth_splice import make_rows, operand_layout
 from partial_product_model import MODELS, STRIDE, row_width
+from input_spec import lean_input_word
 
 def array(xs):
     return '#['+', '.join(map(str,xs))+']'
@@ -101,7 +102,7 @@ private theorem triple (i : Nat → Bool) : total F i initial = total F i final 
 def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
 
-theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat (inputNat i {data} {nb}) := by
+theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat ({lean_input_word(data,nb)}) := by
 '''
     s+='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)' for k,l in enumerate(w1) if l)
     # Use local numeral expansions to prevent recursor reduction of AIG data.

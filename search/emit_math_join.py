@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from partial_product_model import MODELS, STRIDE, row_count, row_width
 from booth_splice import operand_layout
+from input_spec import legacy_unsigned, lean_input_word
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -23,6 +24,8 @@ def main():
     if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')
     recoder_width,data_width,x_offset,_=operand_layout(a.a_width,a.b_width,a.swap_operands)
+    spec=legacy_unsigned(a.a_width,a.b_width,0,0)
+    product_words=lean_input_word(spec.a.bits[0].index,spec.a.width)+' * '+lean_input_word(spec.b.bits[0].index,spec.b.width)
     n=row_count(a.model,recoder_width)
     stride=STRIDE[a.model]
     digit,overlap,product_columns={
@@ -66,7 +69,7 @@ private theorem r{j} (i : Nat → Bool) :
     s+='def grouped : Linear := '+' ++ '.join(f'({x})'for x in rterm)+'\n'
     s+=f'''
 abbrev M := ({1<<(target+1)}:Nat)
-abbrev product (i : Nat → Bool) := inputNat i 0 {a.a_width} * inputNat i {a.a_width} {a.b_width}
+abbrev product (i : Nat → Bool) := {product_words}
 
 private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
@@ -76,7 +79,7 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
   norm_num [{overlap},aInput,bval]
 
 '''
-    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat (inputNat i {x_offset} {recoder_width}) := by
+    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat ({lean_input_word(x_offset,recoder_width)}) := by
   unfold word
 '''
     pad=stride*n-recoder_width

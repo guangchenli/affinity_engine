@@ -3,8 +3,8 @@ import unittest
 from itertools import product
 
 from input_spec import (BitSource, InputSpec, Operand, expected_result_bits,
-                        legacy_unsigned, result_bit_value, sample_operands,
-                        signed_value)
+                        legacy_unsigned, pack_operand_inputs, result_bit_value,
+                        sample_assignments, sample_operands, signed_value)
 
 
 class BitSourceTest(unittest.TestCase):
@@ -90,7 +90,17 @@ class ResultBitTest(unittest.TestCase):
         spec = legacy_unsigned(8, 5, 11, 0)
         self.assertEqual(expected_result_bits(spec, 200, 3),
                          [result_bit_value(spec, a)
-                          for a in __import__('input_spec').sample_assignments(spec, 200, 3)])
+                          for a in sample_assignments(spec, 200, 3)])
+
+    def test_sample_assignments_cover_all_inputs_when_pi_count_given(self):
+        spec = legacy_unsigned(1, 1, 0, 0)
+        for assignment in sample_assignments(spec, 3, 5, pi_count=4):
+            self.assertEqual(sorted(assignment), [0, 1, 2, 3])
+
+    def test_pack_operand_inputs(self):
+        spec = legacy_unsigned(2, 2, 0, 0)
+        vectors = pack_operand_inputs(spec, [(0b01, 0b10), (0b11, 0b00)], 4)
+        self.assertEqual(vectors, [0b11, 0b10, 0b00, 0b01])
 
 
 class ValidationTest(unittest.TestCase):

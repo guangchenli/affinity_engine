@@ -1,11 +1,11 @@
 """Find partial product signals by simulation, with optional local SAT checks."""
 import argparse
 from collections import defaultdict
-import hashlib,json,random,subprocess
+import hashlib,json,subprocess
 from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
-from input_spec import pi_literal
+from input_spec import pi_literal, legacy_unsigned, sample_operands
 import nocert
 
 def lp(i):return pi_literal(i) if i>=0 else 0
@@ -27,8 +27,7 @@ def signed_eval(n,g,words,mask):
 def bits(ec,vec,k=1):
     return sum(((int(x)>>k)&1)<<j for j,x in enumerate(vec))
 def samples(na,nb,size,seed):
-    rng=random.Random(seed)
-    return [(rng.getrandbits(na),rng.getrandbits(nb)) for _ in range(size)]
+    return sample_operands(legacy_unsigned(na,nb,0,0),size,seed,pi_count=na+nb)
 def digits(x,j,stride=3):
     z=stride*j
     def b(k):return 0 if k<0 else (x>>k)&1

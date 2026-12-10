@@ -5,7 +5,7 @@ from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import lp,selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
-from input_spec import legacy_unsigned, operand_roles
+from input_spec import legacy_unsigned, operand_roles, pack_operand_inputs
 import nocert
 
 def operand_layout(na,nb,swap_operands=False):
@@ -57,10 +57,7 @@ def reference(b,na,nb,rows,bound,alts,model='radix8',swap_operands=False):
     return b.ripple(tuple((h+[0,0])[:2]) for h in heap[:bound])
 
 def parity_vector(ns,p,size):
-    a,b=(list(zip(*p)))
-    matrix=[a,b]
-    return [sum(((int(q)>>k)&1)<<j for j,q in enumerate(matrix[z]))
-            for z,w in enumerate(ns) for k in range(w)]
+    return pack_operand_inputs(legacy_unsigned(ns[0],ns[1],0,0),p,size)
 
 def solve_group(b,n,group,out,solver,checker,budget):
     root=0
