@@ -109,7 +109,7 @@ theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat ({lean_input_word(data,
     s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
     s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
     s+='  norm_num [show bi false = 0 by decide] <;> ring\n'
-    for j,k in {'radix8':[(2,1),(4,2)],'radix4':[(2,1)],'simple':[]}[model]:
+    for j,k in {'radix8':[(2,1),(4,2)],'radix4':[(2,1)],'radix2':[(2,1)],'simple':[]}[model]:
         s+=f'''
 theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by
   have e := sameTotal F i (cols w{j} 0) (cols w1 {k}) (by native_decide)
@@ -135,7 +135,7 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 '''
     s+='def dataLits : List QuadLit := ['+', '.join('⟨'+', '.join(map(str,w))+'⟩'for w in words)+']'+chr(10)
     s+='def data (i : Nat → Bool) : List Quad := dataLits.map (QuadLit.read F i)'+chr(10)
-    for j in range({'radix8':4,'radix4':2,'simple':1}[model]):
+    for j in range({'radix8':4,'radix4':2,'radix2':2,'simple':1}[model]):
         s+=f'''
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
@@ -147,7 +147,11 @@ theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := 
 def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
     J=f'FreshRow{j}'
     W=len(words)
-    pins0=control_pins(na,j,recoder,STRIDE[model]) if model!='simple' else [lp(recoder+j),0,0,0]
+    if model=='simple':
+        pins0=[lp(recoder+j),0,0,0]
+    else:
+        p=control_pins(na,j,recoder,STRIDE[model])
+        pins0=[p[0],p[1],0,p[1]] if model=='radix2' else p
     neg=row['sign']
     ref_sign=row.get('reference_sign',neg)
     extra_import=('import PartialProductModels\n' if model!='radix8' else
@@ -186,12 +190,24 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
         mux_fn='BoothMathSign.muxMath' if math_sign else 'mux'
         pick='BoothMathSign.pickWordMath' if math_sign else 'pickWord'
         code, digit='code', 'digit'
-    else:
-        mux_fn=f'(mux4 {phase})' if model=='radix4' else 'muxSimple'
+    elif model=='radix4':
+        mux_fn=f'(mux4 {phase})'
         check=f'BoothMathSign.checkRowWith {mux_fn}'
         sound=f'BoothMathSign.rowSoundWith {mux_fn}'
-        pick=f'pickWord4 {phase}' if model=='radix4' else 'pickWordSimple'
-        code,digit=('code4','digit4') if model=='radix4' else ('codeSimple','bval')
+        pick=f'pickWord4 {phase}'
+        code,digit='code4','digit4'
+    elif model=='radix2':
+        mux_fn=f'(mux4 {phase})'
+        check=f'BoothMathSign.checkRowWith {mux_fn}'
+        sound=f'BoothMathSign.rowSoundWith {mux_fn}'
+        pick=f'pickWord4 {phase}'
+        code,digit='code4','digit2'
+    else:
+        mux_fn='muxSimple'
+        check=f'BoothMathSign.checkRowWith {mux_fn}'
+        sound=f'BoothMathSign.rowSoundWith {mux_fn}'
+        pick='pickWordSimple'
+        code,digit='codeSimple','bval'
     s+=f'''
 private theorem aliasChecks : AffinityEngine.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
 
@@ -251,8 +267,12 @@ theorem valSigned (i : Nat → Bool) :
     for l in c:
         s+=f'  have b{l} := pi i {l} (by decide) (by decide) (by decide)\n'
     names=['control','ctlLit','QuadLit.read',code,digit,'aInput','bval','bitN','Aig.denote_zero']+[f'b{l}'for l in c]
-    if model!='simple':
-        names.append('overlap4' if model=='radix4' else 'overlap')
+    if model=='radix4':
+        names.append('overlap4')
+    elif model=='radix2':
+        names += ['overlap2','block2']
+    elif model=='radix8':
+        names.append('overlap')
     s+=f'  norm_num [{",".join(names)}]\n'
     s+=f'end AffinityEngine.{J}\n'
     (out/f'{J}.lean').write_text(s)

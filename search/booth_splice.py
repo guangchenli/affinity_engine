@@ -21,7 +21,9 @@ def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
         return [(0,[b.land(lp(recoder+j),l) for l in x]) for j in range(na)]
     stride=STRIDE[model]
     x2=[0]+x[:-1]; x4=[0,0]+x[:-2]
-    words=(x,x2,b.ripple(zip(x,x2)),x4) if model=='radix8' else (x,x2)
+    if stride==1: words=(x,)
+    elif model=='radix8': words=(x,x2,b.ripple(zip(x,x2)),x4)
+    else: words=(x,x2)
     rows=[]
     for j in range(row_count(model,na)):
         select,negative=selectors(b,na,j,recoder,stride)

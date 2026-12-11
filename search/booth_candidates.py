@@ -36,6 +36,7 @@ def digits(x,j,stride=3):
     return b(z-1)+sum((1<<k)*b(z+k) for k in range(stride-1))-(1<<(stride-1))*b(z+stride-1)
 def control_pins(width,row,offset=0,stride=3):
     pins=[lp(offset+stride*row+j) if 0<=stride*row+j<width else 0 for j in range(-1,stride)]
+    if stride==1: return pins
     return pins if stride==3 else [*pins[:2],0,pins[-1]]
 
 def selectors(b,na,row,offset=0,stride=3):
@@ -59,7 +60,9 @@ def mkref(b,na,nb,F,model='radix8'):
     W=row_width(model,nb)
     A=[lp(na+i) if i<nb else 0 for i in range(W)]
     B2=[0]+A[:-1];B4=[0,0]+A[:-2]
-    words=(A,B2,b.ripple(zip(A,B2)),B4) if model=='radix8' else (A,B2)
+    if stride==1: words=(A,)
+    elif model=='radix8': words=(A,B2,b.ripple(zip(A,B2)),B4)
+    else: words=(A,B2)
     if F[0]=='triple':return words[2][F[1]]
     _,j,kind,k=F
     s,sign=selectors(b,na,j,stride=stride)

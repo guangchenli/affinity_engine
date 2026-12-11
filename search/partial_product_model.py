@@ -1,7 +1,7 @@
 """Geometry shared by partial product discovery and proof generation."""
 
-MODELS = ('radix8', 'radix4', 'simple')
-STRIDE = {'radix8': 3, 'radix4': 2, 'simple': 1}
+MODELS = ('radix8', 'radix4', 'radix2', 'simple')
+STRIDE = {'radix8': 3, 'radix4': 2, 'radix2': 1, 'simple': 1}
 
 
 def row_count(model, width):

@@ -91,6 +91,45 @@ theorem productColumns4 (x : Nat → Bool) (y : Int) (k : Nat)
   rw [← Finset.sum_mul, packed4, wordBlocks4, padded]
   ring
 
+def overlap2 (x : Nat → Bool) : Nat → Int
+  | 0 => 0
+  | j+1 => bval x j
+
+def block2 (x : Nat → Bool) (j : Nat) : Int := bval x j
+
+def digit2 (x : Nat → Bool) (j : Nat) : Int :=
+  overlap2 x j + bval x j - 2 * bval x j
+
+private theorem oneDigit2 (x : Nat → Bool) (j : Nat) :
+    digit2 x j * (2:Int)^j =
+      block2 x j * (2:Int)^j + overlap2 x j * (2:Int)^j -
+        overlap2 x (j+1) * (2:Int)^(j+1) := by
+  simp only [digit2,block2,overlap2,pow_succ]
+  ring
+
+private theorem packed2 (x : Nat → Bool) (k : Nat) :
+    (∑ j ∈ Finset.range k, digit2 x j * (2:Int)^j) =
+      (∑ j ∈ Finset.range k, block2 x j * (2:Int)^j) - overlap2 x k * (2:Int)^k := by
+  induction k with
+  | zero => simp [overlap2]
+  | succ k ih =>
+    rw [Finset.sum_range_succ, Finset.sum_range_succ, ih, oneDigit2]
+    ring
+
+private theorem wordBlocks2 (x : Nat → Bool) (k : Nat) :
+    (∑ j ∈ Finset.range k, block2 x j * (2:Int)^j) = word x k := by
+  induction k with
+  | zero => simp [word]
+  | succ k ih =>
+    rw [Finset.sum_range_succ,ih]
+    simp only [word,Finset.sum_range_succ,block2]
+
+theorem productColumns2 (x : Nat → Bool) (y : Int) (k : Nat)
+    (padded : overlap2 x k = 0) :
+    (∑ j ∈ Finset.range k, (digit2 x j * (2:Int)^j) * y) = word x k * y := by
+  rw [← Finset.sum_mul, packed2, wordBlocks2, padded]
+  ring
+
 def codeSimple (q : Quad) : Int := bi q.p0
 def muxSimple (q t : Quad) : Bool := q.p0 && t.p0
 

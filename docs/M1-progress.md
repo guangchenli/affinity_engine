@@ -47,6 +47,45 @@ Before the fix, MAC Lean builds for realistic widths hung in a single elaboratio
 Result: files that previously never finished now compile in seconds, including
 `spliceMod`'s `native_decide`, with no `sorryAx` in the axiom report.
 
+## Booth radix-2 (UB2) model
+
+The `mac_unsigned_*UB2_*` cases never closed in search: the auto model check
+picked `simple` with `model_coverage` 0.022, `compressor_steps` 0, and the carry
+search certified only cuts 0–4. The arithmicon vocabulary
+(`vocab/architectures.json`) maps the generator code `UB2` to canonical `B02`,
+"Modified Booth radix 2", but the codebase only had `radix4`/`radix8` (stride 2
+and 3) plus `simple`. A simulation probe over the raw AIG confirmed the
+structure: for digit `d_j = a_{j-1} - a_j` (stride 1), `sign = a_j & ~a_{j-1}`
+matches 0.94 of slots and `invmath = (|d_j| & b_k) ^ sign` matches 0.90, while
+`UB4`/`UB8`/`USP` score ~0 on those.
+
+Added a `radix2` model (stride 1, `row_count = na+1` rows, `row_width = nb+1`);
+the generic geometry formulas already yield those counts. The unsigned top row
+`d_na = a_{na-1}` is produced by the existing stride-1 pin layout. Lean reuses
+the radix-4 row machinery: feeding control pins `[a_{j-1}, a_j, 0, a_j]` makes
+`code4` equal `digit2`, so `mux4`/`pickWord4`/`negative4` and the sign proofs are
+shared; only the radix-2 telescope (`overlap2`/`block2`/`digit2`/
+`productColumns2`) is new in `PartialProductModels.lean`.
+
+Files touched: `search/partial_product_model.py`, `search/booth_candidates.py`
+(`control_pins`, `mkref`), `search/booth_splice.py` (`make_rows`),
+`search/emit_booth_math.py`, `search/emit_math_join.py`,
+`search/PartialProductModels.lean`.
+
+Verified with the new model:
+
+- `16x16 UB2_DT_RP` po15: search now screened and **audited end to end**
+  (`lean_end_to_end=audited`, 119 modules, no `blocked`, `AffinityEngine.End2End.nextState`).
+- `16x16 UB2_DT_RP` po16 and `16x16 UB2_c42_HC` po15: search screened.
+- No regression: `UB4_DT_KS`→`radix4` (0.958), `UB8_WT_RP`→`radix8` (0.980),
+  `USP_c42_RP`→`simple` (1.0); all unit tests pass, including the model matrix
+  test that now exercises `radix2`.
+
+Still open (capacity-bound under the default budget): `UB2` po31/po32 (the long
+carry edge `cut27→14` and the terminal saturate `CONFLICT_HANG_SECONDS`=600 s per
+query, and `c42_HC` po31 reports `no_exact_carry_in_terminal_window`), `32x32
+UB2` po32/64, and the two top `64x64 USP` bits.
+
 ## Performance / coverage results
 
 All runs used at most 4 CPU cores (`--cpus 4`, or 4 cases each pinned to one core).
@@ -57,23 +96,38 @@ All runs used at most 4 CPU cores (`--cpus 4`, or 4 cases each pinned to one cor
 | --- | ---: |
 | audited | **31** |
 | search-unclosed | 12 |
-| Lean error (`rc=1`, search screened) | 1 |
+| Lean error (`rc=1`, search screened; **not reproduced**) | 1 |
 
-Non-audited cases:
+Non-audited cases (batch run **before** the radix-2 model; with it `UB2_DT_RP`
+po15/po16 and `UB2_c42_HC` po15 now close — po15 audits — so the counts above are
+conservative):
 
 - search-unclosed (all fail in **search**, before Lean):
-  - `16x16 UB2_DT_RP` po15, po16, po31, po32
-  - `16x16 UB2_c42_HC` po15, po16, po31, po32
+  - `16x16 UB2_DT_RP` po15 ✱, po16 ✱, po31, po32
+  - `16x16 UB2_c42_HC` po15 ✱, po16, po31, po32
   - `32x32 UB2_DT_RP` po32, po64
   - `64x64 USP_c42_RP` po64, po128
-- Lean error: `32x32 USP_c42_RP` po64 (`rc=1`, search screened; 787 s). Needs investigation.
+
+  (✱ closes with the radix-2 model.)
+- Lean error (not reproduced): `32x32 USP_c42_RP` po64. The batch run recorded
+  `rc=1` after the search had already screened (787 s). Re-run in isolation on
+  this commit the case **audits**: `--jobs 4 --cpus 4` finishes in 504 s and
+  `--jobs 1 --lean-seconds 900` pinned to one CPU in 730 s, both ending
+  `lean_end_to_end=audited` with no `sorryAx`. The failure was only ever seen in
+  the 4-way concurrent stress run (`run_rest_par.py`), so it is treated as an
+  environmental/resource result, not a Lean proof error. Flagged as unstable
+  until it can be reproduced.
 
 The 8 previously-hanging `16x16 USP` cases now audit (17–192 s each). Larger widths
 also audit: `32x32 USP` po0/31/32/63, `32x32 UB8` po0/63/64, `64x64 USP` po0.
 
-Interpretation: all non-audited arithmicon results except one are **search** failures
-(Booth-radix4 `UB2` encodings plus the two hardest `64x64` bits), not Lean. "Code supports
-MAC" and "netlist closes within budget" remain separate (as the roadmap notes).
+Interpretation: the `UB2` search failures were a **missing partial-product
+model** (Booth radix-2), now added (see the section above); the remaining
+non-audited results are **search** capacity failures (the high `UB2` bits and the
+two hardest `64x64` bits), not Lean. The one earlier `rc=1` ("Lean error") did
+not reproduce in isolation and is recorded above as unstable/environmental.
+"Code supports MAC" and "netlist closes within budget" remain separate (as the
+roadmap notes).
 
 ### Small / accumulator corpus (63 cases)
 

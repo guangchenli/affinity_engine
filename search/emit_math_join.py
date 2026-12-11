@@ -33,6 +33,7 @@ def main():
     digit,overlap,product_columns={
         'radix8':('digit','overlap','productColumns'),
         'radix4':('digit4','overlap4','productColumns4'),
+        'radix2':('digit2','overlap2','productColumns2'),
         'simple':('bval',None,'productColumnsSimple'),
     }[a.model]
     extra='import PartialProductModels\n' if a.model!='radix8' else ''
