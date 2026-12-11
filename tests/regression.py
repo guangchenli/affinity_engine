@@ -122,7 +122,7 @@ def _text(value):
         return value.decode(errors='replace')
     return value
 
-def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None):
+def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None, cpus=0):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
            '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
@@ -130,6 +130,8 @@ def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None)
            '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
     if case.get('c_width'):
         cmd += ['--c-width', str(case['c_width'])]
+    if cpus:
+        cmd += ['--cpus', str(cpus)]
     if conflicts is not None:
         cmd += ['--conflicts', str(conflicts)]
     if no_cert:
@@ -184,12 +186,15 @@ def main():
     p.add_argument('--layers', default=','.join(LAYERS),
                    help='comma-separated subset of l1,l2,l3 (default: all)')
     p.add_argument('--jobs', type=int, default=4, help='search worker threads per case (default: 4)')
+    p.add_argument('--cpus', type=int, default=0,
+                   help='confine each case (search and Lean) to at most this many CPUs (0 = AFFINITY_ENGINE_CPUS or unlimited)')
     p.add_argument('--solver-seconds', type=int, help='override the per-suite SAT budget')
     p.add_argument('--conflicts', type=int, default=None,
                    help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); '
                         'default: the search default (5000000), pass 0 for the time budget')
     p.add_argument('--timeout', type=int, help='override the per-case wall-clock timeout in seconds')
     p.add_argument('--update-baseline', action='store_true', help='record observed outcomes into baseline.json')
+    p.add_argument('--l3-all', action='store_true', help='run the Lean flow for every selected case, not just l3-opted ones')
     p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
     p.add_argument('--list', action='store_true', help='list the selected cases and exit')
     p.add_argument('--keep', action='store_true', help='keep the per-run /tmp output tree')
@@ -226,7 +231,7 @@ def main():
             print(tail[-6000:])
             failures += 1
         records['__unit__'] = {'expected': 'pass', 'l1': 'pass' if ok else 'fail'}
-    need_l3 = 'l3' in layers and any(c['l3'] for c in chosen)
+    need_l3 = 'l3' in layers and (a.l3_all or any(c['l3'] for c in chosen))
     lean_ok, lean_reason = (True, '')
     if need_l3:
         lean_ok, lean_reason = lean_ready()
@@ -236,11 +241,12 @@ def main():
     print(f'[out] {base}', flush=True)
     try:
         for case in sorted(chosen, key=lambda c: c['id']):
-            use_l3 = 'l3' in layers and case['l3'] and lean_ok
+            use_l3 = 'l3' in layers and (a.l3_all or case['l3']) and lean_ok
             if not ('l2' in layers or use_l3):
                 continue
             result = run_case(case, base, no_cert=not use_l3, jobs=a.jobs,
-                              solver_seconds=solver_seconds, timeout=timeout, conflicts=a.conflicts)
+                              solver_seconds=solver_seconds, timeout=timeout, conflicts=a.conflicts,
+                              cpus=a.cpus)
             l2 = l2_outcome(result)
             l3 = l3_outcome(result) if use_l3 else None
             expected = expected_for(case, a.mode)

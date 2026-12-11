@@ -61,6 +61,8 @@ def main():
     p.add_argument('--product-bit',type=int,metavar='N',help='product/result bit to prove (default: the top bit)')
     p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
     p.add_argument('--jobs',type=int,default=4)
+    p.add_argument('--cpus',type=int,default=0,
+                   help='confine the whole run (search and Lean) to at most this many CPUs and compile at most this many Lean modules at a time (0 = AFFINITY_ENGINE_CPUS or unlimited)')
     p.add_argument('--solver-seconds',type=int,default=16)
     p.add_argument('--conflicts',type=int,default=5000000,
                    help='cap CaDiCaL conflicts per query instead of a time budget (0 = use AFFINITY_ENGINE_CONFLICTS or time); default 5000000')
@@ -72,6 +74,17 @@ def main():
     p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed search receipts')
     p.add_argument('--no-cert',action='store_true',help='speed-first: trust the SAT solver and skip LRAT proof emission/checking and the Lean certificate/kernel audit')
     a=p.parse_args()
+    # CPU budget: pin this run's whole process tree and cap worker/module
+    # concurrency so the search and the Lean build never exceed the budget.
+    cpus=a.cpus or int(os.environ.get('AFFINITY_ENGINE_CPUS','0') or 0)
+    if cpus < 0:p.error('--cpus must be nonnegative')
+    if cpus: cpus=min(cpus,os.cpu_count() or cpus)
+    jobs=min(a.jobs,cpus) if cpus else a.jobs
+    if cpus:
+        try:
+            os.sched_setaffinity(0,set(range(cpus)))
+        except (AttributeError,OSError):
+            pass
     if a.solver_seconds <= 0:p.error('--solver-seconds must be positive')
     if a.jobs <= 0:p.error('--jobs must be positive')
     if a.recovery_rounds < 0:p.error('--recovery-rounds must be nonnegative')
@@ -123,7 +136,7 @@ def main():
         d.mkdir(exist_ok=False,parents=True)
         c_args=['--c-width',nc] if nc else []
         result=command('run_search.py',raw,'--a-width',na,'--b-width',nb,*c_args,'--product-bit',target,'--output-index',order,
-                '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',a.jobs,
+                '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
                 '--recovery-rounds',a.recovery_rounds,
                 '--conflicts',a.conflicts,
@@ -175,7 +188,7 @@ def main():
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
             '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],
-            '--jobs',a.jobs,'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
+            '--jobs',jobs,'--cpus',cpus,'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
     audit=replay/'lean-audit/index.json'
     if result.returncode not in (0,2) or not audit.is_file():
         result.check_returncode()

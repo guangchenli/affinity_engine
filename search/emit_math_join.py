@@ -122,8 +122,7 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
         acb='''
 private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNat (result i) := by
   rw [full,evalAppend,arith i,cEval i]
-  simp only [result,addend]
-  norm_num
+  exact (Int.natCast_add (product i) (addend i)).symm
 '''
     s_rhs='result i' if nc else 'product i'
     s_full='full' if nc else 'grouped'

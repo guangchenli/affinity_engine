@@ -60,10 +60,26 @@ def main():
     p.add_argument('--logs',type=Path,required=True)
     p.add_argument('--audit',required=True,help='Fully qualified final theorem name')
     p.add_argument('--jobs',type=int,default=3)
+    p.add_argument('--cpus',type=int,default=0,
+                   help='CPU budget: pin the build to this many cores and compile at most this many modules at a time (0 = AFFINITY_ENGINE_CPUS or unlimited)')
     p.add_argument('--seconds',type=int,default=220)
     p.add_argument('--memory-mib',type=int,default=4600)
     p.add_argument('--stack-kib',type=int,default=65536)
     a=p.parse_args()
+    # CPU budget: confine the whole build (Lean and any compiler/native_decide
+    # subprocesses) to at most ``cpus`` cores and never compile more than that
+    # many modules concurrently.
+    cpus=a.cpus or int(os.environ.get('AFFINITY_ENGINE_CPUS','0') or 0)
+    if cpus<0:
+        p.error('--cpus must be nonnegative')
+    if cpus:
+        cpus=min(cpus,os.cpu_count() or cpus)
+    workers=min(a.jobs,cpus) if cpus else a.jobs
+    if cpus:
+        try:
+            os.sched_setaffinity(0,set(range(cpus)))
+        except (AttributeError,OSError):
+            pass
     a.roots=[x.resolve()for x in a.roots];a.oleans=a.oleans.resolve();a.logs=a.logs.resolve()
     # Elan dispatches by executable name, so preserve the lean symlink.
     a.lean=a.lean.absolute()
@@ -93,7 +109,7 @@ def main():
         tmp.write_text(json.dumps(dict(entry=entry,proof_artifacts=ran,blocked=blocked,
                                       independently_audited=audited),indent=2)+'\n')
         tmp.replace(a.logs/'index.json')
-    with ThreadPoolExecutor(max_workers=a.jobs)as pool:
+    with ThreadPoolExecutor(max_workers=workers)as pool:
         active={}
         while pending or active:
             for m in sorted(list(pending)):
@@ -101,7 +117,7 @@ def main():
                 if any(d in blocked or d in ran and ran[d]['status']!='pass' for d in deps):
                     blocked[m]=deps;pending.remove(m)
                     continue
-                if len(active)>=a.jobs or any(d not in ran for d in deps):continue
+                if len(active)>=workers or any(d not in ran for d in deps):continue
                 art=a.oleans/Path(*m.split('.')).with_suffix('.olean')
                 art.parent.mkdir(exist_ok=True,parents=True)
                 # Deliberately do not trust preexisting generated theorem caches.
