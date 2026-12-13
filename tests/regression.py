@@ -33,6 +33,7 @@ CATALOG = HERE / 'regression_cases.json'
 BASELINE = HERE / 'baseline.json'
 LAYERS = ('l1', 'l2', 'l3')
 SUITE_DEFAULTS = {'fast': {'solver_seconds': 8, 'timeout': 180},
+                  'hard': {'solver_seconds': 16, 'timeout': 1800},
                   'full': {'solver_seconds': 16, 'timeout': 1200}}
 
 def load_catalog():
@@ -80,6 +81,9 @@ def build_cases(mode):
     for cid in catalog.get('corpus_fast', []):
         if cid in cases:
             cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'fast'})
+    for cid in catalog.get('corpus_hard', []):
+        if cid in cases:
+            cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'hard'})
     return [c for c in cases.values() if mode in c['tiers']]
 
 def expected_for(case, mode):
@@ -180,6 +184,7 @@ def main():
     suite = p.add_mutually_exclusive_group()
     suite.add_argument('--fast', dest='mode', action='store_const', const='fast', help='short currently-passing set (default)')
     suite.add_argument('--full', dest='mode', action='store_const', const='full', help='whole catalog including long cases')
+    suite.add_argument('--hard', dest='mode', action='store_const', const='hard', help='representative long-running cases (larger timeout)')
     p.set_defaults(mode='fast')
     p.add_argument('--expected', choices=('pass', 'fail', 'all'), default='pass',
                    help='which catalog expectation set to run (default: pass)')

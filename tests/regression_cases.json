@@ -147,11 +147,20 @@
     }
   ],
   "corpus_fast": [
-    "simple-area-p8:po0",
-    "simple-area-p27:po0",
-    "radix4-area-low:po0",
     "mac-u-2x3-c4:po0",
-    "mac-u-2x3-c4:po5"
+    "mac-u-2x3-c4:po5",
+    "mac-u-8x8-c16:po16",
+    "mac_unsigned_16x16_USP_DT_BK:po31",
+    "radix4-area-low:po0",
+    "simple-area-p27:po0",
+    "simple-area-p8:po0"
+  ],
+  "corpus_hard": [
+    "mac_unsigned_16x16_UB2_DT_RP:po31",
+    "mac_unsigned_16x16_UB2_c42_HC:po31",
+    "mac_unsigned_32x32_UB8_WT_RP:po64",
+    "mac_unsigned_32x32_USP_c42_RP:po64",
+    "mac_unsigned_64x64_USP_c42_RP:po128"
   ],
   "corpora": {
     "unsigned_mult_partial_out": {
