@@ -7,11 +7,12 @@ No solver status or simulation result here is a proof.
 from pathlib import Path
 from collections import defaultdict
 from hashlib import sha256
-import argparse, json,random
+import argparse, json
 import numpy as np
 from scipy.optimize import milp, LinearConstraint, Bounds
 from scipy.sparse import csc_matrix
 from aigio import read
+from carry_sampling import make_points as makepoints
 
 def bits(n,g,points):
  m=(1<<len(points))-1
@@ -27,11 +28,6 @@ def vec(b,v):
 
 def arr(u,n):
  return np.unpackbits(vec(u,n),bitorder='little')[:n].astype(np.int64)
-
-def makepoints(n,dim,seed):
- rng=random.Random(seed);m=(1<<n)-1
- special=[0,m,*[1<<i for i in range(n)],*[m^(1<<i) for i in range(n)]]
- return special+[rng.getrandbits(n) for _ in range(max(0,dim-len(special)))]
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('original',type=Path); p.add_argument('augmented',type=Path);p.add_argument('frontier',type=Path)

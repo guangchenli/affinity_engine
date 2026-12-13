@@ -412,7 +412,7 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_64x64_USP_c42_RP:po64": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_64x64_USP_c42_RP:po128": {
