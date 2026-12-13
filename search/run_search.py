@@ -19,7 +19,7 @@ import nocert
 def encode(x,path):
     return dict(x.encode(),path=path)
 
-def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conflicts=0):
+def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conflicts=0,connect_edges=True):
     n,raw_g,_=read(raw);m,g,_=read(front/'augmented.aig')
     assert n==m and g[:len(raw_g)]==raw_g
     F=load(front/'weighted-frontiers.json')
@@ -39,6 +39,8 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conf
                 states[d]=str(p.parent/item['path'])
                 connect.append(item)
     for item in load(roster)['exact']:
+        if not connect_edges:
+            break
         candidate=Carry.from_record(item)
         if candidate in states:
             continue
@@ -137,7 +139,16 @@ def main():
             raise
     early_closed=load(current/'result.json')['closed_by_external_screen']
     endpoint=[]
-    if not early_closed:
+    if early_closed:
+        # The terminal closed from the highest already-screened cut. Still
+        # materialize the tail index the Lean flow requires, without retrying
+        # the deferred final edge (read_route walks the screened edges that
+        # pass 1 already recorded in edges/index.json).
+        measured=monotonic()
+        final_edges(raw,front,roster,edges/'index.json',tail,[],solver,check,a.seconds,24,a.conflicts,
+                    connect_edges=False)
+        status['steps']['tail']=round(monotonic()-measured,3)
+    else:
         verifying=any(r['cut']==a.product_bit and r['width']==0
                       for r in load(edges/'index.json')['verified_up_to_screen_only'])
         if not verifying:
