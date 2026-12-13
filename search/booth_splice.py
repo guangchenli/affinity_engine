@@ -183,7 +183,7 @@ def run():
 
     def best_rows(swapped):
         recoder_width,_,_,_=operand_layout(na,nb,swapped)
-        return [(swapped,j,matches[swapped,j,True]>matches[swapped,j,False])
+        return [(swapped,j,(matches[swapped,j,True],any(e["status"]=="exact_RUP" for e in checked[swapped,j,True]))>(matches[swapped,j,False],False))
                 for j in range(row_count(model_name,recoder_width))]
 
     choices=[best_rows(swapped) for swapped in (False,True)]

@@ -113,9 +113,12 @@ def main():
         # needs a midpoint carry. The affine fit finds one, but only with a
         # substantially larger MILP budget than the first pass, so retry the
         # interiors of the widest gaps between certified exact cuts.
-        ks=sorted(c for c in known if 0<c<width)
+        ks=sorted(c for c in known if 0<c<width) or [0]
+        spans=list(zip(ks,ks[1:]))
+        if ks[-1]<width-1:
+            spans.insert(0,(ks[-1],width-1))
         gaps=[]
-        for lo,hi in zip(ks,ks[1:]):
+        for lo,hi in spans:
             span=hi-lo
             if span>=4:
                 gaps.extend(range(lo+span//3,hi-span//3+1))

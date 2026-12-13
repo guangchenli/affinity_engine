@@ -7,12 +7,12 @@ No solver status or simulation result here is a proof.
 from pathlib import Path
 from collections import defaultdict
 from hashlib import sha256
-import argparse, json
+import argparse, json, random
 import numpy as np
-from scipy.optimize import milp, LinearConstraint, Bounds
+from scipy.optimize import linprog, milp, LinearConstraint, Bounds
 from scipy.sparse import csc_matrix
 from aigio import read
-from carry_sampling import make_points as makepoints
+from carry_sampling import make_points as makepoints, special_vectors
 
 def bits(n,g,points):
  m=(1<<len(points))-1
@@ -28,6 +28,56 @@ def vec(b,v):
 
 def arr(u,n):
  return np.unpackbits(vec(u,n),bitorder='little')[:n].astype(np.int64)
+
+def lowest_output(n,g,outs):
+ first=[len(outs)+5]*(n+len(g)+1)
+ for i,l in enumerate(outs):
+  first[l//2]=min(first[l//2],i)
+ for v in range(n+len(g),n,-1):
+  for l in g[v-n-1]:
+   first[l//2]=min(first[l//2],first[v])
+ return first
+
+def make_local_fit(n,g,outs,ga,bycolumn,last):
+ first=lowest_output(n,g,outs)
+ # Keep the local LP's random-first samples separate from the global fitter.
+ points=[]
+ for seed in (190917,923106):
+  rng=random.Random(seed)
+  points.extend(rng.getrandbits(n) for _ in range(512))
+ points.extend(special_vectors(n))
+ u,mask,support=bits(n,ga,points)
+ N=len(points)
+ targets=[np.zeros(N,dtype=np.int64)]
+ for j in range(last):
+  total=targets[-1].copy()
+  for l,c in bycolumn[j]:
+   total+=c*arr(u[l//2]^(mask if l&1 else 0),N)
+  targets.append(total>>1)
+
+ def fit(k,bound):
+  y=targets[k]
+  for a,b in ((0,1),(1,2),(2,4)):
+   ids=[v for v in range(1,n+len(g)+1)
+        if not support[v]&~bound and u[v] not in (0,mask)
+        and (k-a<=first[v]<=k+b or (v<=n and first[v]>=k-16))]
+   m=len(ids)
+   if not m:continue
+   X=np.array([arr(u[v],N) for v in ids]).T
+   L=min(m,320)
+   W=np.c_[np.ones(L),X[:L],-X[:L]]
+   cost=np.r_[0.,np.tile([1. if first[v]>=k else 4. for v in ids],2)]
+   res=linprog(cost,A_eq=W,b_eq=y[:L],bounds=[(None,None)]+[(0,4)]*(2*m),
+               options={'time_limit':3.0})
+   if res.x is None:continue
+   coef=np.rint(res.x[1:m+1]-res.x[m+1:]).astype(np.int64)
+   offset=round(res.x[0])
+   if np.all(X@coef+offset==y):
+    return dict(cut=k,pool=m,status=int(res.status),samples=N,errors=0,
+                offset=offset,terms=[(2*v,int(c)) for v,c in zip(ids,coef) if c],
+                method='local-lp')
+  return None
+ return fit
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('original',type=Path); p.add_argument('augmented',type=Path);p.add_argument('frontier',type=Path)
@@ -61,6 +111,7 @@ for j in range(o.last):
   C+=arr(literal(l),N)*c; scope|=support[l//2]
  target=(target+C)>>1
  queued[j+1]=(target.copy(),scope)
+local_fit=make_local_fit(n,g,outs,ga,bycolumn,o.last)
 for k in (o.only or range(o.first,o.last+1)):
  y,bound=queued[k]
  if int(max(y))<=1 and int(min(y))>=0:
@@ -70,6 +121,9 @@ for k in (o.only or range(o.first,o.last+1)):
    l=min(aliases,key=lambda k:(support[k//2].bit_count(),k))
    row=dict(cut=k,pool=len(aliases),status=0,samples=N,errors=0,offset=l%2,terms=[(l&~1,-1 if l&1 else 1)],direct=True)
    records.append(row);print(row,flush=True);continue
+ row=local_fit(k,bound)
+ if row is not None:
+  records.append(row);print(row,flush=True);continue
  # Normalize sign through coefficients and deduplicate sampled signatures only.
  by={}
  for v in range(1,n+len(g)+1):
