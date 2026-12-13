@@ -244,55 +244,55 @@
       "tag": "acc-next-cert"
     },
     "mac_unsigned_16x16_USP_c42_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_c42_RP:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_c42_RP:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_c42_RP:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_c42_RP:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_DT_BK:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_DT_BK:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_DT_BK:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_DT_BK:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_USP_DT_BK:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po31": {
@@ -304,7 +304,7 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po15": {
@@ -324,67 +324,67 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB8_WT_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB8_WT_RP:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB8_WT_RP:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB8_WT_RP:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB8_WT_RP:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_USP_c42_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_USP_c42_RP:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_USP_c42_RP:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_USP_c42_RP:po63": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_USP_c42_RP:po64": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB2_DT_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB2_DT_RP:po32": {
@@ -396,19 +396,19 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB8_WT_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB8_WT_RP:po63": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB8_WT_RP:po64": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_64x64_USP_c42_RP:po0": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_64x64_USP_c42_RP:po64": {
