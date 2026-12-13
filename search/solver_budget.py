@@ -7,7 +7,7 @@ a hang guard and is enlarged whenever a conflict cap replaces the time budget.
 """
 import os
 
-CONFLICT_HANG_SECONDS = 600
+CONFLICT_HANG_SECONDS = int(os.environ.get('AFFINITY_ENGINE_HANG_SECONDS', '600') or '600')
 
 
 def resolve_conflicts(value, default=0):

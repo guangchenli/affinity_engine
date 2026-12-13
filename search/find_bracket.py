@@ -59,7 +59,7 @@ for k in o.cuts:
   if stress_keep:
    K=np.r_[K,np.array(stress_rows)];L=np.r_[L,VY[k][stress_keep]];U2=np.r_[U2,VY[k][stress_keep]+1]
   K=np.r_[K,obj[None,:]];L=np.r_[L,0];U2=np.r_[U2,16]
-  sol=milp(obj,integrality=np.ones(len(obj)),bounds=Bounds(np.r_[-16.,np.zeros(2*m)],np.r_[24.,np.full(2*m,2.)]),constraints=LinearConstraint(csc_matrix(K),L,U2),options={"time_limit":o.time})
+  sol=milp(obj,integrality=np.ones(len(obj)),bounds=Bounds(np.r_[-16.,np.zeros(2*m)],np.r_[24.,np.full(2*m,2.)]),constraints=LinearConstraint(csc_matrix(K),L,U2),options={"time_limit":o.time,"random_seed":0})
   if sol.x is None:break
   c=np.rint(sol.x).astype(np.int64); f=H@c
   bad=np.flatnonzero((f<y)|(f>y+1))

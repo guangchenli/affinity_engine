@@ -137,7 +137,7 @@ for k in (o.only or range(o.first,o.last+1)):
   Z=np.r_[W[selected],weights[None,:]]
   c=LinearConstraint(csc_matrix(Z),np.r_[y[selected],-np.inf],np.r_[y[selected],o.max_l1])
   res=milp(weights,integrality=np.ones(len(weights)),bounds=Bounds(lo,cap),constraints=c,
-           options={'time_limit':o.seconds,'mip_rel_gap':0.0})
+           options={'time_limit':o.seconds,'mip_rel_gap':0.0,'random_seed':0})
   if res.x is None:break
   coef=np.rint(res.x).astype(np.int64)
   bad=np.flatnonzero(W@coef!=y)

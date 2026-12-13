@@ -320,7 +320,7 @@ def local_threshold(n,g,a,T,side,b=None):
                        claims=f'value {">=" if side=="lower" else "<"} {T}')
 
 LRAT_RETRY_MIB = 512
-CONFLICT_HANG_SECONDS = 600
+CONFLICT_HANG_SECONDS = int(os.environ.get('AFFINITY_ENGINE_HANG_SECONDS', '600') or '600')
 
 
 def proof_limit_exceeded(returncode):

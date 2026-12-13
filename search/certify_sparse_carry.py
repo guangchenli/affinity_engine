@@ -5,7 +5,7 @@ from pathlib import Path
 from aigio import Builder,read
 import nocert
 
-CONFLICT_HANG_SECONDS=600
+CONFLICT_HANG_SECONDS=int(os.environ.get('AFFINITY_ENGINE_HANG_SECONDS','600') or '600')
 
 def pack(b,terms,w):
  actual=list(terms); seq=[]; H=[[]for _ in range(w+1)]
