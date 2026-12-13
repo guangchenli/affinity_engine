@@ -109,6 +109,34 @@ def main():
                         'exact':sorted(exact,key=lambda z:z['cut']),
                         'interval':sorted(interval,key=lambda z:z['cut']),
                         'qualification':'sample candidates only; not evidence of equivalence'})
+        # A long exact-edge jump (radix-2 UB2 high bits skip e.g. cuts 17..26)
+        # needs a midpoint carry. The affine fit finds one, but only with a
+        # substantially larger MILP budget than the first pass, so retry the
+        # interiors of the widest gaps between certified exact cuts.
+        ks=sorted(c for c in known if 0<c<width)
+        gaps=[]
+        for lo,hi in zip(ks,ks[1:]):
+            span=hi-lo
+            if span>=4:
+                gaps.extend(range(lo+span//3,hi-span//3+1))
+        gaps=[c for c in dict.fromkeys(gaps) if c not in known][:8]
+        if gaps:
+            gapJobs=[]
+            for i in range(0,len(gaps),max(1,len(gaps)//3)):
+                xs=gaps[i:i+max(1,len(gaps)//3)]
+                gapJobs.append((f'gap-{i}','fit_sparse_carry_ranked.py',ex+
+                    ['--last',width-1,'--only',*xs,'--pool',1500,'--omp-steps',40,
+                     '--seconds',max(a.retry_seconds,60),'--max-l1',60,'--max-coeff',4]))
+            with ThreadPoolExecutor(max_workers=max(1,min(a.jobs,3))) as pool:
+                for name,code,rs in pool.map(run,gapJobs):
+                    recovered[name]=code
+                    for x in rs:
+                        if x.get('errors')==0 and x['cut'] not in known:
+                            exact.append(x);known.add(x['cut'])
+                    atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
+                        'exact':sorted(exact,key=lambda z:z['cut']),
+                        'interval':sorted(interval,key=lambda z:z['cut']),
+                        'qualification':'sample candidates only; not evidence of equivalence'})
     return int(any(recovered.values()))
 
 if __name__=='__main__':

@@ -554,7 +554,11 @@ def main():
             opts=sorted(((x, group) for x, group in eligible if group or target.cut - x.cut <= window),
                         key=lambda item:(item[1] is None, target.cut-item[0].cut+item[0].width*3,
                                          item[0].width, -item[0].cut, item[0].terms))[:a.jobs]
-            batches = (opts[:1], opts[1:]) if opts and opts[0][1] else (opts,)
+            # Try the single most-preferred (shortest, otherwise group-backed)
+            # predecessor first; only fall back to the rest if it fails. This
+            # avoids blocking on a hard long edge when a short one already
+            # closes the target.
+            batches = (opts[:1], opts[1:])
             k = 0
             for options in batches:
                 items=[]
