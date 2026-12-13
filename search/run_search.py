@@ -123,34 +123,49 @@ def main():
     roster=cand/'candidate-roster.json'
     run('edges','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
         '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,timeout=1800)
+    verifying=any(r['cut']==a.product_bit and r['width']==0
+                  for r in load(edges/'index.json')['verified_up_to_screen_only'])
+    # A nearby terminal beats the expensive final carry edge: when the target
+    # bit's own carry is not yet established, try the terminal from the highest
+    # already-screened cut inside check_terminal's window before spending the
+    # budget on the final edge (or endpoint refinement and recovery).
+    early_closed=False
+    if not verifying:
+        current=out/'terminal'
+        try:
+            run('terminal-early','check_terminal.py',raw,front,edges/'index.json','--out',current,
+                '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode!=2 or not (current/'result.json').is_file():
+                raise
+        early_closed=load(current/'result.json')['closed_by_external_screen']
     endpoint=[]
-    if not any(r['cut']==a.product_bit and r['width']==0
-               for r in load(edges/'index.json')['verified_up_to_screen_only']):
-        if a.refine_attempts:
+    if not early_closed:
+        if not verifying and a.refine_attempts:
             run('endpoint','carry_refine.py',raw,front,roster,edges/'index.json','--out',refine,
                 '--solver',solver,'--checker',check,'--prefer-short-chain','--seconds',max(60,a.seconds),
                 '--conflicts',a.conflicts,'--attempts',a.refine_attempts,timeout=1800)
             path=refine/'index.json'
             if path.exists(): endpoint.append(path)
-    measured=monotonic()
-    final_edges(raw,front,roster,edges/'index.json',tail,endpoint,solver,check,a.seconds,24,a.conflicts)
-    status['steps']['tail']=round(monotonic()-measured,3)
-    def terminal(name):
-        current=out/'terminal'
-        if current.is_dir():
-            history=out/'terminal-attempts'
-            history.mkdir(exist_ok=True)
-            current.rename(history/name)
-        try:
-            run(name,'check_terminal.py',raw,front,tail/'index.json','--out',current,
-                '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
-        except subprocess.CalledProcessError as exc:
-            if exc.returncode!=2 or not (current/'result.json').is_file():
-                raise
-        return load(current/'result.json')['closed_by_external_screen']
+        measured=monotonic()
+        final_edges(raw,front,roster,edges/'index.json',tail,endpoint,solver,check,a.seconds,24,a.conflicts)
+        status['steps']['tail']=round(monotonic()-measured,3)
+        def terminal(name):
+            current=out/'terminal'
+            if current.is_dir():
+                history=out/'terminal-attempts'
+                history.mkdir(exist_ok=True)
+                current.rename(history/name)
+            try:
+                run(name,'check_terminal.py',raw,front,tail/'index.json','--out',current,
+                    '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
+            except subprocess.CalledProcessError as exc:
+                if exc.returncode!=2 or not (current/'result.json').is_file():
+                    raise
+            return load(current/'result.json')['closed_by_external_screen']
 
-    if not terminal('terminal') and a.recovery_rounds:
-        recover(a,out,raw,front,cand,edges,tail,refine,solver,check,run,terminal)
+        if not terminal('terminal') and a.recovery_rounds:
+            recover(a,out,raw,front,cand,edges,tail,refine,solver,check,run,terminal)
     R=out/'terminal/result.json'
     if R.exists() and load(R).get('closed_by_external_screen'):
         status['external_terminal']='screened'
