@@ -500,6 +500,9 @@ def main():
     p.add_argument('--allow-relaxed-window',action='store_true',
                    help='allow refinement-sized windows into derived unit intervals')
     p.add_argument('--extend',action='store_true',help='append new checks to an existing screened carry index')
+    p.add_argument('--exclude-cut',type=int,nargs='*',default=[],
+                   help='target cuts to defer to a later pass (e.g. the expensive final bit, '
+                        'which a nearby terminal can usually screen instead)')
     a=p.parse_args()
     if a.conflicts < 0:
         p.error('--conflicts must be nonnegative')
@@ -546,6 +549,8 @@ def main():
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         for j,target in enumerate(candidates):
             if a.extend and target in latest:
+                continue
+            if target.cut in a.exclude_cut:
                 continue
             window = max(a.max_window, MAX_REFINEMENT_WINDOW) if a.allow_relaxed_window and target in relaxed else a.max_window
             eligible = [(x, next(carry_groups(n, g, x, target), None)) for x in latest

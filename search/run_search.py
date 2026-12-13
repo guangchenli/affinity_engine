@@ -122,25 +122,31 @@ def main():
         (front/'affine.jsonl').open('a').write(augbase.read_text())
     roster=cand/'candidate-roster.json'
     run('edges','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
-        '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,timeout=1800)
-    verifying=any(r['cut']==a.product_bit and r['width']==0
-                  for r in load(edges/'index.json')['verified_up_to_screen_only'])
-    # A nearby terminal beats the expensive final carry edge: when the target
-    # bit's own carry is not yet established, try the terminal from the highest
-    # already-screened cut inside check_terminal's window before spending the
-    # budget on the final edge (or endpoint refinement and recovery).
-    early_closed=False
-    if not verifying:
-        current=out/'terminal'
-        try:
-            run('terminal-early','check_terminal.py',raw,front,edges/'index.json','--out',current,
-                '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
-        except subprocess.CalledProcessError as exc:
-            if exc.returncode!=2 or not (current/'result.json').is_file():
-                raise
-        early_closed=load(current/'result.json')['closed_by_external_screen']
+        '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,
+        '--exclude-cut',a.product_bit,timeout=1800)
+    # A nearby terminal beats the expensive final carry edge: defer the final
+    # bit to a second pass and try the terminal from the highest already-screened
+    # cut inside check_terminal's window (or endpoint refinement and recovery)
+    # before spending the budget on it.
+    current=out/'terminal'
+    try:
+        run('terminal-early','check_terminal.py',raw,front,edges/'index.json','--out',current,
+            '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode!=2 or not (current/'result.json').is_file():
+            raise
+    early_closed=load(current/'result.json')['closed_by_external_screen']
     endpoint=[]
     if not early_closed:
+        verifying=any(r['cut']==a.product_bit and r['width']==0
+                      for r in load(edges/'index.json')['verified_up_to_screen_only'])
+        if not verifying:
+            # Pass 2: chase the deferred final-bit carry with the full budget.
+            run('edges-final','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
+                '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,
+                '--extend',timeout=1800)
+            verifying=any(r['cut']==a.product_bit and r['width']==0
+                          for r in load(edges/'index.json')['verified_up_to_screen_only'])
         if not verifying and a.refine_attempts:
             run('endpoint','carry_refine.py',raw,front,roster,edges/'index.json','--out',refine,
                 '--solver',solver,'--checker',check,'--prefer-short-chain','--seconds',max(60,a.seconds),
