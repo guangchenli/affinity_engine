@@ -296,11 +296,11 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_DT_RP:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po0": {
@@ -308,19 +308,19 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po15": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po16": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po31": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB2_c42_HC:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_16x16_UB4_DT_KS:po0": {
@@ -388,7 +388,7 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB2_DT_RP:po32": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB2_DT_RP:po64": {
@@ -416,7 +416,7 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_64x64_USP_c42_RP:po128": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     }
   }
