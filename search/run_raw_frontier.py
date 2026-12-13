@@ -16,7 +16,7 @@ from time import monotonic
 
 from aigio import Builder, read
 from booth_candidates import samples, signed_eval
-from booth_splice import make_rows, parity_vector
+from booth_splice import make_rows, parity_vector, apply_repairs
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
@@ -38,28 +38,17 @@ def stage(out, name, *args, timeout=360, env=None):
                        stderr=subprocess.STDOUT, cwd=HERE, env=env)
         return round(monotonic()-t, 3)
 
-def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target, nc=0):
+def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target, nc=0, extra_rules=()):
     n, gates, outputs = read(raw)
     b = Builder(n)
     b.gates = gates[:]
     b.canon = {g: 2*(n+i+1) for i,g in enumerate(gates)}
     model = splice.get('model','radix8')
-    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'],model)
     physical = {(j,k):l for gr in splice['group_records'] if gr['status']=='exact_RUP' for j,k,l,_ in gr['group']}
-    repaired = {}
-    valid = {(j,k) for gr in repairs['group_records'] if gr['status']=='exact_RUP' for j,k,_,_ in gr['group']}
-    for item in repairs['candidates']:
-        j,k = item['row'],item['slot']
-        if (j,k) not in valid:
-            continue
-        kind,*ls = item['choice']
-        if kind == 'wire':
-            lit = ls[0]
-        elif kind == 'xor':
-            lit = b.lxor(*ls)
-        else:
-            raise ValueError(f'Unsupported recertified expression {kind}')
-        repaired[j,k] = lit
+    # Certified repairs are built before the synthesized reference rows so the
+    # repaired literals share the ids column_peel and the Lean emitter use.
+    repaired = apply_repairs(b, repairs)
+    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'],model)
     width = target+1
     before = Counter()
     mat = []
@@ -84,8 +73,10 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
                 before[col,lit]+=1
         mat.append({'row':j,'sign':sign,'reference_sign':neg,'reference_bits':row,'aliases':aliases})
     rules = [json.loads(line) for line in rules_path.read_text().splitlines() if line.strip()]
+    for path in extra_rules:
+        rules.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
     for step in trace['steps']:
-        verify_step(gates,n,step,rules[step['source_rule']])
+        verify_step(b.gates,n,step,rules[step['source_rule']])
         col=step['column']
         for lit in step['consumed']:
             if before[col,lit]<=0:
@@ -177,12 +168,26 @@ def main():
     aff=out/'affine.jsonl'
     with aff.open('w') as candidates,(out/'affine.log').open('w') as log:
         subprocess.run([str(a.affine_extractor),str(a.raw)],check=True,timeout=120,stdout=candidates,stderr=log)
+    # P0-3: expose the certified repairs to the compressor peel. Build the
+    # raw+repair graph (repairs right after the raw gates) and mine its affine
+    # rule bank, then hand both to column_peel so repaired slots are named and
+    # their local identities are available.
+    repairs=load(out/'repairs/summary.json')
+    nraw,graw,_=read(a.raw)
+    rb=Builder(nraw);rb.gates=graw[:];rb.canon={g:2*(nraw+i+1) for i,g in enumerate(graw)}
+    apply_repairs(rb,repairs)
+    repgraph=out/'repair-graph.aig';repgraph.write_bytes(rb.encode([]))
+    affrep=out/'affine-repair.jsonl'
+    with affrep.open('w') as candidates,(out/'affine-repair.log').open('w') as log:
+        subprocess.run([str(a.affine_extractor),str(repgraph)],check=True,timeout=180,stdout=candidates,stderr=log)
     trace=out/'compressors.json'
     t['compressors']=stage(out,'compressors',sys.executable,HERE/'column_peel.py',a.raw,
-                           out/'splice/summary.json',aff,'--out',trace)
+                           out/'splice/summary.json',aff,'--out',trace,
+                           '--repairs',out/'repairs/summary.json','--extra-affine',affrep)
     splice=load(out/'splice/summary.json')
-    s=make_frontier(a.raw,splice,load(out/'repairs/summary.json'),aff,
-                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit,nc)
+    s=make_frontier(a.raw,splice,repairs,aff,
+                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit,nc,
+                    extra_rules=[affrep])
     raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
     spec = (mac_unsigned(a.a_width, a.b_width, nc, a.product_bit, a.output_index) if nc
             else legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index)).validate(pi_count=n)

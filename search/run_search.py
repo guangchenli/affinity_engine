@@ -102,9 +102,24 @@ def main():
         '--affine-extractor',aff,'--model',a.model,'--conflicts',a.conflicts)
     status['model']=load(front/'summary.json')['model']
     run('candidates','run_carry_discovery.py',raw,front,'--out',cand,'--jobs',a.jobs)
+    def extract(dest,source,*flags,timeout=300):
+        with dest.open('w') as f:
+            subprocess.run([str(aff),str(source),*flags],check=True,timeout=timeout,stdout=f)
     wide=front/'affine-four.jsonl'
-    with wide.open('w') as f:
-        subprocess.run([str(aff),str(raw),'--four'],check=True,timeout=120,stdout=f)
+    extract(wide,raw,'--four')
+    # Mine local affine identities on the *augmented* frontier graph (which also
+    # carries the certified repairs and the synthesized reference rows) so the
+    # carry-edge rewriter can cancel residual terms the raw extractor misses.
+    # The augmented rules are appended to the same banks the Lean bound proofs
+    # replay, so indices agree.
+    augmented=front/'augmented.aig'
+    if augmented.exists():
+        augfour=front/'affine-aug-four.jsonl'
+        extract(augfour,augmented,'--four')
+        wide.open('a').write(augfour.read_text())
+        augbase=front/'affine-aug.jsonl'
+        extract(augbase,augmented)
+        (front/'affine.jsonl').open('a').write(augbase.read_text())
     roster=cand/'candidate-roster.json'
     run('edges','carry_edges.py',raw,front,roster,'--out',edges,'--jobs',a.jobs,
         '--solver',solver,'--extra-affine',wide,'--seconds',a.seconds,'--conflicts',a.conflicts,timeout=1800)

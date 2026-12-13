@@ -13,6 +13,30 @@ def operand_layout(na,nb,swap_operands=False):
     recoder,data=operand_roles(legacy_unsigned(na,nb,0,0),swap_operands)
     return recoder.width,data.width,recoder.bits[0].index,data.bits[0].index
 
+def apply_repairs(b, repairs):
+    """Certified two-literal repairs for slots without an existing node.
+
+    Built on ``b`` right after the raw gates so the repaired literals keep the
+    ids the peeling trace and the frontier both use (``Builder`` dedups through
+    ``canon``). Shared by the frontier builder, ``column_peel`` and the Lean row
+    emitter."""
+    repaired = {}
+    valid = {(j, k) for gr in repairs['group_records'] if gr['status'] == 'exact_RUP'
+             for j, k, _, _ in gr['group']}
+    for item in repairs['candidates']:
+        j, k = item['row'], item['slot']
+        if (j, k) not in valid:
+            continue
+        kind, *ls = item['choice']
+        if kind == 'wire':
+            lit = ls[0]
+        elif kind == 'xor':
+            lit = b.lxor(*ls)
+        else:
+            raise ValueError(f'Unsupported recertified expression {kind}')
+        repaired[j, k] = lit
+    return repaired
+
 def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
     na,nb,recoder,data=operand_layout(na,nb,swap_operands)
     W=row_width(model,nb)

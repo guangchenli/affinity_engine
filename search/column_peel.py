@@ -2,7 +2,8 @@
 import argparse, json, hashlib
 from collections import Counter,defaultdict
 from pathlib import Path
-from booth_splice import operand_layout
+from booth_splice import operand_layout, apply_repairs
+from aigio import Builder, read
 from partial_product_model import STRIDE, row_count, row_width
 
 def orient(row):
@@ -26,6 +27,7 @@ def run():
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--rule-budget',type=int,default=7000)
     p.add_argument('--extra-affine',type=Path)
+    p.add_argument('--repairs',type=Path,help='certified row repairs to expose to the peel')
     p.add_argument('--rank',choices=['column','reverse','topology','high-output','reuse','half-first'],default='column')
     a=p.parse_args()
     S=json.loads(a.splice_summary.read_text())
@@ -48,6 +50,13 @@ def run():
             for j,k,lit,_ in e['group']:
                 assert (j,k) not in selected or selected[j,k]==lit
                 selected[j,k]=lit
+    if a.repairs:
+        R=json.loads(a.repairs.read_text())
+        nraw,graw,_=read(a.aig)
+        rb=Builder(nraw); rb.gates=graw[:]
+        rb.canon={g:2*(nraw+i+1) for i,g in enumerate(graw)}
+        for (j,k),lit in apply_repairs(rb,R).items():
+            selected.setdefault((j,k),lit)
     opaque=0
     for j in range(row_count(model,na)):
         shift=stride*j; kSign=shift+stride-1
