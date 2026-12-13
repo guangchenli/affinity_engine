@@ -392,7 +392,7 @@
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB2_DT_RP:po64": {
-      "expected": "fail",
+      "expected": "pass",
       "tag": "mac-arithmicon"
     },
     "mac_unsigned_32x32_UB8_WT_RP:po0": {
