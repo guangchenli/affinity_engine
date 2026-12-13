@@ -73,6 +73,9 @@ def main():
                    help='cap CaDiCaL conflicts per query instead of a time budget (0 = use AFFINITY_ENGINE_CONFLICTS or time); default 5000000')
     p.add_argument('--refine-attempts',type=int,default=2)
     p.add_argument('--recovery-rounds',type=int,default=4,help='fallback carry-search rounds (0 disables recovery)')
+    p.add_argument('--early-terminal-seconds',type=int,default=300,
+                   help='budget for the pre-final-edge terminal; if it does not close in time, '
+                        'the deferred final edge is chased instead (default 300)')
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
     p.add_argument('--external-only',action='store_true',help='return success for the external certificate screen, not Lean')
     a=p.parse_args()
@@ -131,13 +134,19 @@ def main():
     # cut inside check_terminal's window (or endpoint refinement and recovery)
     # before spending the budget on it.
     current=out/'terminal'
+    early_closed=False
     try:
         run('terminal-early','check_terminal.py',raw,front,edges/'index.json','--out',current,
-            '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts)
+            '--solver',solver,'--checker',check,'--seconds',a.seconds,'--conflicts',a.conflicts,
+            timeout=a.early_terminal_seconds)
+        early_closed=load(current/'result.json')['closed_by_external_screen']
     except subprocess.CalledProcessError as exc:
         if exc.returncode!=2 or not (current/'result.json').is_file():
             raise
-    early_closed=load(current/'result.json')['closed_by_external_screen']
+    except subprocess.TimeoutExpired:
+        # The nearby terminal is expensive; fall through and chase the deferred
+        # final edge (pass 2) instead of paying its full cost.
+        pass
     endpoint=[]
     if early_closed:
         # The terminal closed from the highest already-screened cut. Still
