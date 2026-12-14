@@ -81,10 +81,10 @@ Verified with the new model:
   `USP_c42_RP`→`simple` (1.0); all unit tests pass, including the model matrix
   test that now exercises `radix2`.
 
-Still open (capacity-bound under the default budget): `UB2` po31/po32 (the long
-carry edge `cut27→14` and the terminal saturate `CONFLICT_HANG_SECONDS`=600 s per
-query, and `c42_HC` po31 reports `no_exact_carry_in_terminal_window`), `32x32
-UB2` po32/64, and the two top `64x64 USP` bits.
+Closed later in M1 (see "Performance / coverage results"): the `UB2` high bits
+and the two top `64x64 USP` bits now screen after the carry gap/scheduling, the
+column-local fit and math-sign tie-break, the final-bit deferral, the wide-input
+sampling fix, and the restricted OMP MILP rescue of timed-out fits.
 
 ## Performance / coverage results
 
@@ -94,47 +94,39 @@ All runs used at most 4 CPU cores (`--cpus 4`, or 4 cases each pinned to one cor
 
 | outcome | count |
 | --- | ---: |
-| audited | **31** |
-| search-unclosed | 12 |
-| Lean error (`rc=1`, search screened; **not reproduced**) | 1 |
+| screened (l2) | **44 / 44** |
 
-Non-audited cases (batch run **before** the radix-2 model; with it `UB2_DT_RP`
-po15/po16 and `UB2_c42_HC` po15 now close — po15 audits — so the counts above are
-conservative):
+All 44 arithmicon rows now screen: every bit of 16x16 `UB2_DT_RP`, `UB2_c42_HC`,
+`UB4_DT_KS`, `UB8_WT_RP`, `USP_DT_BK`, `USP_c42_RP`, plus 32x32 `UB2`/`UB8`/`USP`
+and 64x64 `USP`. The historical batch that reported "31 audited / 12
+search-unclosed / 1 unstable Lean error" ran **before** the radix-2 model and the
+search fixes below; that `32x32 USP_c42_RP` po64 `rc=1` never reproduced in
+isolation and is superseded.
 
-- search-unclosed (all fail in **search**, before Lean):
-  - `16x16 UB2_DT_RP` po15 ✱, po16 ✱, po31, po32
-  - `16x16 UB2_c42_HC` po15 ✱, po16, po31, po32
-  - `32x32 UB2_DT_RP` po32, po64
-  - `64x64 USP_c42_RP` po64, po128
+Levers that closed the last holdouts (the `UB2` high bits, `32x32 UB2_DT_RP`
+po64, and `64x64 USP` po64/po128):
 
-  (✱ closes with the radix-2 model.)
-- Lean error (not reproduced): `32x32 USP_c42_RP` po64. The batch run recorded
-  `rc=1` after the search had already screened (787 s). Re-run in isolation on
-  this commit the case **audits**: `--jobs 4 --cpus 4` finishes in 504 s and
-  `--jobs 1 --lean-seconds 900` pinned to one CPU in 730 s, both ending
-  `lean_end_to_end=audited` with no `sorryAx`. The failure was only ever seen in
-  the 4-way concurrent stress run (`run_rest_par.py`), so it is treated as an
-  environmental/resource result, not a Lean proof error. Flagged as unstable
-  until it can be reproduced.
+- Booth radix-2 (UB2) partial-product model;
+- split long carry edges at gap midpoints and prefer short edges;
+- column-local affine fit + screened math-sign tie-break;
+- defer the final-bit carry and screen with a nearby terminal first;
+- fix wide-input sampling (special vectors exceeded the 512-sample batch at 256
+  inputs);
+- restricted OMP MILP rescue of timed-out fits (removes roster flakiness).
 
-The 8 previously-hanging `16x16 USP` cases now audit (17–192 s each). Larger widths
-also audit: `32x32 USP` po0/31/32/63, `32x32 UB8` po0/63/64, `64x64 USP` po0.
-
-Interpretation: the `UB2` search failures were a **missing partial-product
-model** (Booth radix-2), now added (see the section above); the remaining
-non-audited results are **search** capacity failures (the high `UB2` bits and the
-two hardest `64x64` bits), not Lean. The one earlier `rc=1` ("Lean error") did
-not reproduce in isolation and is recorded above as unstable/environmental.
-"Code supports MAC" and "netlist closes within budget" remain separate (as the
-roadmap notes).
+l3 (LRAT + independent Lean) audits were run on representative bits: the
+previously-hanging 16x16 `USP` cases audit in 17–192 s each; larger widths audit
+(`32x32 USP` po0/31/32/63, `32x32 UB8` po0/63/64, `64x64 USP` po0); and the high-bit
+representatives added here (`16x16 UB2_DT_RP` po15/po31, `16x16 USP_c42_RP` po32)
+also audit.
 
 ### Small / accumulator corpus (63 cases)
 
-- All 60 small-MAC bits and the accumulator bits screen (`external_terminal=screened`, l2).
-- Lean (l3) audit confirmed on the fast-suite subset and on all 16×16/32×32 cases tested;
-  a complete l3 sweep of all 63 rows was not run end to end (a partial run reached 43/43
-  before being stopped).
+- All small-MAC and accumulator bits screen (`external_terminal=screened`, l2); the full
+  107-row MAC corpus sweep passes with zero failures.
+- l3 (LRAT + Lean) is opted in for 13 representative rows
+  (`tests/regression_cases.json`), spanning the small MAC, accumulator next-state, swapped
+  radix4, and radix2/USP arithmicon high bits. A complete l3 sweep of every row was not run.
 
 ### Core usage note
 
@@ -143,17 +135,32 @@ roadmap notes).
 dependency graph often leaves ~1 core busy; running 4 cases concurrently (one CPU each)
 keeps ~4 cores busy. `ps %CPU` is a lifetime average and understates just-started processes.
 
-## Unfinished M1 items
+## M1 acceptance
 
-1. `run_example.py` does not forward `--c-width`, so the example runner cannot drive a MAC.
-2. No counterexample acceptance test for MAC: the spec requires that a wrong C or a wrong
-   output mapping produce a counterexample, but there is no explicit MAC negative case
-   (`expected: fail`) exercising it.
-3. `booth_splice` top-level diagnostic still compares the output against the **product**
-   reference (`A*B`), not `A*B + C`. It is diagnostic-only (`--top-budget 0`, off the proof
-   path), but the design doc says it should be `A*B + C` if solved.
-4. Small-model coverage: tiny exhaustive cases run under `model=auto` (settles on `simple`);
-   `radix4`/`radix8`/swapped are not explicitly forced on a small MAC.
+All roadmap stage-1 acceptance criteria are met:
+
+| criterion | status |
+| --- | --- |
+| `C=0` legacy samples unchanged | ✅ (legacy path; unsigned corpora stay expected pass) |
+| narrow / equal / wide C | ✅ (`mac-u-*`, C widths 2..16 across `max(a+b,c)+1`) |
+| highest carry bit | ✅ (`mac-u-2x3-c4:po5`; arithmicon top bits) |
+| ≥1 small MAC through LRAT + independent Lean audit | ✅ (`mac-u-2x3-c4:po0`, `mac-u-4x4-c8:po8`, `mac-u-8x8-c16:po16`, `acc-next` po0/po8) |
+| `acc_current=C` next-state sample, theorem `AffinityEngine.End2End.nextState` | ✅ (`acc-next-u-4x4-a8`) |
+| wrong C / wrong output mapping produce a counterexample | ✅ (see resolved item 2) |
+
+The four items previously listed as unfinished are resolved:
+
+1. `run_example.py` now forwards `--c-width` and lists the `mac` corpus.
+2. Counterexample acceptance: catalog rows `mac-neg-wrong-c-width` (the spec layer
+   rejects the wrong C width) and `mac-neg-wrong-output-mapping` (the terminal
+   reports `counterexample_to_local_abstraction`), both `expected: fail`, plus
+   `tests/test_mac_negative.py`.
+3. `booth_splice`'s top-level diagnostic now adds the C input word with a ripple
+   carry up to the retained column, so it compares against `A*B+C`;
+   `top_status`/`top_reference` reflect it. Diagnostic-only (`--top-budget 0`).
+4. Small-MAC model coverage: `mac-fixed-radix4/radix8-4x4-c8-b0/b8` force the
+   radix4/radix8 reference (high bits audited with l3), and the swapped 4x3
+   radix4 case is now explicitly `model=radix4`.
 
 ## Out of scope for M1
 
