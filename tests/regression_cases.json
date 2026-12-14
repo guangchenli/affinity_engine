@@ -144,6 +144,40 @@
       "l3": false,
       "expected": "fail",
       "tag": "irregular-and-huge"
+    },
+    {
+      "id": "mac-neg-wrong-c-width",
+      "aig": "examples/mac/mac-u-2x3-c4.aig",
+      "a_width": 2,
+      "b_width": 3,
+      "c_width": 2,
+      "output_index": 2,
+      "product_bit": 2,
+      "model": "auto",
+      "tiers": [
+        "fast",
+        "full"
+      ],
+      "l3": false,
+      "expected": "fail",
+      "tag": "mac-negative"
+    },
+    {
+      "id": "mac-neg-wrong-output-mapping",
+      "aig": "examples/mac/mac-u-2x3-c4.aig",
+      "a_width": 2,
+      "b_width": 3,
+      "c_width": 4,
+      "output_index": 0,
+      "product_bit": 1,
+      "model": "auto",
+      "tiers": [
+        "fast",
+        "full"
+      ],
+      "l3": false,
+      "expected": "fail",
+      "tag": "mac-negative"
     }
   ],
   "corpus_fast": [
