@@ -198,6 +198,21 @@ for k in (o.only or range(o.first,o.last+1)):
   coef=np.rint(res.x).astype(np.int64)
   d=coef[1:1+len(ids)]-coef[1+len(ids):]
   row.update(errors=int(np.sum(W@coef!=y)),offset=int(coef[0]),terms=[(2*j,int(v)) for j,v in zip(ids,d) if v])
+ # Rescue a timed-out fit without displacing a validated incumbent.
+ if res.status==1 and row.get('errors')!=0 and original_pool>o.pool:
+  probe=[i for i,j in enumerate(pick) if j in best and best[j][0]<10]
+  m=len(probe)
+  if 0<m<=128:
+   cols=np.r_[0,1+np.array(probe),1+len(ids)+np.array(probe)]
+   root=milp(weights[cols],integrality=1,bounds=Bounds(lo[cols],cap[cols]),
+             constraints=LinearConstraint(c.A[:,cols],c.lb,c.ub),
+             options={'node_limit':1,'mip_rel_gap':0.0,'random_seed':0})
+   if root.success:
+    coef=np.rint(root.x).astype(np.int64)
+    if np.all(W[:,cols]@coef==y):
+     d=coef[1:1+m]-coef[1+m:]
+     row.update(pool=m,status=int(root.status),method='omp-root',errors=0,
+                offset=int(coef[0]),terms=[(2*ids[i],int(v)) for i,v in zip(probe,d) if v])
  records.append(row)
  print(row,flush=True)
 o.out.write_text(json.dumps(dict(input_sha=sha256(o.original.read_bytes()).hexdigest(),records=records,qualification='sample candidates only'),indent=2)+'\n')
