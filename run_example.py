@@ -9,7 +9,13 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parent
-CORPORA = ('unsigned_mult_partial_out',)
+CORPORA = ('unsigned_mult_partial_out', 'mac')
+
+
+def c_width_of(row):
+    """C operand width for a manifest row (0 for the legacy two-input form)."""
+    raw = (row.get('c_width') or '').strip()
+    return int(raw) if raw else 0
 
 
 def positive_int(value):
@@ -53,7 +59,8 @@ def main():
                 cases.setdefault(row['case'], {})[int(row['po_index_0_based'])] = row
     if args.list:
         for name, outputs in sorted(cases.items()):
-            ports = ', '.join(f"PO{i} = product[{row['product_bit_0_based']}]"
+            target = 'A*B+C' if any(c_width_of(row) for row in outputs.values()) else 'product'
+            ports = ', '.join(f"PO{i} = {target}[{row['product_bit_0_based']}]"
                               for i, row in sorted(outputs.items()))
             print(f'{name}: {ports}')
         return
@@ -63,17 +70,18 @@ def main():
     if name not in cases:
         parser.error(f'unknown example {args.example!r}; use --list')
     outputs = cases[name]
-    geometries = {(int(row['a_width']), int(row['b_width'])) for row in outputs.values()}
+    geometries = {(int(row['a_width']), int(row['b_width']), c_width_of(row)) for row in outputs.values()}
     if len(geometries) != 1:
         parser.error(f'{name} has inconsistent operand widths in the corpus manifest')
-    a_width, b_width = geometries.pop()
-    if a_width <= 0 or b_width <= 0:
+    a_width, b_width, c_width = geometries.pop()
+    if a_width <= 0 or b_width <= 0 or c_width < 0:
         parser.error(f'{name} has invalid operand widths in the corpus manifest')
     if any(row['signed_a'].strip().lower() != 'false' or
            row['signed_b'].strip().lower() != 'false' for row in outputs.values()):
         parser.error(f'{name} is signed; only unsigned multipliers are supported')
-    if args.product_bit is not None and not 0 <= args.product_bit < a_width + b_width:
-        parser.error(f'product bit must be in 0..{a_width + b_width - 1} for {name}')
+    result_width = max(a_width + b_width, c_width) + 1 if c_width else a_width + b_width
+    if args.product_bit is not None and not 0 <= args.product_bit < result_width:
+        parser.error(f'product bit must be in 0..{result_width - 1} for {name}')
     if args.product_bit is None:
         index = 0 if args.output_index is None else args.output_index
         if index not in outputs:
@@ -92,12 +100,14 @@ def main():
     runner = ROOT / 'search' / 'run_with_lean.py'
     out = Path(mkdtemp(prefix='affinity_engine-search.')) / 'result'
     bit = row['product_bit_0_based']
-    print(f'{name}: PO{index} = product[{bit}]', flush=True)
+    label = f'A*B+C[{bit}]' if c_width else f'product[{bit}]'
+    print(f'{name}: PO{index} = {label}', flush=True)
     extra = ['--no-cert'] if args.no_cert else []
     if args.conflicts is not None:
         extra += ['--conflicts', str(args.conflicts)]
     os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
                               '--a-width', str(a_width), '--b-width', str(b_width),
+                              *(['--c-width', str(c_width)] if c_width else []),
                               '--output-index', str(index), '--product-bit', bit, '--model', args.model,
                               '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds), *extra], env)
 
