@@ -25,7 +25,7 @@
       "b_width": 3,
       "output_index": 0,
       "product_bit": 0,
-      "model": "auto",
+      "model": "radix4",
       "tiers": [
         "fast",
         "full"
@@ -41,7 +41,7 @@
       "b_width": 3,
       "output_index": 6,
       "product_bit": 6,
-      "model": "auto",
+      "model": "radix4",
       "tiers": [
         "fast",
         "full"
@@ -178,6 +178,70 @@
       "l3": false,
       "expected": "fail",
       "tag": "mac-negative"
+    },
+    {
+      "id": "mac-fixed-radix4-4x4-c8-b0",
+      "aig": "examples/mac/mac-u-4x4-c8.aig",
+      "a_width": 4,
+      "b_width": 4,
+      "c_width": 8,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "radix4",
+      "tiers": [
+        "full"
+      ],
+      "l3": false,
+      "expected": "pass",
+      "tag": "mac-model-fixed"
+    },
+    {
+      "id": "mac-fixed-radix4-4x4-c8-b8",
+      "aig": "examples/mac/mac-u-4x4-c8.aig",
+      "a_width": 4,
+      "b_width": 4,
+      "c_width": 8,
+      "output_index": 8,
+      "product_bit": 8,
+      "model": "radix4",
+      "tiers": [
+        "full"
+      ],
+      "l3": true,
+      "expected": "pass",
+      "tag": "mac-model-fixed"
+    },
+    {
+      "id": "mac-fixed-radix8-4x4-c8-b0",
+      "aig": "examples/mac/mac-u-4x4-c8.aig",
+      "a_width": 4,
+      "b_width": 4,
+      "c_width": 8,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "radix8",
+      "tiers": [
+        "full"
+      ],
+      "l3": false,
+      "expected": "pass",
+      "tag": "mac-model-fixed"
+    },
+    {
+      "id": "mac-fixed-radix8-4x4-c8-b8",
+      "aig": "examples/mac/mac-u-4x4-c8.aig",
+      "a_width": 4,
+      "b_width": 4,
+      "c_width": 8,
+      "output_index": 8,
+      "product_bit": 8,
+      "model": "radix8",
+      "tiers": [
+        "full"
+      ],
+      "l3": true,
+      "expected": "pass",
+      "tag": "mac-model-fixed"
     }
   ],
   "corpus_fast": [
