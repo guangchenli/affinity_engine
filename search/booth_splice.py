@@ -5,7 +5,7 @@ from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import lp,selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
-from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs
+from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs, pi_literal
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -193,17 +193,31 @@ def run():
     logs=[log for model in winning for log in checked[model]]
     accepted={(j,k):lit for log in logs if log['status']=='exact_RUP' for j,k,lit,_ in log['group']}
     rows=[models[swapped,math_sign][j] for _,j,math_sign in winning]
-    ref=reference(b,na,nb,rows,a.product_bit+1,accepted,model_name,swapped)[a.product_bit]
-    # ``ref`` is the product reference; C is not part of this splice, but the
-    # simulation must still drive every circuit input (including C) so the
-    # netlist gates that consume C are evaluated with real values.
+    pref=reference(b,na,nb,rows,a.product_bit+1,accepted,model_name,swapped)
+    ref=pref[a.product_bit]
+    # The retained bit is A*B+C, so the top-level diagnostic must compare it
+    # against A*B+C, not the A*B reference alone: add the C input word with a
+    # ripple carry up to the retained column (product bits above A+B are zero).
+    if nc:
+        carry=0; top=0
+        for k in range(a.product_bit+1):
+            s,k0=b.full_adder(pref[k], pi_literal(na+nb+k) if k<nc else 0, carry)
+            carry=k0; top=s
+        diagnostic_ref=top
+    else:
+        diagnostic_ref=ref
+    # ``ref`` is the product reference; the simulation still drives every circuit
+    # input (including C) so the netlist gates that consume C are evaluated.
     P=samples(na,nb,640,0x14B8ED,nc)
     spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     mask=(1<<len(P))-1
     vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
     exp=sum((((x*y)>>a.product_bit)&1)<<k for k,(x,y,*_) in enumerate(P))
     assert vv[ref//2]^(mask if ref&1 else 0)==exp, "spliced reference failed independent multiplication simulation"
-    bad=b.lxor(O[a.output_index],ref)
+    if nc:
+        exp_c=sum((((x*y+z)>>a.product_bit)&1)<<k for k,(x,y,z,*_) in enumerate(P))
+        assert vv[diagnostic_ref//2]^(mask if diagnostic_ref&1 else 0)==exp_c, "A*B+C top reference failed independent simulation"
+    bad=b.lxor(O[a.output_index],diagnostic_ref)
     cnf(n,b.gates,bad,a.out/'top-mismatch.cnf')
     (a.out/'combined.aig').write_bytes(b.encode([O[a.output_index],ref,bad]+[e['root']for e in logs]))
     top='not_run'
@@ -221,7 +235,7 @@ def run():
                 model=model_name,model_coverage=cand.get('model_coverage',{}),
                 model_scores=[sum(matches[m] for m in ms) for ms in choices],
                 signs=[accepted.get((j,-1),s) for j,(s,_) in enumerate(rows)],group_records=logs,
-                reference_simulation=640, top_status=top)
+                reference_simulation=640, top_reference=('A*B+C' if nc else 'A*B'), top_status=top)
     (a.out/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
     print({k:report[k]for k in ('references_spliced','original_row_matches','reference_simulation','top_status')})
     print('exact groups',Counter(x['status'] for x in logs))
