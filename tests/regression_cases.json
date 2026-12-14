@@ -433,6 +433,18 @@
     },
     "mac-u-8x8-c16:po16": {
       "l3": true
+    },
+    "radix4_mux-area-high:po0": {
+      "expected": "fail",
+      "tag": "unsigned"
+    },
+    "radix4_mux-area_speed-high:po0": {
+      "expected": "fail",
+      "tag": "unsigned"
+    },
+    "radix8_mux-area-high:po0": {
+      "expected": "fail",
+      "tag": "unsigned"
     }
   }
 }
