@@ -162,7 +162,7 @@ C_{fixed}(i)=bit_k(A_{fixed}(i)\times B_{fixed}(i)).
 2. 所有采样和独立乘积自检使用同一固定后的字值；
 3. SAT/CNF/LRAT 保持无条件；
 4. Lean 的输入字和乘积 RHS 使用相同常量布局；
-5. 最终 `End2End.exact` 仍是无条件定理。
+5. 最终 `End2End.mult`（带加数时为 `End2End.mac`）仍是无条件定理。
 
 如果 alias 或 terminal 只有加入固定输入假设后才 UNSAT，则说明原始 AIG 并没有无条件实现固定后的函数，不能按本场景出具无条件定理。
 

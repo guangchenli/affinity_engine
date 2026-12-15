@@ -155,7 +155,7 @@ M0 还需把采样字构造、操作数解释和 Lean 输入字生成集中到�
 3. 保留 `product=A*B`，新增 `result=product+C`：
    `../search/emit_math_join.py:66-113`
 4. 将 `spliceMod` 的比较目标改为 grouped product terms 加 C terms。
-5. 最终 `End2End.exact` 改用 `InputSpec.result`：
+5. 最终定理由 `End2End.mult` 改用 `InputSpec.result`（带加数时即 `End2End.mac`）：
    `../search/prepare_lean.py:107-115`
 
 进位链和终端定理不需要理解 MAC：

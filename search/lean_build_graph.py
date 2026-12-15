@@ -133,9 +133,9 @@ def main():
     if ran.get(entry,{}).get('status')!='pass':return 2
     if not re.fullmatch(r'[A-Za-z0-9_.]+',a.audit):
         p.error('audit must be a fully qualified theorem name')
-    src=a.roots[0]/'AuditGeneratedExact.lean'
+    src=a.roots[0]/'AuditGenerated.lean'
     src.write_text(f'import {entry}\n#check {a.audit}\n#print axioms {a.audit}\n')
-    result=build('AuditGeneratedExact',src,None)
+    result=build('AuditGenerated',src,None)
     ran['audit']=result
     record(result['status']=='pass')
     return 0 if result['status']=='pass' else 2

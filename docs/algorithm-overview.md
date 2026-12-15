@@ -208,7 +208,7 @@ Lean 是交互式定理证明器。搜索阶段决定试哪些候选，Lean 端�
 1. **绑定图和子句。** 检查扩展图保留原始输入和门定义。新加比较器时，原来导线的含义因此可以从一个图传到另一个图。再检查 SAT 查询的门列表和 CNF 确实与目标违例根对应，并重放 LRAT。[原图前缀等价](../lean-foundation/OriginalAIG.lean) · [子句和根节点绑定](../lean-foundation/TseitinLast.lean)
 2. **核对算术一侧。** 为实际采用的别名重新生成查询和 LRAT。Lean 检查这些等式、每行的 Booth 算术或普通部分积恒等式、列压缩轨迹，以及取模后系数保持一致的事实。得到重建前沿和 $AB$ 模 $2^{k+1}$ 相等，因而目标位相等。[逐行别名证明](../search/emit_row_aliases.py) · [行算术和模结果的组合](../search/emit_math_join.py)
 3. **核对电路一侧。** 从已通过终端检查的候选向低位回溯，找到一条回到 $Q_0=0$ 的证明路径。Lean 验证路径上的整数重写、比较器、边界不等式和必要的区间细化，再结合终端定理。得到原始指定端口等于同一前沿的目标位。[读取进位路径](../search/receipt_route.py) · [组合进位与终端定理](../search/emit_weighted_chain.py)
-4. **合成并独立导入。** 在新的 Lean 模块中用等式的传递性合成 `AffinityEngine.End2End.exact`。构建器按依赖关系编译本次生成的模块，再启动单独的导入检查，确认该定理存在并记录其公理依赖。具体的可判定证书检查使用有正确性定理的布尔检查器，并通过 `native_decide` 求值。[顶层定理生成](../search/prepare_lean.py) · [构建和独立审计](../search/lean_build_graph.py)
+4. **合成并独立导入。** 在新的 Lean 模块中用等式的传递性合成 `AffinityEngine.End2End.mult`。（带加数 `C` 时该顶层定理名为 `AffinityEngine.End2End.mac`。）构建器按依赖关系编译本次生成的模块，再启动单独的导入检查，确认该定理存在并记录其公理依赖。具体的可判定证书检查使用有正确性定理的布尔检查器，并通过 `native_decide` 求值。[顶层定理生成](../search/prepare_lean.py) · [构建和独立审计](../search/lean_build_graph.py)
 
 最后的定理对任意布尔输入赋值成立，明确引用原始图的端口和从同一输入读取的两个操作数。
 

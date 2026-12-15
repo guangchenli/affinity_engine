@@ -15,7 +15,7 @@ independent Lean audit, plus a combinational `acc_current = C` next-state sample
 - **Lean certificate** with `result = product + C`: `emit_frontier_bound` mirrors C as
   extra start/finish terms, `emit_math_join` adds the C input word (`cLinear`) and
   retargets `spliceMod`/`normalized` at `result`, and `prepare_lean` names the top
-  theorem `AffinityEngine.End2End.nextState` (one-step combinational relation).
+  theorem `AffinityEngine.End2End.mac` (one-step combinational relation).
 - **Accumulator next-state sample** `examples/mac/acc-next-u-4x4-a8.aig`
   (`next_acc = A*B + acc_current`, `acc_current = C`).
 - **CPU budget** (`--cpus N`, env `AFFINITY_ENGINE_CPUS`): pins the run's whole process
@@ -75,7 +75,7 @@ Files touched: `search/partial_product_model.py`, `search/booth_candidates.py`
 Verified with the new model:
 
 - `16x16 UB2_DT_RP` po15: search now screened and **audited end to end**
-  (`lean_end_to_end=audited`, 119 modules, no `blocked`, `AffinityEngine.End2End.nextState`).
+  (`lean_end_to_end=audited`, 119 modules, no `blocked`, `AffinityEngine.End2End.mac`).
 - `16x16 UB2_DT_RP` po16 and `16x16 UB2_c42_HC` po15: search screened.
 - No regression: `UB4_DT_KS`→`radix4` (0.958), `UB8_WT_RP`→`radix8` (0.980),
   `USP_c42_RP`→`simple` (1.0); all unit tests pass, including the model matrix
@@ -150,7 +150,7 @@ All roadmap stage-1 acceptance criteria are met:
 | narrow / equal / wide C | ✅ (`mac-u-*`, C widths 2..16 across `max(a+b,c)+1`) |
 | highest carry bit | ✅ (`mac-u-2x3-c4:po5`; arithmicon top bits) |
 | ≥1 small MAC through LRAT + independent Lean audit | ✅ (`mac-u-2x3-c4:po0`, `mac-u-4x4-c8:po8`, `mac-u-8x8-c16:po16`, `acc-next` po0/po8) |
-| `acc_current=C` next-state sample, theorem `AffinityEngine.End2End.nextState` | ✅ (`acc-next-u-4x4-a8`) |
+| `acc_current=C` next-state sample, theorem `AffinityEngine.End2End.mac` | ✅ (`acc-next-u-4x4-a8`) |
 | wrong C / wrong output mapping produce a counterexample | ✅ (see resolved item 2) |
 
 The four items previously listed as unfinished are resolved:

@@ -17,7 +17,7 @@ Sources in this directory:
   budget).
 - **Accumulator next-state slices** (`acc-next-*`): combinational
   `next_acc = A*B + acc_current` with `acc_current = C`. The generated
-  end-to-end theorem is named `AffinityEngine.End2End.nextState` and marked as a
+  end-to-end theorem is named `AffinityEngine.End2End.mac` and marked as a
   one-step combinational relation. This does not prove registers, initial
   state, reset/enable or multi-cycle behaviour (see
   `docs/new_feature_accumulation.md`).

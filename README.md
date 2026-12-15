@@ -58,7 +58,7 @@ python3 run_example.py simple-area-p8 --no-cert
 
 ## 什么才算证明通过
 - `search/status.json` 的 `external_terminal: screened` 只表示外部搜索与证书预检完成。
-- 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `AffinityEngine.End2End.exact`。可查看 `lean-audit/AuditGeneratedExact.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
+- 顶层 `status.json` 的 `lean_end_to_end: audited` 才表示 Lean 构建和独立导入都通过；最终定理名为 `AffinityEngine.End2End.mult`（带加数 `C` 时为 `AffinityEngine.End2End.mac`）。可查看 `lean-audit/AuditGenerated.log`。验证不信任求解器的 UNSAT 报告，使用 Lean 中经证明的检查器与 `native_decide`。
 - `--no-cert` 模式不产生证明：搜索仅采信求解器的 UNSAT，`status.json` 的 `cert_mode` 为 `none`、`lean_end_to_end` 为 `skipped_no_cert`，不能据此认为证明通过。
 - 证明规格是 **unsigned A×B**，A、B 为任意正宽度且可以不同，一次运行验证一个保留端口对应的乘积位，支持指定第 0 至 `A+B-1` 位。程序按网表信号自动选择 Booth8、Booth4 或普通 AND 部分积，也可用 `--model radix8`、`--model radix4` 或 `--model simple` 指定参考模型。能否完成取决于具体网表和搜索预算。
 - Booth 搜索判断哪组操作数用于编码，并逐行选择按最高控制位或按负 digit 取反的表示。所选模型记录在 `search/frontier/summary.json`。

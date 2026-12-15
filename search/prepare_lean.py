@@ -112,10 +112,11 @@ def main():
     invoke('emit_math_join.py',ro/'InputSpec.lean','--fresh-input-module','FreshRawInput',
         '--a-width',na,'--b-width',nb,*c_args,'--product-bit',bit,'--model',model,*swap_args)
     top_ref='result' if nc else 'product'
-    # With an addend the theorem is the one-step combinational next-state
-    # relation next_acc = A*B + acc_current (acc_current = C); name it so it is
-    # never mistaken for a multi-cycle/temporal property.
-    top_name='nextState' if nc else 'exact'
+    # Name the theorem by the arithmetic, not by "exact"/"nextState": the plain
+    # multiplier is `mult`, and the addend case is `mac` (R = A*B + C). The mac
+    # case is a one-step combinational relation (acc_current = C), never a
+    # multi-cycle/temporal property.
+    top_name='mac' if nc else 'mult'
     top_comment=('/-- One-step combinational next-state relation: '
                  'next_acc = A * B + acc_current (the addend C is acc_current). -/\n'
                  if nc else '')
