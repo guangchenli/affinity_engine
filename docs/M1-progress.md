@@ -151,10 +151,12 @@ All roadmap stage-1 acceptance criteria are met:
 The four items previously listed as unfinished are resolved:
 
 1. `run_example.py` now forwards `--c-width` and lists the `mac` corpus.
-2. Counterexample acceptance: catalog rows `mac-neg-wrong-c-width` (the spec layer
-   rejects the wrong C width) and `mac-neg-wrong-output-mapping` (the terminal
-   reports `counterexample_to_local_abstraction`), both `expected: fail`, plus
-   `tests/test_mac_negative.py`.
+2. Counterexample acceptance: catalog rows `mac-neg-wrong-output-mapping` and
+   `mac-neg-wrong-c-claim` (same primary-input count, operands split so C is
+   misplaced; the terminal reports `counterexample_to_local_abstraction`), both
+   `expected: fail`, plus `tests/test_mac_negative.py`. A wrong C *width*
+   (`mac-neg-wrong-c-width`) is a weaker check: it fails the spec layer's
+   input-count validation before any counterexample is reached.
 3. `booth_splice`'s top-level diagnostic now adds the C input word with a ripple
    carry up to the retained column, so it compares against `A*B+C`;
    `top_status`/`top_reference` reflect it. Diagnostic-only (`--top-budget 0`).

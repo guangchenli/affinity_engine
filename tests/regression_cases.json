@@ -242,6 +242,23 @@
       "l3": true,
       "expected": "pass",
       "tag": "mac-model-fixed"
+    },
+    {
+      "id": "mac-neg-wrong-c-claim",
+      "aig": "examples/mac/mac-u-4x4-c8.aig",
+      "a_width": 4,
+      "b_width": 8,
+      "c_width": 4,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "auto",
+      "tiers": [
+        "fast",
+        "full"
+      ],
+      "l3": false,
+      "expected": "fail",
+      "tag": "mac-negative"
     }
   ],
   "corpus_fast": [
