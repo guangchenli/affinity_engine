@@ -15,7 +15,9 @@ proceed without touching one another.
 import hashlib
 import json
 import random
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Tuple
 
 SPEC_VERSION = 1
@@ -206,6 +208,176 @@ def mac_unsigned(a_width, b_width, c_width, result_bit, output_index):
     return InputSpec(a, b, c, max(a_width + b_width, c_width) + 1, result_bit, output_index)
 
 
+def operand_literals(operand):
+    """The AIG literals of an operand's bits, LSB-first (PI literal or 0/1)."""
+    return [operand.pu_literal(k) for k in range(operand.width)]
+
+
+_OPERAND_NAMES = ('a', 'b', 'c')
+_FIXED_RE = re.compile(r'^(a|b|c):(\d+)=([01])$')
+_SPEC_FIELDS = {'spec_version', 'semantics', 'result_width', 'result_bit',
+                'output_index', 'a', 'b', 'c'}
+_OPERAND_FIELDS = {'width', 'signed', 'bits'}
+_BIT_FIELDS = {'kind', 'index', 'value'}
+
+
+def parse_fixed_assignment(text):
+    """Parse one ``OP:BIT=VAL`` fixed-bit assignment (for example ``a:0=0``)."""
+    match = _FIXED_RE.match(str(text).strip())
+    if not match:
+        raise ValueError(
+            f'malformed fixed assignment {text!r}; '
+            'expected OP:BIT=VAL with OP in a/b/c and VAL in 0/1')
+    return match.group(1), int(match.group(2)), int(match.group(3))
+
+
+def _coerce_fixed_items(fixed):
+    items = []
+    for item in fixed:
+        if isinstance(item, str):
+            items.append(parse_fixed_assignment(item))
+            continue
+        try:
+            name, bit, value = item
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f'malformed fixed assignment {item!r}') from exc
+        items.append((str(name), int(bit), int(value)))
+    return items
+
+
+def _fixed_picks(items, widths):
+    picks = {}
+    for name, bit, value in items:
+        if name not in _OPERAND_NAMES:
+            raise ValueError(f'unknown operand {name!r}; expected one of a/b/c')
+        if value not in (0, 1):
+            raise ValueError(f'fixed value for {name}:{bit} must be 0 or 1, got {value!r}')
+        if name not in widths:
+            raise ValueError(f'cannot fix {name}:{bit}: operand {name} is absent from the specification')
+        if not 0 <= bit < widths[name]:
+            raise ValueError(f'{name}:{bit} is outside the {name} operand width {widths[name]}')
+        if (name, bit) in picks:
+            raise ValueError(f'duplicate fixed assignment for {name}:{bit}')
+        picks[name, bit] = value
+    return picks
+
+
+def _replace_fixed(spec, picks):
+    def rebuild(name, operand):
+        bits = tuple(BitSource.const(picks[name, k]) if (name, k) in picks else operand.bits[k]
+                     for k in range(operand.width))
+        return Operand(operand.width, operand.signed, bits)
+    return InputSpec(rebuild('a', spec.a), rebuild('b', spec.b),
+                     rebuild('c', spec.c) if spec.c is not None else None,
+                     spec.result_width, spec.result_bit, spec.output_index,
+                     spec.semantics, spec.spec_version)
+
+
+def apply_fixed_bits(spec, assignments):
+    """Return ``spec`` with the listed operand bits tied to constants.
+
+    ``assignments`` is a sequence of ``OP:BIT=VAL`` strings or
+    ``(operand, bit, value)`` tuples. Unknown operands, out-of-range bits,
+    values other than 0/1, an absent addend, and duplicate or contradictory
+    positions are all rejected.
+    """
+    widths = {'a': spec.a.width, 'b': spec.b.width}
+    if spec.c is not None:
+        widths['c'] = spec.c.width
+    return _replace_fixed(spec, _fixed_picks(_coerce_fixed_items(assignments), widths))
+
+
+def fixed_unsigned(a_width, b_width, fixed, c_width=None,
+                   result_bit=None, output_index=0, layout='keep'):
+    """Unsigned ``A*B (+ C)`` with some operand bits tied to constants.
+
+    ``fixed`` is a sequence of ``OP:BIT=VAL`` strings or ``(operand, bit, value)``
+    tuples. ``layout`` is ``keep`` (PI numbering unchanged, tied positions remain
+    unused inputs, ``n == a_width+b_width+c_width``) or ``compact`` (tied inputs
+    removed and the remaining free inputs numbered LSB-first over A|B|C). Logical
+    widths, result width and result bit are preserved.
+    """
+    if a_width <= 0 or b_width <= 0:
+        raise ValueError('operand widths must be positive')
+    if c_width is not None and c_width <= 0:
+        raise ValueError('addend width must be positive')
+    if layout not in ('keep', 'compact'):
+        raise ValueError(f'unknown layout {layout!r}')
+    widths = {'a': a_width, 'b': b_width}
+    if c_width is not None:
+        widths['c'] = c_width
+    picks = _fixed_picks(_coerce_fixed_items(fixed), widths)
+    result_width = (max(a_width + b_width, c_width) + 1) if c_width else a_width + b_width
+    bit = result_width - 1 if result_bit is None else int(result_bit)
+    if not 0 <= bit < result_width:
+        raise ValueError(f'result bit {bit} is outside result width {result_width}')
+    if output_index < 0:
+        raise ValueError('output_index must be nonnegative')
+    operands = {}
+    if layout == 'keep':
+        starts = {'a': 0, 'b': a_width, 'c': a_width + b_width}
+        for name, width in widths.items():
+            operands[name] = Operand.contiguous(width, False, starts[name])
+        spec = InputSpec(operands['a'], operands['b'], operands.get('c'),
+                         result_width, bit, int(output_index))
+        return _replace_fixed(spec, picks)
+    counter = 0
+    for name, width in widths.items():
+        bits = []
+        for k in range(width):
+            if (name, k) in picks:
+                bits.append(BitSource.const(picks[name, k]))
+            else:
+                bits.append(BitSource.pi(counter))
+                counter += 1
+        operands[name] = Operand(width, False, tuple(bits))
+    return InputSpec(operands['a'], operands['b'], operands.get('c'),
+                     result_width, bit, int(output_index))
+
+
+def _reject_unknown(obj, allowed, what):
+    if not isinstance(obj, dict):
+        raise ValueError(f'{what} must be a JSON object')
+    unknown = sorted(set(obj) - allowed)
+    if unknown:
+        raise ValueError(f'unknown {what} field(s): {unknown}')
+
+
+def _duplicate_key_hook(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError(f'duplicate JSON key {key!r}')
+        seen[key] = value
+    return seen
+
+
+def load_input_spec(path, strict=True):
+    """Load a canonical ``InputSpec`` JSON document (``InputSpec.obj()``).
+
+    A path or an object exposing ``read_text`` is accepted. In strict mode unknown
+    fields and duplicate JSON keys are rejected, so an external
+    ``good``/``constraints``/fixed-assumption object cannot be silently accepted
+    as an unconditional specification.
+    """
+    text = path.read_text() if hasattr(path, 'read_text') else Path(path).read_text()
+    obj = json.loads(text, object_pairs_hook=_duplicate_key_hook)
+    if strict:
+        _reject_unknown(obj, _SPEC_FIELDS, 'input spec')
+        for name in ('a', 'b', 'c'):
+            operand = obj.get(name)
+            if operand is None:
+                continue
+            _reject_unknown(operand, _OPERAND_FIELDS, f'operand {name}')
+            for bit in operand.get('bits', []) or []:
+                _reject_unknown(bit, _BIT_FIELDS, f'operand {name} bit')
+    try:
+        spec = InputSpec.from_obj(obj)
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f'malformed input spec: {exc}') from exc
+    return spec.validate()
+
+
 def operand_roles(spec, swap_operands=False):
     """The (recoder, data) operands for the Booth layout, honoring a swap."""
     return (spec.b, spec.a) if swap_operands else (spec.a, spec.b)
@@ -283,6 +455,30 @@ def pack_operand_inputs(spec, values, pi_count):
                 assigned[bit.index] |= marker
                 vectors[bit.index] |= b << s
     return vectors
+
+
+def sample_batch(spec, count, seed, pi_count):
+    """Sampled assignments with the specification's fixed bits held constant.
+
+    Returns ``(assignments, operand_values, packed_vectors)`` all derived from one
+    shared assignment list. ``assignments`` covers every physical input
+    ``0..pi_count-1`` (including inputs the specification never references);
+    ``operand_values`` interprets each operand (fixed bits and signedness);
+    ``packed_vectors[i]`` is the LSB-first bit-vector of physical input ``i`` over
+    the ``count`` samples, the form the AIG simulator consumes.
+    """
+    if pi_count is None:
+        raise ValueError('sample_batch needs the AIG primary-input count')
+    if count <= 0:
+        raise ValueError('sample count must be positive')
+    spec.validate(pi_count=pi_count)
+    assignments = sample_assignments(spec, count, seed, pi_count=pi_count)
+    values = [tuple(operand_value(op, a) for op in spec.operands()) for a in assignments]
+    vectors = [0] * pi_count
+    for sample, assignment in enumerate(assignments):
+        for index in range(pi_count):
+            vectors[index] |= (assignment[index] & 1) << sample
+    return assignments, values, vectors
 
 
 def expected_result_bits(spec, count, seed):

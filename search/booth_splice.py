@@ -87,7 +87,8 @@ def parity_vector(spec,p,size=None):
     if isinstance(spec,tuple):
         spec=legacy_unsigned(spec[0],spec[1],0,0)
     if size is None:
-        size=spec.pi_indices()[-1]+1
+        indices=spec.pi_indices()
+        size=indices[-1]+1 if indices else 0
     return pack_operand_inputs(spec,p,size)
 
 def solve_group(b,n,group,out,solver,checker,budget,conflicts=0):
