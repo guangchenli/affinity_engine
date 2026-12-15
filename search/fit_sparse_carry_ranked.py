@@ -68,7 +68,7 @@ def make_local_fit(n,g,outs,ga,bycolumn,last):
    W=np.c_[np.ones(L),X[:L],-X[:L]]
    cost=np.r_[0.,np.tile([1. if first[v]>=k else 4. for v in ids],2)]
    res=linprog(cost,A_eq=W,b_eq=y[:L],bounds=[(None,None)]+[(0,4)]*(2*m),
-               options={'time_limit':3.0})
+               options={'maxiter':100000,'simplex_dual_edge_weight_strategy':'dantzig'})
    if res.x is None:continue
    coef=np.rint(res.x[1:m+1]-res.x[m+1:]).astype(np.int64)
    offset=round(res.x[0])
@@ -198,8 +198,10 @@ for k in (o.only or range(o.first,o.last+1)):
   coef=np.rint(res.x).astype(np.int64)
   d=coef[1:1+len(ids)]-coef[1+len(ids):]
   row.update(errors=int(np.sum(W@coef!=y)),offset=int(coef[0]),terms=[(2*j,int(v)) for j,v in zip(ids,d) if v])
- # Rescue a timed-out fit without displacing a validated incumbent.
- if res.status==1 and row.get('errors')!=0 and original_pool>o.pool:
+ # Rescue a fit that produced no sample-exact candidate -- whether the MILP
+ # stopped on its time limit or finished with a sub-optimal incumbent -- so the
+ # candidate set does not depend on whether a wall-clock timeout happened.
+ if row.get('errors')!=0 and original_pool>o.pool:
   probe=[i for i,j in enumerate(pick) if j in best and best[j][0]<10]
   m=len(probe)
   if 0<m<=128:
