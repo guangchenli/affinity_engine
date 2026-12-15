@@ -6,7 +6,7 @@ from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
 from input_spec import (pi_literal, legacy_unsigned, mac_unsigned, sample_operands,
-                        pack_operand_inputs, operand_roles)
+                        pack_operand_inputs, operand_roles, load_input_spec, proof_identity)
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -130,7 +130,8 @@ def cnf(n,g,r,path):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('aig',type=Path);p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('aig',type=Path);p.add_argument('--input-spec',type=Path)
+    p.add_argument('--a-width',type=int);p.add_argument('--b-width',type=int)
     p.add_argument('--c-width',type=int,help='addend width for R = A*B + C (default: none)')
     p.add_argument('--samples',type=int,default=384);p.add_argument('--out',type=Path,required=True)
     p.add_argument('--sat-budget',type=int,default=0);p.add_argument('--solver',type=Path)
@@ -140,12 +141,23 @@ def main():
     p.add_argument('--model',choices=('auto',*MODELS),default='radix8')
     p.add_argument('--product-bit',type=int)
     args=p.parse_args()
-    n,G,O=read(args.aig);na,nb,nc=args.a_width,args.b_width,args.c_width or 0
-    assert na+nb+nc==n and na>0 and nb>0 and args.samples>0
-    result_width=max(na+nb,nc)+1 if nc else na+nb
+    n,G,O=read(args.aig)
+    if args.input_spec:
+        spec=load_input_spec(args.input_spec).validate(pi_count=n)
+    else:
+        if args.a_width is None or args.b_width is None:
+            p.error('pass --input-spec or --a-width and --b-width')
+        na_w,nb_w,nc_w=args.a_width,args.b_width,args.c_width or 0
+        if not (na_w>0 and nb_w>0 and nc_w>=0 and na_w+nb_w+nc_w==n):
+            p.error('operand widths disagree with the AIG input count')
+        spec=mac_unsigned(na_w,nb_w,nc_w,args.product_bit or 0,0) if nc_w else legacy_unsigned(na_w,nb_w,args.product_bit or 0,0)
+    na,nb=spec.a.width,spec.b.width;nc=spec.c.width if spec.c else 0
+    args.product_bit=spec.result_bit
+    if args.samples<=0:
+        p.error('--samples must be positive')
+    result_width=spec.result_width
     if args.product_bit is not None and not 0<=args.product_bit<result_width:
         p.error('--product-bit is outside the result width')
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     P=samples(spec,args.samples,0x239031,n)+samples(spec,args.samples,0xFE49827,n)
     mask=(1<<len(P))-1
     words=pack_operand_inputs(spec,P,n)
@@ -224,11 +236,13 @@ def main():
                     else:row['status']='SAT' if res.returncode==10 else 'solver_failed'
                 except subprocess.TimeoutExpired:row['status']='timeout'
             row['obligation']=str(a.relative_to(args.out))
-    book= {'original_sha256':hashlib.sha256(args.aig.read_bytes()).hexdigest(),'inputs':n,'outputs':O,
+    raw_sha=hashlib.sha256(args.aig.read_bytes()).hexdigest()
+    book= {'original_sha256':raw_sha,'inputs':n,'outputs':O,
            'sampling_assignments':len(P) if isinstance(P,list) else 2*args.samples,
            'candidates':candidates,'swapped_candidates':swapped,
            **({'c_width':nc} if nc else {}),
-           'model':model,'model_coverage':{name:value[0] for name,value in models.items()}}
+           'model':model,'model_coverage':{name:value[0] for name,value in models.items()},
+           'spec':spec.obj(),**proof_identity(raw_sha,spec)}
     (args.out/'results.json').write_text(json.dumps(book,indent=2)+'\n')
     from collections import Counter
     print('feature families',Counter(c['feature'][2] if c['feature'][0]=='row' else 'triple' for c in candidates))

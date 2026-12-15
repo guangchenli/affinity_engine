@@ -3,7 +3,7 @@ import argparse, json, hashlib
 from collections import Counter,defaultdict
 from pathlib import Path
 from booth_splice import operand_layout, apply_repairs
-from input_spec import legacy_unsigned, mac_unsigned
+from input_spec import legacy_unsigned, mac_unsigned, InputSpec
 from aigio import Builder, read
 from partial_product_model import STRIDE, row_count, row_width
 
@@ -32,8 +32,11 @@ def run():
     p.add_argument('--rank',choices=['column','reverse','topology','high-output','reuse','half-first'],default='column')
     a=p.parse_args()
     S=json.loads(a.splice_summary.read_text())
-    na_w,nb_w=S['input_widths'];nc_w=S.get('c_width',0)
-    spec=mac_unsigned(na_w,nb_w,nc_w,0,0) if nc_w else legacy_unsigned(na_w,nb_w,0,0)
+    if 'spec' in S:
+        spec=InputSpec.from_obj(S['spec'])
+    else:
+        na_w,nb_w=S['input_widths'];nc_w=S.get('c_width',0)
+        spec=mac_unsigned(na_w,nb_w,nc_w,0,0) if nc_w else legacy_unsigned(na_w,nb_w,0,0)
     recoder,data=operand_layout(spec,S.get('swap_operands',False))
     na,nb=recoder.width,data.width
     model=S.get('model','radix8')

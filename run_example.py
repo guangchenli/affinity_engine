@@ -42,8 +42,12 @@ def main():
                         help='cap CaDiCaL conflicts per query instead of a time budget (0 = time); '
                              'default: the search default (5000000), pass 0 for the time budget')
     parser.add_argument('--jobs', type=positive_int, default=4, help='parallel jobs (default: 4)')
-    parser.add_argument('--model', choices=('auto', 'radix8', 'radix4', 'simple'), default='auto',
+    parser.add_argument('--model', choices=('auto', 'radix2', 'radix8', 'radix4', 'simple'), default='auto',
                         help='partial product model (default: detect from the AIG)')
+    parser.add_argument('--fixed', action='append', default=[], metavar='OP:BIT=VAL',
+                        help='tie an operand bit to a constant, e.g. --fixed a:0=0 (repeatable)')
+    parser.add_argument('--layout', choices=('keep', 'compact'), default='keep',
+                        help='primary-input layout for --fixed (default: keep)')
     parser.add_argument('--no-cert', action='store_true',
                         help='speed-first: trust the SAT solver; skip LRAT proofs and the Lean certificate/kernel audit')
     args = parser.parse_args()
@@ -105,11 +109,15 @@ def main():
     extra = ['--no-cert'] if args.no_cert else []
     if args.conflicts is not None:
         extra += ['--conflicts', str(args.conflicts)]
+    fixed_args = [x for f in args.fixed for x in ('--fixed', f)]
+    if args.fixed:
+        fixed_args += ['--layout', args.layout]
     os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
                               '--a-width', str(a_width), '--b-width', str(b_width),
                               *(['--c-width', str(c_width)] if c_width else []),
                               '--output-index', str(index), '--product-bit', bit, '--model', args.model,
-                              '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds), *extra], env)
+                              '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds),
+                              *fixed_args, *extra], env)
 
 
 if __name__ == '__main__':

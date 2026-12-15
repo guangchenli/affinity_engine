@@ -9,7 +9,8 @@ from hashlib import sha256
 from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
-from input_spec import legacy_unsigned, mac_unsigned, proof_identity, identity_matches
+from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, identity_matches,
+                        load_input_spec, fixed_unsigned, InputSpec)
 import nocert
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parent
@@ -58,6 +59,11 @@ def main():
     p.add_argument('--a-width',type=int,help='width of input operand A (default: 32 for a new search)')
     p.add_argument('--b-width',type=int,help='width of input operand B (default: 32 for a new search)')
     p.add_argument('--c-width',type=int,help='width of the addend C for R = A*B + C (default: none, a plain multiplier)')
+    p.add_argument('--input-spec',type=Path,help='canonical InputSpec JSON (fixed or sparse operand layouts)')
+    p.add_argument('--fixed',action='append',default=[],metavar='OP:BIT=VAL',
+                   help='tie an operand bit to a constant, e.g. --fixed a:0=0 (repeatable)')
+    p.add_argument('--layout',choices=('keep','compact'),default='keep',
+                   help='primary-input layout for --fixed (default: keep the original PI numbering)')
     p.add_argument('--product-bit',type=int,metavar='N',help='product/result bit to prove (default: the top bit)')
     p.add_argument('--output-index',type=int,help='zero-based AIG output index (default: 0)')
     p.add_argument('--jobs',type=int,default=4)
@@ -103,39 +109,73 @@ def main():
         return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
     if a.resume_lean:
         saved=json.loads((search_out/'frontier/summary.json').read_text())
-        na,nb=saved['input_widths']
-        nc=saved.get('c_width')
-        target=saved['product_bit']
-        order=saved['output_index']
+        if 'spec' in saved:
+            request=InputSpec.from_obj(saved['spec'])
+        else:
+            na,nb=saved['input_widths']
+            nc=saved.get('c_width')
+            target=saved['product_bit'];order=saved['output_index']
+            request=make_request(na,nb,nc,target,order)
+        na,nb=request.a.width,request.b.width
+        nc=request.c.width if request.c else None
+        target=request.result_bit;order=request.output_index
+        if a.input_spec and load_input_spec(a.input_spec).canonical_json()!=request.canonical_json():
+            p.error('the supplied --input-spec does not match the saved search')
+        if a.fixed and fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)\
+                .canonical_json()!=request.canonical_json():
+            p.error('the supplied --fixed does not match the saved search')
         if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
-                a.c_width not in (None,nc) or
-                a.product_bit not in (None,target) or a.output_index not in (None,order)):
+                (a.c_width is not None and a.c_width!=nc) or
+                (a.product_bit is not None and a.product_bit!=target) or
+                (a.output_index is not None and a.output_index!=order)):
             p.error('operand widths or output selection do not match the saved search')
         if a.model not in ('auto',saved.get('model','radix8')):
             p.error('partial product model does not match the saved search')
-        request=make_request(na,nb,nc,target,order)
         if not identity_matches(saved,raw_sha,request):
             p.error('the saved search was built for a different proof specification')
     else:
-        na=32 if a.a_width is None else a.a_width
-        nb=32 if a.b_width is None else a.b_width
-        nc=a.c_width
-        top=max(na+nb,nc)+1-1 if nc else na+nb-1
-        target=top if a.product_bit is None else a.product_bit
-        order=0 if a.output_index is None else a.output_index
-        request=make_request(na,nb,nc,target,order)
+        if a.input_spec:
+            if (a.a_width is not None or a.b_width is not None or a.c_width is not None
+                    or a.product_bit is not None or a.output_index is not None or a.fixed):
+                p.error('--input-spec cannot be combined with --a-width/--b-width/--c-width/--product-bit/--output-index/--fixed')
+            request=load_input_spec(a.input_spec)
+            na,nb=request.a.width,request.b.width
+            nc=request.c.width if request.c else None
+            target=request.result_bit;order=request.output_index
+        elif a.fixed:
+            if a.a_width is None or a.b_width is None:
+                p.error('--fixed requires explicit --a-width and --b-width')
+            na,nb,nc=a.a_width,a.b_width,a.c_width
+            top=max(na+nb,nc or 0)+1-1 if nc else na+nb-1
+            target=top if a.product_bit is None else a.product_bit
+            order=0 if a.output_index is None else a.output_index
+            request=fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)
+        else:
+            na=32 if a.a_width is None else a.a_width
+            nb=32 if a.b_width is None else a.b_width
+            nc=a.c_width
+            top=max(na+nb,nc)+1-1 if nc else na+nb-1
+            target=top if a.product_bit is None else a.product_bit
+            order=0 if a.output_index is None else a.output_index
+            request=make_request(na,nb,nc,target,order)
     n,_,outputs=read(raw)
-    request=request.validate(pi_count=n)
-    inputs=na+nb+(nc or 0)
+    try:
+        request=request.validate(pi_count=n)
+    except ValueError as exc:
+        p.error(str(exc))
     cw=({'c_width':nc} if nc else {})
-    if n!=inputs or not 0<=order<len(outputs):
-        p.error(f'expected {inputs} inputs for {na} × {nb}{" + C" if nc else ""} and an output index present in the AIG')
+    if a.input_spec or a.fixed:
+        if not 0<=order<len(outputs):
+            p.error('output index is not present in the AIG')
+    elif n!=na+nb+(nc or 0) or not 0<=order<len(outputs):
+        p.error(f'expected {na+nb+(nc or 0)} inputs for {na} × {nb}{" + C" if nc else ""} and an output index present in the AIG')
     if not 0<=target<request.result_width:
-        p.error(f'result bit must be in 0..{request.result_width-1} for {na} × {nb}{" + C" if nc else ""}')
+        p.error(f'result bit must be in 0..{request.result_width-1}')
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
-        c_args=['--c-width',nc] if nc else []
-        result=command('run_search.py',raw,'--a-width',na,'--b-width',nb,*c_args,'--product-bit',target,'--output-index',order,
+        spec_path=d/'input-spec.json'
+        spec_path.write_text(request.canonical_json()+'\n')
+        result=command('run_search.py',raw,'--input-spec',spec_path,
                 '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',jobs,
                 '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
                 '--recovery-rounds',a.recovery_rounds,

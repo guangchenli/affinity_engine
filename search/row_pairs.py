@@ -8,7 +8,7 @@ from collections import defaultdict
 from aigio import Builder, read
 from booth_candidates import samples, signed_eval
 from booth_splice import make_rows, parity_vector, solve_group
-from input_spec import legacy_unsigned, mac_unsigned
+from input_spec import legacy_unsigned, mac_unsigned, InputSpec
 from partial_product_model import STRIDE
 
 def main():
@@ -25,12 +25,15 @@ def main():
     a=p.parse_args()
     cfg=json.loads(a.prior.read_text())
     assert cfg['original_sha256']==hashlib.sha256(a.aig.read_bytes()).hexdigest()
-    wa,wb=cfg['input_widths'];nc=cfg.get('c_width',0)
     n,g,_=read(a.aig)
     b=Builder(n)
     b.gates=g[:]
     b.canon={k:2*(n+i+1) for i,k in enumerate(g)}
-    spec=mac_unsigned(wa,wb,nc,0,0) if nc else legacy_unsigned(wa,wb,0,0)
+    if 'spec' in cfg:
+        spec=InputSpec.from_obj(cfg['spec']).validate(pi_count=n)
+    else:
+        wa,wb=cfg['input_widths'];nc=cfg.get('c_width',0)
+        spec=mac_unsigned(wa,wb,nc,0,0) if nc else legacy_unsigned(wa,wb,0,0)
     model=cfg.get('model','radix8')
     rows=make_rows(b,spec,cfg.get('swap_operands',False),cfg.get('math_sign_rows',[]),model)
     P=samples(spec,640,0x9ea33577,n)+samples(spec,640,0x2373eb92,n)

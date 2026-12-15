@@ -5,7 +5,8 @@ from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
-from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs
+from input_spec import (legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs,
+                        load_input_spec, proof_identity)
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -123,18 +124,30 @@ def solve_group(b,n,group,out,solver,checker,budget,conflicts=0):
 def run():
     p=argparse.ArgumentParser()
     p.add_argument('aig',type=Path);p.add_argument('candidates',type=Path)
-    p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--input-spec',type=Path)
+    p.add_argument('--a-width',type=int);p.add_argument('--b-width',type=int)
     p.add_argument('--c-width',type=int,help='addend width for R = A*B + C (default: none)')
     p.add_argument('--solver',type=Path,required=True);p.add_argument('--rup-checker',type=Path,required=True)
-    p.add_argument('--out',type=Path,required=True);p.add_argument('--output-index',type=int,default=0)
-    p.add_argument('--product-bit',type=int,required=True);p.add_argument('--group-budget',type=int,default=8)
+    p.add_argument('--out',type=Path,required=True);p.add_argument('--output-index',type=int)
+    p.add_argument('--product-bit',type=int);p.add_argument('--group-budget',type=int,default=8)
     p.add_argument('--conflicts',type=int,default=None,
                    help='cap CaDiCaL conflicts per query instead of time (0 = use AFFINITY_ENGINE_CONFLICTS; else time)')
     p.add_argument('--top-budget',type=int,default=30);p.add_argument('--groups',type=int,default=64)
     a=p.parse_args()
-    na,nb,nc=a.a_width,a.b_width,a.c_width or 0
-    n,G,O=read(a.aig);assert n==na+nb+nc
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    n,G,O=read(a.aig)
+    if a.input_spec:
+        spec=load_input_spec(a.input_spec).validate(pi_count=n)
+    else:
+        if a.a_width is None or a.b_width is None or a.product_bit is None:
+            p.error('pass --input-spec or --a-width, --b-width and --product-bit')
+        na_w,nb_w,nc_w=a.a_width,a.b_width,a.c_width or 0
+        if na_w+nb_w+nc_w!=n:
+            p.error('operand widths disagree with the AIG input count')
+        order=0 if a.output_index is None else a.output_index
+        spec=(mac_unsigned(na_w,nb_w,nc_w,a.product_bit,order) if nc_w
+              else legacy_unsigned(na_w,nb_w,a.product_bit,order))
+    a.product_bit=spec.result_bit;a.output_index=spec.output_index
+    na,nb=spec.a.width,spec.b.width;nc=spec.c.width if spec.c else 0
     digest=hashlib.sha256(a.aig.read_bytes()).hexdigest()
     cand=json.loads(a.candidates.read_text())
     assert cand['original_sha256']==digest and cand['outputs']==O
@@ -232,13 +245,15 @@ def run():
                 top='UNSAT_solver_only' if rc==20 else ('SAT'if rc==10 else 'solver_failed')
             except subprocess.TimeoutExpired:top='timeout'
     report=dict(original_sha256=digest,input_widths=[na,nb],**({'c_width':nc} if nc else {}),original_output=O[a.output_index],product_bit=a.product_bit,
+                output_index=a.output_index,
                 references_spliced=sum(k>=0 for _,k in accepted),
                 original_row_matches=sum(sum(k>=0 for _,k,_,_ in grouped[m]) for m in winning),
                 swap_operands=swapped,math_sign_rows=math_rows,
                 model=model_name,model_coverage=cand.get('model_coverage',{}),
                 model_scores=[sum(matches[m] for m in ms) for ms in choices],
                 signs=[accepted.get((j,-1),s) for j,(s,_) in enumerate(rows)],group_records=logs,
-                reference_simulation=640, top_reference=('A*B+C' if nc else 'A*B'), top_status=top)
+                reference_simulation=640, top_reference=('A*B+C' if nc else 'A*B'), top_status=top,
+                spec=spec.obj(),**proof_identity(digest,spec))
     (a.out/'summary.json').write_text(json.dumps(report,indent=2)+'\n')
     print({k:report[k]for k in ('references_spliced','original_row_matches','reference_simulation','top_status')})
     print('exact groups',Counter(x['status'] for x in logs))

@@ -20,7 +20,7 @@ from booth_splice import make_rows, parity_vector, apply_repairs
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
-from input_spec import (legacy_unsigned, mac_unsigned, proof_identity,
+from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, load_input_spec,
                         result_bit_value, sample_assignments)
 
 HERE = Path(__file__).resolve().parent
@@ -144,11 +144,12 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('raw',type=Path); p.add_argument('--a-width',type=int,required=True)
-    p.add_argument('--b-width',type=int,required=True); p.add_argument('--c-width',type=int,
+    p.add_argument('raw',type=Path); p.add_argument('--input-spec',type=Path)
+    p.add_argument('--a-width',type=int); p.add_argument('--b-width',type=int)
+    p.add_argument('--c-width',type=int,
                      help='addend width for R = A*B + C (default: none)')
-    p.add_argument('--product-bit',type=int,required=True)
-    p.add_argument('--output-index',type=int,default=0)
+    p.add_argument('--product-bit',type=int)
+    p.add_argument('--output-index',type=int)
     p.add_argument('--solver',type=Path,required=True); p.add_argument('--affine-extractor',type=Path,required=True)
     p.add_argument('--checker',type=Path,default=HERE/'screen_rup.py')
     p.add_argument('--model',choices=('auto',*MODELS),default='auto')
@@ -158,24 +159,34 @@ def main():
     a=p.parse_args()
     for prop in ('raw','solver','affine_extractor','checker','out'):
         setattr(a,prop,getattr(a,prop).resolve())
-    nc=a.c_width or 0
-    if a.a_width<=0 or a.b_width<=0 or nc<0:
-        p.error('operand widths must be positive')
-    result_width=max(a.a_width+a.b_width,nc)+1 if nc else a.a_width+a.b_width
-    if not 0<=a.product_bit<result_width:
-        p.error('result bit is outside the declared arithmetic width')
     n,_,po=read(a.raw)
-    if n != a.a_width+a.b_width+nc or not 0<=a.output_index<len(po):
-        p.error('operand width or output selection disagrees with AIG')
+    if a.input_spec:
+        spec=load_input_spec(a.input_spec).validate(pi_count=n)
+    else:
+        if a.a_width is None or a.b_width is None or a.product_bit is None:
+            p.error('pass --input-spec or --a-width, --b-width and --product-bit')
+        nc_w=a.c_width or 0
+        if a.a_width<=0 or a.b_width<=0 or nc_w<0 or a.a_width+a.b_width+nc_w!=n:
+            p.error('operand widths disagree with the AIG input count')
+        order=0 if a.output_index is None else a.output_index
+        spec=(mac_unsigned(a.a_width,a.b_width,nc_w,a.product_bit,order) if nc_w
+              else legacy_unsigned(a.a_width,a.b_width,a.product_bit,order))
+    target=spec.result_bit; order=spec.output_index
+    if not 0<=target<spec.result_width:
+        p.error('result bit is outside the declared arithmetic width')
+    if not 0<=order<len(po):
+        p.error('output selection disagrees with AIG')
     out=a.out
     out.mkdir(parents=True,exist_ok=False)
-    layout=['--a-width',a.a_width,'--b-width',a.b_width]+(['--c-width',nc] if nc else [])
+    spec_path=out/'input-spec.json'
+    spec_path.write_text(spec.canonical_json()+'\n')
+    spec_flags=['--input-spec',str(spec_path)]
     t={}
     t['signatures']=stage(out,'signatures',sys.executable,HERE/'booth_candidates.py',a.raw,
-                         *layout,'--model',a.model,'--product-bit',a.product_bit,'--conflicts',a.conflicts,'--out',out/'candidates')
+                         *spec_flags,'--model',a.model,'--conflicts',a.conflicts,'--out',out/'candidates')
     t['splice']=stage(out,'splice',sys.executable,HERE/'booth_splice.py',a.raw,out/'candidates/results.json',
-                     *layout,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,'--product-bit',a.product_bit,
-                     '--output-index',a.output_index,'--conflicts',a.conflicts,'--out',out/'splice')
+                     *spec_flags,'--solver',a.solver,'--rup-checker',a.checker,'--top-budget',0,
+                     '--conflicts',a.conflicts,'--out',out/'splice')
     t['repair']=stage(out,'repair',sys.executable,HERE/'row_pairs.py',a.raw,out/'splice/summary.json',
                       '--solver',a.solver,'--check',a.checker,'--conflicts',a.conflicts,'--out',out/'repairs')
     aff=out/'affine.jsonl'
@@ -199,14 +210,12 @@ def main():
                            '--repairs',out/'repairs/summary.json','--extra-affine',affrep)
     splice=load(out/'splice/summary.json')
     raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
-    spec = (mac_unsigned(a.a_width, a.b_width, nc, a.product_bit, a.output_index) if nc
-            else legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index)).validate(pi_count=n)
     s=make_frontier(a.raw,splice,repairs,aff,
-                    load(trace),out,spec,a.output_index,a.product_bit,
+                    load(trace),out,spec,order,target,
                     extra_rules=[affrep])
-    s.update(original_sha256=raw_sha, output_index=a.output_index,
-             input_widths=[a.a_width,a.b_width],**({'c_width':nc} if nc else {}),
-             product_bit=a.product_bit, stage_wall_seconds=t,
+    s.update(original_sha256=raw_sha, output_index=order,
+             input_widths=[spec.a.width,spec.b.width],**({'c_width':spec.c.width} if spec.c else {}),
+             product_bit=target, stage_wall_seconds=t,
              swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
              model=splice['model'],model_coverage=splice['model_coverage'],
              spec=spec.obj(), **proof_identity(raw_sha, spec),
