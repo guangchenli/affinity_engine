@@ -25,6 +25,11 @@ CASES = [
     ('a3set', 4, 3, ['a:3=1'], 5),
     ('b0-a3', 4, 3, ['b:0=0', 'a:3=1'], 6),
     ('a-const', 4, 3, ['a:0=0', 'a:1=1', 'a:2=0', 'a:3=1'], 5),
+    # Larger / higher-bit cases (slow tier): wider operands and the top retained bit.
+    ('a0fixed-8x8', 8, 8, ['a:0=0'], 15),
+    ('a7set-8x8', 8, 8, ['a:7=1'], 15),
+    ('a0fixed-16x16', 16, 16, ['a:0=0'], 31),
+    ('b0-a15-16x16', 16, 16, ['b:0=0', 'a:15=1'], 31),
 ]
 
 

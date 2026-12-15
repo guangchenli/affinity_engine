@@ -47,6 +47,34 @@
       "tag": "fixed-bits-const"
     },
     {
+      "id": "fixed-simple-8x8-a0-b15",
+      "aig": "examples/fixed_bits/and-8x8-a0fixed-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-bits-8x8"
+    },
+    {
+      "id": "fixed-msb-8x8-a7-b15",
+      "aig": "examples/fixed_bits/and-8x8-a7set-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-a7set-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "simple", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-bits-8x8-msb"
+    },
+    {
+      "id": "fixed-simple-16x16-a0-b31",
+      "aig": "examples/fixed_bits/and-16x16-a0fixed-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-bits-16x16"
+    },
+    {
+      "id": "fixed-hard-16x16-b0-a15-b31",
+      "aig": "examples/fixed_bits/and-16x16-b0-a15-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-b0-a15-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-bits-hard"
+    },
+    {
       "id": "irr-radix4-4x3-swapped-b0",
       "aig": "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig",
       "a_width": 4,

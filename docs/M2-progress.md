@@ -51,8 +51,10 @@ stays out of scope.
   — fixed LSB/middle/MSB, values 0/1, over `MODELS × swap × math-sign`.
 - `tests/test_constant_cli.py` — `--input-spec` closing run, wrong spec unprovable,
   resume rejection, contradictory/conflicting flags rejected.
-- `tests/regression_cases.json` — `fixed-simple-4x3-a0-b5` and
-  `fixed-const-a-4x3-b5` (l2 + l3 opt-in), plus `examples/fixed_bits/`.
+- `tests/regression_cases.json` — 4×3 `fixed-simple-4x3-a0-b5` / `fixed-const-a-4x3-b5`
+  (fast, l2 + l3), 8×8 / 16×16 `fixed-simple-*-*` (full, l3 opt-in), and the hard
+  `fixed-hard-16x16-b0-a15-b31` (`hard`, expected fail). Corpus in `examples/fixed_bits/`
+  spans 4×3 (result width 7) to 16×16 (result width 32).
 
 ## Reproduce
 

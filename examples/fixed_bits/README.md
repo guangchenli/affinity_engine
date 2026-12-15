@@ -9,6 +9,15 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
 - `and-4x3-b0-a3.aig` + `spec-b0-a3.json` — B[0]=0, A[3]=1 (PO6 = product[6]).
 - `and-4x3-a-const.aig` + `spec-a-const.json` — the whole A operand is constant
   (`A = 0b1010`), so the product is a constant multiple of B.
+- `and-8x8-a0fixed-8x8.aig` / `and-8x8-a7set-8x8.aig` — 8×8, top product bit 15,
+  with A[0]=0 / A[7]=1 (fixed MSB).
+- `and-16x16-a0fixed-16x16.aig` — 16×16, top bit 31, A[0]=0 (passes LRAT + Lean).
+- `and-16x16-b0-a15-16x16.aig` — 16×16, top bit 31, B[0]=0 **and** A[15]=1. This is a
+  deliberately hard case: it does **not** close within the default 5,000,000-conflict
+  budget (`no_exact_carry_in_terminal_window`), and is cataloged `expected: fail`.
+
+Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 16×16 (result width 32,
+30–31 free inputs).
 
 Regenerate the files (needs `PYTHONPATH=search`):
 

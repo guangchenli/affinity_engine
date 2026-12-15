@@ -62,5 +62,66 @@
     "inputs": 3,
     "spec_sha256": "4ae0bee28f0e8eed500000b5633ef3ddab6ae6d5f5412edbd4081d0bca3284e4",
     "input_sha256": "25ea105beb093fac1c7a0e6b8ec4d9f8e1f51ef24718065bd08ca29b310c8e15"
+  },
+  {
+    "tag": "a0fixed-8x8",
+    "aig": "and-8x8-a0fixed-8x8.aig",
+    "spec": "spec-a0fixed-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "fixed": [
+      "a:0=0"
+    ],
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 15,
+    "spec_sha256": "4818b4d4b9cb9b02c661e271ffbb6ec8d049804e27b61b1effa96c74c23aab6a",
+    "input_sha256": "b57adc98ab2d6cfd1ad260e1e8735b48a0bf9f3da4dcc48b403a1ebb8ba92a07"
+  },
+  {
+    "tag": "a7set-8x8",
+    "aig": "and-8x8-a7set-8x8.aig",
+    "spec": "spec-a7set-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "fixed": [
+      "a:7=1"
+    ],
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 15,
+    "spec_sha256": "aff66008e0f82cbb5829319612875a9934d63ab0690168fc6426f10015a85d76",
+    "input_sha256": "7846d64c93241163d723e1487e1eabc22dfbffd04ece6e10b530d1da0bce8492"
+  },
+  {
+    "tag": "a0fixed-16x16",
+    "aig": "and-16x16-a0fixed-16x16.aig",
+    "spec": "spec-a0fixed-16x16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "fixed": [
+      "a:0=0"
+    ],
+    "product_bit": 31,
+    "result_width": 32,
+    "inputs": 31,
+    "spec_sha256": "ac5a7189d27a61657b8d63b65d57ad29c251a6c36b797e166b96e1537656c958",
+    "input_sha256": "0550c7f5ad9bd8510d50292b7e404bf2e3e12bdc2e8b951d37dfab5f92f66f25"
+  },
+  {
+    "tag": "b0-a15-16x16",
+    "aig": "and-16x16-b0-a15-16x16.aig",
+    "spec": "spec-b0-a15-16x16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "fixed": [
+      "b:0=0",
+      "a:15=1"
+    ],
+    "product_bit": 31,
+    "result_width": 32,
+    "inputs": 30,
+    "spec_sha256": "31ca289c927b37473eba5941879f098a85ecfe0c52829b2683407edb1a53d971",
+    "input_sha256": "7996e123eeeef68119edc35eaeacb4dc996af9e348818987373be850ae79998d"
   }
 ]
