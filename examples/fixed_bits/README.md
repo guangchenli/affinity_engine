@@ -12,12 +12,19 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
 - `and-8x8-a0fixed-8x8.aig` / `and-8x8-a7set-8x8.aig` — 8×8, top product bit 15,
   with A[0]=0 / A[7]=1 (fixed MSB).
 - `and-16x16-a0fixed-16x16.aig` — 16×16, top bit 31, A[0]=0 (passes LRAT + Lean).
-- `and-16x16-b0-a15-16x16.aig` — 16×16, top bit 31, B[0]=0 **and** A[15]=1. This is a
-  deliberately hard case: it does **not** close within the default 5,000,000-conflict
-  budget (`no_exact_carry_in_terminal_window`), and is cataloged `expected: fail`.
+- `and-32x32-a0fixed-32x32.aig` — 32×32, top bit 63, A[0]=0 (passes LRAT + Lean).
+- `and-16x16-b0-a15-16x16.aig` / `and-32x32-a31set-32x32.aig` — 16×16 / 32×32 top
+  bit with two fixed bits incl. the top operand bit. Deliberately hard: they do
+  **not** close within the default 5,000,000-conflict budget
+  (`no_exact_carry_in_terminal_window`), cataloged `expected: fail`.
+- `and-8x8-radix4-*` / `and-8x8-radix8-*` / `and-16x16-radix8-*` — Booth-model
+  netlists with a fixed A bit (incl. a fixed MSB). Search-level (`--no-cert`);
+  the certified (LRAT + Lean) path for fixed bits is `simple`-only.
+- `and-8x8-mac-radix8-*` / `and-16x16-mac-simple-*` — MAC `A*B + C` with a fixed
+  A bit. Search-level (`--no-cert`).
 
-Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 16×16 (result width 32,
-30–31 free inputs).
+Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 32×32 (result width
+64, 63 free inputs), across `simple`, `radix4`, `radix8` and MAC structures.
 
 Regenerate the files (needs `PYTHONPATH=search`):
 

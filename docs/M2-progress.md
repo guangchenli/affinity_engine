@@ -52,9 +52,11 @@ stays out of scope.
 - `tests/test_constant_cli.py` — `--input-spec` closing run, wrong spec unprovable,
   resume rejection, contradictory/conflicting flags rejected.
 - `tests/regression_cases.json` — 4×3 `fixed-simple-4x3-a0-b5` / `fixed-const-a-4x3-b5`
-  (fast, l2 + l3), 8×8 / 16×16 `fixed-simple-*-*` (full, l3 opt-in), and the hard
-  `fixed-hard-16x16-b0-a15-b31` (`hard`, expected fail). Corpus in `examples/fixed_bits/`
-  spans 4×3 (result width 7) to 16×16 (result width 32).
+  (fast, l2 + l3); 8×8 / 16×16 / 32×32 `fixed-simple-*` and Booth/MAC `fixed-radix*` /
+  `fixed-mac-*` cases (full; l3 opt-in for the simple ones); and the hard
+  `fixed-hard-16x16-b0-a15-b31` / `fixed-hard-32x32-a31-b63` (`hard`, expected fail).
+  Corpus in `examples/fixed_bits/` spans 4×3 to 32×32 over `simple`, `radix4`, `radix8`
+  and MAC structures.
 
 ## Reproduce
 

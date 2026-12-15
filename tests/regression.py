@@ -136,7 +136,7 @@ def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None,
     else:
         cmd += ['--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
                 '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit'])]
-    if case.get('c_width'):
+    if case.get('c_width') and not case.get('input_spec'):
         cmd += ['--c-width', str(case['c_width'])]
     if cpus:
         cmd += ['--cpus', str(cpus)]

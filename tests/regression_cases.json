@@ -75,6 +75,63 @@
       "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-bits-hard"
     },
     {
+      "id": "fixed-simple-32x32-a0-b63",
+      "aig": "examples/fixed_bits/and-32x32-a0fixed-32x32.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed-32x32.json",
+      "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-bits-32x32"
+    },
+    {
+      "id": "fixed-hard-32x32-a31-b63",
+      "aig": "examples/fixed_bits/and-32x32-a31set-32x32.aig",
+      "input_spec": "examples/fixed_bits/spec-a31set-32x32.json",
+      "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
+      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-bits-32x32-hard"
+    },
+    {
+      "id": "fixed-radix4-a0-8x8-b15",
+      "aig": "examples/fixed_bits/and-8x8-radix4-a0-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-radix4-a0-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "radix4", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-booth"
+    },
+    {
+      "id": "fixed-radix8-a0-8x8-b15",
+      "aig": "examples/fixed_bits/and-8x8-radix8-a0-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-radix8-a0-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "radix8", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-booth"
+    },
+    {
+      "id": "fixed-radix8-a0-16x16-b31",
+      "aig": "examples/fixed_bits/and-16x16-radix8-a0-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-radix8-a0-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "radix8", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-booth"
+    },
+    {
+      "id": "fixed-radix8-msb-16x16-b31",
+      "aig": "examples/fixed_bits/and-16x16-radix8-msb-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-radix8-msb-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "radix8", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-booth-msb"
+    },
+    {
+      "id": "fixed-mac-radix8-a0-8x8-c8-b15",
+      "aig": "examples/fixed_bits/and-8x8-mac-radix8-a0-8x8-c8.aig",
+      "input_spec": "examples/fixed_bits/spec-mac-radix8-a0-8x8-c8.json",
+      "a_width": 8, "b_width": 8, "c_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "radix8", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-mac"
+    },
+    {
+      "id": "fixed-mac-simple-a0-16x16-c16-b31",
+      "aig": "examples/fixed_bits/and-16x16-mac-simple-a0-16x16-c16.aig",
+      "input_spec": "examples/fixed_bits/spec-mac-simple-a0-16x16-c16.json",
+      "a_width": 16, "b_width": 16, "c_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-mac"
+    },
+
+    {
       "id": "irr-radix4-4x3-swapped-b0",
       "aig": "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig",
       "a_width": 4,

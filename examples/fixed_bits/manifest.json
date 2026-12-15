@@ -5,9 +5,11 @@
     "spec": "spec-a0fixed.json",
     "a_width": 4,
     "b_width": 3,
+    "c_width": 0,
     "fixed": [
       "a:0=0"
     ],
+    "model": "simple",
     "product_bit": 5,
     "result_width": 7,
     "inputs": 6,
@@ -20,9 +22,11 @@
     "spec": "spec-a3set.json",
     "a_width": 4,
     "b_width": 3,
+    "c_width": 0,
     "fixed": [
       "a:3=1"
     ],
+    "model": "simple",
     "product_bit": 5,
     "result_width": 7,
     "inputs": 6,
@@ -35,10 +39,12 @@
     "spec": "spec-b0-a3.json",
     "a_width": 4,
     "b_width": 3,
+    "c_width": 0,
     "fixed": [
       "b:0=0",
       "a:3=1"
     ],
+    "model": "simple",
     "product_bit": 6,
     "result_width": 7,
     "inputs": 5,
@@ -51,12 +57,14 @@
     "spec": "spec-a-const.json",
     "a_width": 4,
     "b_width": 3,
+    "c_width": 0,
     "fixed": [
       "a:0=0",
       "a:1=1",
       "a:2=0",
       "a:3=1"
     ],
+    "model": "simple",
     "product_bit": 5,
     "result_width": 7,
     "inputs": 3,
@@ -69,9 +77,11 @@
     "spec": "spec-a0fixed-8x8.json",
     "a_width": 8,
     "b_width": 8,
+    "c_width": 0,
     "fixed": [
       "a:0=0"
     ],
+    "model": "simple",
     "product_bit": 15,
     "result_width": 16,
     "inputs": 15,
@@ -84,9 +94,11 @@
     "spec": "spec-a7set-8x8.json",
     "a_width": 8,
     "b_width": 8,
+    "c_width": 0,
     "fixed": [
       "a:7=1"
     ],
+    "model": "simple",
     "product_bit": 15,
     "result_width": 16,
     "inputs": 15,
@@ -99,9 +111,11 @@
     "spec": "spec-a0fixed-16x16.json",
     "a_width": 16,
     "b_width": 16,
+    "c_width": 0,
     "fixed": [
       "a:0=0"
     ],
+    "model": "simple",
     "product_bit": 31,
     "result_width": 32,
     "inputs": 31,
@@ -114,14 +128,152 @@
     "spec": "spec-b0-a15-16x16.json",
     "a_width": 16,
     "b_width": 16,
+    "c_width": 0,
     "fixed": [
       "b:0=0",
       "a:15=1"
     ],
+    "model": "simple",
     "product_bit": 31,
     "result_width": 32,
     "inputs": 30,
     "spec_sha256": "31ca289c927b37473eba5941879f098a85ecfe0c52829b2683407edb1a53d971",
     "input_sha256": "7996e123eeeef68119edc35eaeacb4dc996af9e348818987373be850ae79998d"
+  },
+  {
+    "tag": "a0fixed-32x32",
+    "aig": "and-32x32-a0fixed-32x32.aig",
+    "spec": "spec-a0fixed-32x32.json",
+    "a_width": 32,
+    "b_width": 32,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "simple",
+    "product_bit": 63,
+    "result_width": 64,
+    "inputs": 63,
+    "spec_sha256": "ae54ced9496d114b7352b7e8d94bee065440da2cf7a12f99cfa3f77eb9143a10",
+    "input_sha256": "318f2c93df5a929fd79f30bf05e93388d3774af4cf958830514e6a1c05f5230c"
+  },
+  {
+    "tag": "a31set-32x32",
+    "aig": "and-32x32-a31set-32x32.aig",
+    "spec": "spec-a31set-32x32.json",
+    "a_width": 32,
+    "b_width": 32,
+    "c_width": 0,
+    "fixed": [
+      "a:31=1"
+    ],
+    "model": "simple",
+    "product_bit": 63,
+    "result_width": 64,
+    "inputs": 63,
+    "spec_sha256": "aa3676b5a29dd962faf1ae6e0f0b4e9262cdf22069e598fb676cced9bbff8dfe",
+    "input_sha256": "a3c6ade1a4a4c218342085c621d69dee755478dd71e8fbab1a56fa824461c63c"
+  },
+  {
+    "tag": "radix4-a0-8x8",
+    "aig": "and-8x8-radix4-a0-8x8.aig",
+    "spec": "spec-radix4-a0-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "radix4",
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 15,
+    "spec_sha256": "4818b4d4b9cb9b02c661e271ffbb6ec8d049804e27b61b1effa96c74c23aab6a",
+    "input_sha256": "91a34d3c16d8d35e66f40de8e1b244574837c84a89494d88451a7f20140c498c"
+  },
+  {
+    "tag": "radix8-a0-8x8",
+    "aig": "and-8x8-radix8-a0-8x8.aig",
+    "spec": "spec-radix8-a0-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "radix8",
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 15,
+    "spec_sha256": "4818b4d4b9cb9b02c661e271ffbb6ec8d049804e27b61b1effa96c74c23aab6a",
+    "input_sha256": "878b9336c08f4e2c831cdef6fc8723b594e5c85add5e44346a65dc2a1a938e72"
+  },
+  {
+    "tag": "radix8-a0-16x16",
+    "aig": "and-16x16-radix8-a0-16x16.aig",
+    "spec": "spec-radix8-a0-16x16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "radix8",
+    "product_bit": 31,
+    "result_width": 32,
+    "inputs": 31,
+    "spec_sha256": "ac5a7189d27a61657b8d63b65d57ad29c251a6c36b797e166b96e1537656c958",
+    "input_sha256": "ecb2aae73be43ac11276368d499ad4f646edfe1aa9dfde651b56a497e794c4fd"
+  },
+  {
+    "tag": "radix8-msb-16x16",
+    "aig": "and-16x16-radix8-msb-16x16.aig",
+    "spec": "spec-radix8-msb-16x16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "c_width": 0,
+    "fixed": [
+      "a:15=1"
+    ],
+    "model": "radix8",
+    "product_bit": 31,
+    "result_width": 32,
+    "inputs": 31,
+    "spec_sha256": "930a85584fcea037a029d0104c9620502568db49c9875a478794a1e4a7efab9f",
+    "input_sha256": "ac9d257b26f6dc30620554eb8cea8ade9ace6a206b9b08b21e502d604df8e877"
+  },
+  {
+    "tag": "mac-radix8-a0-8x8-c8",
+    "aig": "and-8x8-mac-radix8-a0-8x8-c8.aig",
+    "spec": "spec-mac-radix8-a0-8x8-c8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 8,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "radix8",
+    "product_bit": 15,
+    "result_width": 17,
+    "inputs": 23,
+    "spec_sha256": "850ec4435f6a5ff63cc46905ef695e519c51ff6c934668fb303473e350eb569b",
+    "input_sha256": "a96a67b262130fa2669479a35acc600b767dbbe7efa70e6b601941cd675769a2"
+  },
+  {
+    "tag": "mac-simple-a0-16x16-c16",
+    "aig": "and-16x16-mac-simple-a0-16x16-c16.aig",
+    "spec": "spec-mac-simple-a0-16x16-c16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "c_width": 16,
+    "fixed": [
+      "a:0=0"
+    ],
+    "model": "simple",
+    "product_bit": 31,
+    "result_width": 33,
+    "inputs": 47,
+    "spec_sha256": "0d6775522d10423facbdf473836d4993d11750e5c1d615305327238d8be78eaa",
+    "input_sha256": "d9c2bb6e8869ccf91b0c7a4a7c2e258429c256df5bc45da69363a5ea1deaae7e"
   }
 ]
