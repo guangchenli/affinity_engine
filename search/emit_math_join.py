@@ -25,8 +25,10 @@ def main():
         p.error(f'product bit must be in 0..{result_width-1}')
     if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')
-    recoder_width,data_width,x_offset,_=operand_layout(a.a_width,a.b_width,a.swap_operands)
     spec=legacy_unsigned(a.a_width,a.b_width,0,0)
+    recoder,data=operand_layout(spec,a.swap_operands)
+    recoder_width,data_width=recoder.width,data.width
+    x_offset=recoder.bits[0].index
     product_words=lean_input_word(spec.a.bits[0].index,spec.a.width)+' * '+lean_input_word(spec.b.bits[0].index,spec.b.width)
     n=row_count(a.model,recoder_width)
     stride=STRIDE[a.model]

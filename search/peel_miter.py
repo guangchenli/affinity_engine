@@ -39,11 +39,12 @@ def run():
     n,G,O=read(q.aig); book=json.loads(q.splice_summary.read_text())
     assert book['original_sha256']==hashlib.sha256(q.aig.read_bytes()).hexdigest()
     na,nb=book['input_widths'];nc=book.get('c_width',0);assert na+nb+nc==n
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     h=json.loads(q.peel.read_text());m=[json.loads(x)for x in q.affine.read_text().splitlines()if x.strip()]
     bound=book['product_bit']+1
     b=Builder(n);b.gates=G[:];b.canon={x:2*(n+j+1) for j,x in enumerate(G)}
     model=book.get('model','radix8')
-    rows=make_rows(b,na,nb,book.get('swap_operands',False),book.get('math_sign_rows',[]),model); fixed={}
+    rows=make_rows(b,spec,book.get('swap_operands',False),book.get('math_sign_rows',[]),model); fixed={}
     for group in book['group_records']:
         if group['status']=='exact_RUP':
             for j,k,l,_ in group['group']:fixed[j,k]=l
@@ -81,8 +82,7 @@ def run():
             if c:heap[i+1].append(c)
     r=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:bound])[-1]
     sig=book['original_output']
-    P=samples(na,nb,900,287386,nc)
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    P=samples(spec,900,287386,n)
     mask=(1<<len(P))-1
     vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
     exp=sum((((a*b+(rest[0] if nc else 0))>>(bound-1))&1)<<i

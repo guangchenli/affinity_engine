@@ -10,6 +10,7 @@ from build_simple_examples import check_outputs
 from emit_edge_bound import finite_threshold_body
 from booth_candidates import signed_eval
 from booth_splice import make_rows, parity_vector, reference
+from input_spec import fixed_unsigned, legacy_unsigned, operand_value
 from partial_product_model import MODELS
 
 
@@ -28,6 +29,7 @@ class PartialProductTest(unittest.TestCase):
     def test_unsigned_products_for_each_model_and_operand_order(self):
         widths = 4, 3
         n = sum(widths)
+        spec = legacy_unsigned(*widths, 0, 0)
         inputs = list(product(range(1 << widths[0]), range(1 << widths[1])))
         mask = (1 << len(inputs)) - 1
         expected = [sum((((x * y) >> k) & 1) << j for j, (x, y) in enumerate(inputs))
@@ -36,11 +38,36 @@ class PartialProductTest(unittest.TestCase):
             with self.subTest(model=model, swapped=swapped, negative_digits=negative_digits):
                 builder = Builder(n)
                 math_rows = range(n) if negative_digits else ()
-                rows = make_rows(builder, *widths, swapped, math_rows, model)
-                outputs = reference(builder, *widths, rows, n, {}, model, swapped)
-                values = signed_eval(n, builder.gates, parity_vector(widths, inputs, n), mask)
+                rows = make_rows(builder, spec, swapped, math_rows, model)
+                outputs = reference(builder, spec, rows, n, {}, model, swapped)
+                values = signed_eval(n, builder.gates, parity_vector(spec, inputs, n), mask)
                 observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
                 self.assertEqual(observed, expected)
+
+    def test_tied_positions_for_each_model_swap_and_math_sign(self):
+        cases = [['a:0=0'], ['a:0=1'], ['a:3=0'], ['a:3=1'],
+                 ['b:1=0'], ['b:1=1'], ['a:0=0', 'a:3=1', 'b:1=0']]
+        for fixed in cases:
+            spec = fixed_unsigned(4, 3, fixed, layout='compact')
+            n = len(spec.pi_indices())
+            bound = 7
+            inputs = list(product((0, 1), repeat=n))
+            mask = (1 << len(inputs)) - 1
+            vectors = [sum(a[i] << s for s, a in enumerate(inputs)) for i in range(n)]
+            operands = [tuple(operand_value(op, dict(enumerate(a))) for op in spec.operands())
+                        for a in inputs]
+            expected = [sum((((x * y) >> k) & 1) << s for s, (x, y) in enumerate(operands))
+                        for k in range(bound)]
+            for model, swapped, negative_digits in product(MODELS, (False, True), (False, True)):
+                with self.subTest(fixed=fixed, model=model, swapped=swapped,
+                                  negative_digits=negative_digits):
+                    builder = Builder(n)
+                    math_rows = range(bound) if negative_digits else ()
+                    rows = make_rows(builder, spec, swapped, math_rows, model)
+                    outputs = reference(builder, spec, rows, bound, {}, model, swapped)
+                    values = signed_eval(n, builder.gates, vectors, mask)
+                    observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
+                    self.assertEqual(observed, expected)
 
     def emit_math_join(self, a_width, b_width, product_bit, swapped=False):
         with TemporaryDirectory(dir='/tmp') as directory:
@@ -74,8 +101,9 @@ class PartialProductTest(unittest.TestCase):
         n = sum(widths)
         points = list(product(range(1 << widths[0]), range(1 << widths[1])))
         builder = Builder(n)
-        rows = make_rows(builder, *widths, model='simple')
-        outputs = reference(builder, *widths, rows, n, {}, 'simple')
+        spec = legacy_unsigned(*widths, 0, 0)
+        rows = make_rows(builder, spec, model='simple')
+        outputs = reference(builder, spec, rows, n, {}, 'simple')
         with TemporaryDirectory(dir='/tmp') as directory:
             aig = Path(directory) / 'rectangular.aig'
             aig.write_bytes(builder.encode(outputs))

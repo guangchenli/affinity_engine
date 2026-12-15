@@ -4,10 +4,10 @@ import argparse
 import json
 from pathlib import Path
 from aigio import Builder,read
-from booth_candidates import control_pins, lp
-from booth_splice import make_rows, operand_layout
+from booth_candidates import control_pins
+from booth_splice import make_rows
 from partial_product_model import MODELS, STRIDE, row_width
-from input_spec import lean_input_word
+from input_spec import lean_input_word, operand_roles, legacy_unsigned
 
 def array(xs):
     return '#['+', '.join(map(str,xs))+']'
@@ -144,13 +144,13 @@ theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := 
     (folder/'FreshWord.lean').write_text(s)
     return words
 
-def emit_row(j,n,G,na,recoder,words,out,row,math_sign,model):
+def emit_row(j,n,G,recoder_op,words,out,row,math_sign,model):
     J=f'FreshRow{j}'
     W=len(words)
     if model=='simple':
-        pins0=[lp(recoder+j),0,0,0]
+        pins0=[recoder_op.pu_literal(j),0,0,0]
     else:
-        p=control_pins(na,j,recoder,STRIDE[model])
+        p=control_pins(recoder_op,j,STRIDE[model])
         pins0=[p[0],p[1],0,p[1]] if model=='radix2' else p
     neg=row['sign']
     ref_sign=row.get('reference_sign',neg)
@@ -290,14 +290,17 @@ def main():
     a=p.parse_args();n,G,_=read(a.prefix)
     assert n==a.a_width+a.b_width+a.c_width
     b=gates_builder(n,G)
-    na,nb,recoder,data=operand_layout(a.a_width,a.b_width,a.swap_operands)
+    spec=legacy_unsigned(a.a_width,a.b_width,0,0)
+    recoder_op,data_op=operand_roles(spec,a.swap_operands)
+    na,nb=recoder_op.width,data_op.width
+    recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
     words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field,a.model)
     source=json.loads(a.rows.read_text())
-    assert make_rows(b,a.a_width,a.b_width,a.swap_operands,a.math_sign_rows,a.model)==[
+    assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
     for j,row in enumerate(source):
-        emit_row(j,n,G,na,recoder,words,a.out,row,j in a.math_sign_rows,a.model)
+        emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model)
 
 if __name__=='__main__':
     main()

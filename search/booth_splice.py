@@ -3,15 +3,14 @@ import argparse,json,hashlib,subprocess
 from pathlib import Path
 from collections import Counter,defaultdict
 from aigio import Builder,read
-from booth_candidates import lp,selectors,cnf,signed_eval,samples
+from booth_candidates import selectors,cnf,signed_eval,samples
 from partial_product_model import STRIDE, row_count, row_width
-from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs, pi_literal
+from input_spec import legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs
 from solver_budget import budget_args, hang_seconds
 import nocert
 
-def operand_layout(na,nb,swap_operands=False):
-    recoder,data=operand_roles(legacy_unsigned(na,nb,0,0),swap_operands)
-    return recoder.width,data.width,recoder.bits[0].index,data.bits[0].index
+def operand_layout(spec,swap_operands=False):
+    return operand_roles(spec,swap_operands)
 
 def apply_repairs(b, repairs):
     """Certified two-literal repairs for slots without an existing node.
@@ -37,20 +36,21 @@ def apply_repairs(b, repairs):
         repaired[j, k] = lit
     return repaired
 
-def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
-    na,nb,recoder,data=operand_layout(na,nb,swap_operands)
+def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
+    recoder,data=operand_roles(spec,swap_operands)
+    na,nb=recoder.width,data.width
     W=row_width(model,nb)
-    x=[lp(data+i) if i<nb else 0 for i in range(W)]
+    x=[data.pu_literal(i) if i<nb else 0 for i in range(W)]
     if model=='simple':
-        return [(0,[b.land(lp(recoder+j),l) for l in x]) for j in range(na)]
+        return [(0,[b.land(recoder.pu_literal(j),l) for l in x]) for j in range(na)]
     stride=STRIDE[model]
-    x2=[0]+x[:-1]; x4=[0,0]+x[:-2]
+    x2=[0]+x[:-1];x4=[0,0]+x[:-2]
     if stride==1: words=(x,)
     elif model=='radix8': words=(x,x2,b.ripple(zip(x,x2)),x4)
     else: words=(x,x2)
     rows=[]
     for j in range(row_count(model,na)):
-        select,negative=selectors(b,na,j,recoder,stride)
+        select,negative=selectors(b,recoder,j,stride)
         if j in math_sign_rows:
             negative=0
             for digit in range(-len(words),0):
@@ -62,10 +62,10 @@ def make_rows(b,na,nb,swap_operands=False,math_sign_rows=(),model='radix8'):
         rows.append((negative,[b.lxor(l,negative) for l in mag]))
     return rows
 
-def reference(b,na,nb,rows,bound,alts,model='radix8',swap_operands=False):
+def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False):
     heap=[[]for _ in range(bound+1)]
-    _,data_width,_,_=operand_layout(na,nb,swap_operands)
-    W=row_width(model,data_width)
+    _,data=operand_roles(spec,swap_operands)
+    W=row_width(model,data.width)
     for j,(sign,bits) in enumerate(rows):
         shift=STRIDE[model]*j
         if shift>=bound:continue
@@ -134,6 +134,7 @@ def run():
     a=p.parse_args()
     na,nb,nc=a.a_width,a.b_width,a.c_width or 0
     n,G,O=read(a.aig);assert n==na+nb+nc
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     digest=hashlib.sha256(a.aig.read_bytes()).hexdigest()
     cand=json.loads(a.candidates.read_text())
     assert cand['original_sha256']==digest and cand['outputs']==O
@@ -143,9 +144,10 @@ def run():
     grouped=defaultdict(list)
     models={}
     for swapped,features in [(False,cand['candidates']),(True,cand.get('swapped_candidates',[]))]:
-        recoder_width,_,_,_=operand_layout(na,nb,swapped)
+        recoder,_=operand_layout(spec,swapped)
+        recoder_width=recoder.width
         for math_sign in (False,True):
-            models[swapped,math_sign]=make_rows(b,na,nb,swapped,
+            models[swapped,math_sign]=make_rows(b,spec,swapped,
                 range(row_count(model_name,recoder_width)) if math_sign else (),model_name)
         for c in features:
             feature=c['feature']
@@ -183,7 +185,8 @@ def run():
             mid=len(g)//2;work.extend([(model,g[:mid]),(model,g[mid:])])
 
     def best_rows(swapped):
-        recoder_width,_,_,_=operand_layout(na,nb,swapped)
+        recoder,_=operand_layout(spec,swapped)
+        recoder_width=recoder.width
         return [(swapped,j,(matches[swapped,j,True],any(e["status"]=="exact_RUP" for e in checked[swapped,j,True]))>(matches[swapped,j,False],False))
                 for j in range(row_count(model_name,recoder_width))]
 
@@ -194,7 +197,7 @@ def run():
     logs=[log for model in winning for log in checked[model]]
     accepted={(j,k):lit for log in logs if log['status']=='exact_RUP' for j,k,lit,_ in log['group']}
     rows=[models[swapped,math_sign][j] for _,j,math_sign in winning]
-    pref=reference(b,na,nb,rows,a.product_bit+1,accepted,model_name,swapped)
+    pref=reference(b,spec,rows,a.product_bit+1,accepted,model_name,swapped)
     ref=pref[a.product_bit]
     # The retained bit is A*B+C, so the top-level diagnostic must compare it
     # against A*B+C, not the A*B reference alone: add the C input word with a
@@ -202,15 +205,14 @@ def run():
     if nc:
         carry=0; top=0
         for k in range(a.product_bit+1):
-            s,k0=b.full_adder(pref[k], pi_literal(na+nb+k) if k<nc else 0, carry)
+            s,k0=b.full_adder(pref[k], spec.c.pu_literal(k) if k<nc else 0, carry)
             carry=k0; top=s
         diagnostic_ref=top
     else:
         diagnostic_ref=ref
     # ``ref`` is the product reference; the simulation still drives every circuit
     # input (including C) so the netlist gates that consume C are evaluated.
-    P=samples(na,nb,640,0x14B8ED,nc)
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    P=samples(spec,640,0x14B8ED,n)
     mask=(1<<len(P))-1
     vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
     exp=sum((((x*y)>>a.product_bit)&1)<<k for k,(x,y,*_) in enumerate(P))

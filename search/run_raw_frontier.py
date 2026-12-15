@@ -20,7 +20,7 @@ from booth_splice import make_rows, parity_vector, apply_repairs
 from peel_miter import verify_step
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
-from input_spec import (legacy_unsigned, mac_unsigned, pi_literal, proof_identity,
+from input_spec import (legacy_unsigned, mac_unsigned, proof_identity,
                         result_bit_value, sample_assignments)
 
 HERE = Path(__file__).resolve().parent
@@ -51,7 +51,7 @@ def stage(out, name, *args, timeout=360, env=None):
                        stderr=subprocess.STDOUT, cwd=HERE, env=env)
         return round(monotonic()-t, 3)
 
-def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, target, nc=0, extra_rules=()):
+def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target, extra_rules=()):
     n, gates, outputs = read(raw)
     b = Builder(n)
     b.gates = gates[:]
@@ -61,7 +61,7 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
     # Certified repairs are built before the synthesized reference rows so the
     # repaired literals share the ids column_peel and the Lean emitter use.
     repaired = apply_repairs(b, repairs)
-    rows = make_rows(b,na,nb,splice['swap_operands'],splice['math_sign_rows'],model)
+    rows = make_rows(b,spec,splice['swap_operands'],splice['math_sign_rows'],model)
     width = target+1
     before = Counter()
     mat = []
@@ -102,9 +102,9 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
     before=+before
     # The standalone addend C joins the frontier after compression and before
     # modular normalization, as one column term per C bit (weight 2**k).
-    if nc:
-        for k in range(min(nc, width)):
-            lit=pi_literal(na+nb+k)
+    if spec.c is not None:
+        for k in range(min(spec.c.width, width)):
+            lit=spec.c.pu_literal(k)
             if lit:
                 before[k,lit]+=1
     after=normalize_weighted_frontier(before,width)
@@ -125,22 +125,22 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, na, nb, po, targ
                 q.append(s)
             if c:
                 heap[col+1].append(c)
-    spec=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:width])[-1]
+    spliced=b.ripple(tuple((h+[0,0])[:2]) for h in heap[:width])[-1]
     orig=outputs[po]
-    reference_spec=mac_unsigned(na,nb,nc,target,po) if nc else legacy_unsigned(na,nb,target,po)
-    cases=samples(na,nb,900,287386,nc)
+    reference_spec=spec
+    cases=samples(spec,900,287386,n)
     assignments=sample_assignments(reference_spec,900,287386,pi_count=n)
     mask=(1<<len(cases))-1
     vals=signed_eval(n,b.gates,parity_vector(reference_spec,cases),mask)
-    predicted=vals[spec//2]^(mask if spec&1 else 0)
+    predicted=vals[spliced//2]^(mask if spliced&1 else 0)
     expected=sum(result_bit_value(reference_spec,a)<<i for i,a in enumerate(assignments))
     if predicted!=expected:
         raise ValueError('Arithmetic reconstruction failed independent simulation')
-    (out / 'augmented.aig').write_bytes(b.encode([orig,spec,b.lxor(orig,spec)]))
+    (out / 'augmented.aig').write_bytes(b.encode([orig,spliced,b.lxor(orig,spliced)]))
     return {'physical_slots':sum(k>=0 for _,k in physical),'repaired_slots':len(repaired),
             'compressor_steps':len(trace['steps']), 'total_before':sum(before.values()),
             'total_after':sum(after.values()),'original_output_literal':orig,
-            'reference_output_literal':spec,'independent_simulations':len(cases)}
+            'reference_output_literal':spliced,'independent_simulations':len(cases)}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -198,12 +198,12 @@ def main():
                            out/'splice/summary.json',aff,'--out',trace,
                            '--repairs',out/'repairs/summary.json','--extra-affine',affrep)
     splice=load(out/'splice/summary.json')
-    s=make_frontier(a.raw,splice,repairs,aff,
-                    load(trace),out,a.a_width,a.b_width,a.output_index,a.product_bit,nc,
-                    extra_rules=[affrep])
     raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
     spec = (mac_unsigned(a.a_width, a.b_width, nc, a.product_bit, a.output_index) if nc
             else legacy_unsigned(a.a_width, a.b_width, a.product_bit, a.output_index)).validate(pi_count=n)
+    s=make_frontier(a.raw,splice,repairs,aff,
+                    load(trace),out,spec,a.output_index,a.product_bit,
+                    extra_rules=[affrep])
     s.update(original_sha256=raw_sha, output_index=a.output_index,
              input_widths=[a.a_width,a.b_width],**({'c_width':nc} if nc else {}),
              product_bit=a.product_bit, stage_wall_seconds=t,

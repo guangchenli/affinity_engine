@@ -13,7 +13,7 @@ from receipt_route import read_route
 from aigio import Builder, read
 from booth_splice import make_rows
 from run_raw_frontier import affine_rule_files
-from input_spec import spec_identity
+from input_spec import spec_identity, legacy_unsigned, mac_unsigned
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
@@ -76,7 +76,8 @@ def main():
     swapped=floor.get('swap_operands',False)
     math_rows=floor.get('math_sign_rows',[])
     model=floor.get('model','radix8')
-    references=make_rows(builder,na,nb,swapped,math_rows,model)
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    references=make_rows(builder,spec,swapped,math_rows,model)
     if builder.gates!=gates:
         raise ValueError('Booth reference gates are missing from the augmented AIG')
     # Rows above the selected bit vanish modulo 2^(bit+1). Keep their

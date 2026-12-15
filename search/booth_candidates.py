@@ -5,7 +5,8 @@ import hashlib,json,subprocess
 from pathlib import Path
 from aigio import Builder,read
 from partial_product_model import MODELS, STRIDE, row_count, row_width
-from input_spec import pi_literal, legacy_unsigned, mac_unsigned, sample_operands
+from input_spec import (pi_literal, legacy_unsigned, mac_unsigned, sample_operands,
+                        pack_operand_inputs, operand_roles)
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -27,20 +28,19 @@ def signed_eval(n,g,words,mask):
     return v
 def bits(ec,vec,k=1):
     return sum(((int(x)>>k)&1)<<j for j,x in enumerate(vec))
-def samples(na,nb,size,seed,nc=0):
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
-    return sample_operands(spec,size,seed,pi_count=na+nb+nc)
+def samples(spec,size,seed,pi_count):
+    return sample_operands(spec,size,seed,pi_count=pi_count)
 def digits(x,j,stride=3):
     z=stride*j
     def b(k):return 0 if k<0 else (x>>k)&1
     return b(z-1)+sum((1<<k)*b(z+k) for k in range(stride-1))-(1<<(stride-1))*b(z+stride-1)
-def control_pins(width,row,offset=0,stride=3):
-    pins=[lp(offset+stride*row+j) if 0<=stride*row+j<width else 0 for j in range(-1,stride)]
+def control_pins(operand,row,stride=3):
+    pins=[operand.pu_literal(stride*row+j) if 0<=stride*row+j<operand.width else 0 for j in range(-1,stride)]
     if stride==1: return pins
     return pins if stride==3 else [*pins[:2],0,pins[-1]]
 
-def selectors(b,na,row,offset=0,stride=3):
-    w=control_pins(na,row,offset,stride)
+def selectors(b,operand,row,stride=3):
+    w=control_pins(operand,row,stride)
     if stride==2:
         w=[w[0],w[1],w[3]]
     limit=1<<(stride-1)
@@ -52,20 +52,21 @@ def selectors(b,na,row,offset=0,stride=3):
         value=a[0]+sum((1<<k)*a[k+1] for k in range(stride-1))-limit*a[-1]
         s[value]=b.lor(s[value],cell)
     return s,w[-1]
-def mkref(b,na,nb,F,model='radix8'):
+def mkref(b,spec,F,model='radix8',swap_operands=False):
+    recoder,data=operand_roles(spec,swap_operands)
     if model=='simple':
         _,j,_,k=F
-        return b.land(lp(j),lp(na+k))
+        return b.land(recoder.pu_literal(j),data.pu_literal(k))
     stride=STRIDE[model]
-    W=row_width(model,nb)
-    A=[lp(na+i) if i<nb else 0 for i in range(W)]
+    W=row_width(model,data.width)
+    A=[data.pu_literal(i) if i<data.width else 0 for i in range(W)]
     B2=[0]+A[:-1];B4=[0,0]+A[:-2]
     if stride==1: words=(A,)
     elif model=='radix8': words=(A,B2,b.ripple(zip(A,B2)),B4)
     else: words=(A,B2)
     if F[0]=='triple':return words[2][F[1]]
     _,j,kind,k=F
-    s,sign=selectors(b,na,j,stride=stride)
+    s,sign=selectors(b,recoder,j,stride=stride)
     if kind=='select': return s[k]
     if kind=='unsigned_mag':
         return s[k] if k==0 else b.lor(s[k],s[-k])
@@ -144,10 +145,10 @@ def main():
     result_width=max(na+nb,nc)+1 if nc else na+nb
     if args.product_bit is not None and not 0<=args.product_bit<result_width:
         p.error('--product-bit is outside the result width')
-    P=samples(na,nb,args.samples,0x239031,nc)+samples(na,nb,args.samples,0xFE49827,nc)
+    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    P=samples(spec,args.samples,0x239031,n)+samples(spec,args.samples,0xFE49827,n)
     mask=(1<<len(P))-1
-    widths=(na,nb) if not nc else (na,nb,nc)
-    words=[bits(None,[q[t] for q in P],i) for t,w in enumerate(widths) for i in range(w)]
+    words=pack_operand_inputs(spec,P,n)
     v=signed_eval(n,G,words,mask)
     lookup=defaultdict(list)
     for i in range(n+1,len(v)):
@@ -201,7 +202,7 @@ def main():
             if l in used:continue
             used.add(l);count+=1
             if count>args.sat_budget:break
-            r=mkref(b,na,nb,row['feature'],model)
+            r=mkref(b,spec,row['feature'],model)
             row['reference_literal']=r
             bad=b.lxor(l,r)
             a=args.out/'obligations'/str(count);a.mkdir(exist_ok=True,parents=True)

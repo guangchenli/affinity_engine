@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from aigio import read
 from booth_candidates import samples, signed_eval
 from booth_splice import parity_vector
+from input_spec import legacy_unsigned
 
 
 FLOWS = {'structural': 'strash', 'optimized': 'strash; balance; rewrite; refactor; rewrite -z; balance'}
@@ -55,7 +56,8 @@ def main():
     source, abc, out = (p.expanduser().resolve() for p in (args.source, args.abc, args.out))
     if out.exists():
         parser.error('--out must be a new directory')
-    points = samples(args.a_width, args.b_width, 256, 128394) + [
+    points = samples(legacy_unsigned(args.a_width, args.b_width, 0, 0), 256, 128394,
+                     args.a_width + args.b_width) + [
         (2**args.a_width-1, 2**args.b_width-1)]
     check_outputs(source, range(product_width), points, args.a_width, args.b_width)
     flow = FLOWS[args.flow]
