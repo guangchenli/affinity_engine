@@ -1,0 +1,66 @@
+[
+  {
+    "tag": "a0fixed",
+    "aig": "and-4x3-a0fixed.aig",
+    "spec": "spec-a0fixed.json",
+    "a_width": 4,
+    "b_width": 3,
+    "fixed": [
+      "a:0=0"
+    ],
+    "product_bit": 5,
+    "result_width": 7,
+    "inputs": 6,
+    "spec_sha256": "9063032fc8c82064658bc7e5192c62421a3e6057cac02d2bb029f55074bb3fb7",
+    "input_sha256": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b"
+  },
+  {
+    "tag": "a3set",
+    "aig": "and-4x3-a3set.aig",
+    "spec": "spec-a3set.json",
+    "a_width": 4,
+    "b_width": 3,
+    "fixed": [
+      "a:3=1"
+    ],
+    "product_bit": 5,
+    "result_width": 7,
+    "inputs": 6,
+    "spec_sha256": "86db86368680d0be2adbb3b81bfb89c9997e90f5bfc347ea6fdb50d141bac493",
+    "input_sha256": "1976b56818c540866f84bf711569ffcdf2f5e56e4ebe2b5110e6bb745f79726c"
+  },
+  {
+    "tag": "b0-a3",
+    "aig": "and-4x3-b0-a3.aig",
+    "spec": "spec-b0-a3.json",
+    "a_width": 4,
+    "b_width": 3,
+    "fixed": [
+      "b:0=0",
+      "a:3=1"
+    ],
+    "product_bit": 6,
+    "result_width": 7,
+    "inputs": 5,
+    "spec_sha256": "b4d4b1d79fbc0c11a04021daa912158dedc222fd6a7b8083ea277e9cde2cb9cc",
+    "input_sha256": "3c3fd702a6ea9ee936d110684ea7614b1c1c5f6d56d37102c86a00983b63a16c"
+  },
+  {
+    "tag": "a-const",
+    "aig": "and-4x3-a-const.aig",
+    "spec": "spec-a-const.json",
+    "a_width": 4,
+    "b_width": 3,
+    "fixed": [
+      "a:0=0",
+      "a:1=1",
+      "a:2=0",
+      "a:3=1"
+    ],
+    "product_bit": 5,
+    "result_width": 7,
+    "inputs": 3,
+    "spec_sha256": "4ae0bee28f0e8eed500000b5633ef3ddab6ae6d5f5412edbd4081d0bca3284e4",
+    "input_sha256": "25ea105beb093fac1c7a0e6b8ec4d9f8e1f51ef24718065bd08ca29b310c8e15"
+  }
+]

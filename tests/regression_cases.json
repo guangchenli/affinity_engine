@@ -19,6 +19,34 @@
       "tag": "irregular-simple"
     },
     {
+      "id": "fixed-simple-4x3-a0-b5",
+      "aig": "examples/fixed_bits/and-4x3-a0fixed.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed.json",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 5,
+      "product_bit": 5,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "fixed-bits"
+    },
+    {
+      "id": "fixed-const-a-4x3-b5",
+      "aig": "examples/fixed_bits/and-4x3-a-const.aig",
+      "input_spec": "examples/fixed_bits/spec-a-const.json",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 5,
+      "product_bit": 5,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "fixed-bits-const"
+    },
+    {
       "id": "irr-radix4-4x3-swapped-b0",
       "aig": "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig",
       "a_width": 4,

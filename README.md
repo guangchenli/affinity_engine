@@ -41,6 +41,17 @@ python3 search/run_with_lean.py \
 
 省略输出选择时使用 PO0，乘积位默认为 `A宽度+B宽度-1`。新搜索省略操作数宽度时为兼容旧用法沿用 32×32；其他宽度需显式传入 `--a-width` 和 `--b-width`。SAT 时限适用于 edges、tail 和 terminal 的单次求解。endpoint 细化阶段至少使用 60 秒，frontier 和 Lean 生成阶段有各自固定的限制。整个 edges 和 endpoint 阶段各有 1800 秒总时限，因此增大单次时限不保证所有候选都能用满该时间。
 
+### 常数输入位（场景 A）
+
+操作数某些逻辑位已在电路中 tie-off 时，用可重复的 `--fixed a:0=0`（默认 `--layout keep` 保留 PI 编号）或规范 `InputSpec` JSON（`--input-spec FILE`，用于紧凑/稀疏布局）描述规格；场景 A 对剩余自由输入产出**无条件**定理。规范哈希 `spec_sha256` 覆盖固定位，`--resume-lean` 对规格不一致拒绝恢复。
+
+```bash
+python3 search/run_with_lean.py examples/fixed_bits/and-4x3-a0fixed.aig \
+    --input-spec examples/fixed_bits/spec-a0fixed.json --model simple --out /tmp/fixed-a0
+```
+
+`examples/fixed_bits/` 与 [M2 进展](docs/M2-progress.md) 说明了支持的布局、模型范围（目前固定位的完整证书仅 `simple` 模型）以及场景 B 的推迟。
+
 证书模式若因 LRAT 达到文件大小限额而中止，会删除部分证明并自动以 512 MiB 限额重试一次。超时或其他求解失败也会清理部分证明，避免无效产物持续占用 `/tmp`。
 
 进位搜索会从 AIG 中识别前缀进位组，并恢复组内两行加法器输入的位权。采样提供候选位权，整数仿射重写与 LRAT 证明共同验证每条边。SAT 查询只展开进位组和残余项所需的门定义，Lean 重放仿射重写、门定义和上下界证书。

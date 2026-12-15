@@ -129,9 +129,13 @@ def _text(value):
 def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None, cpus=0):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
-           '--out', str(out), '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
-           '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
-           '--model', case['model'], '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
+           '--out', str(out), '--model', case['model'],
+           '--jobs', str(jobs), '--solver-seconds', str(solver_seconds)]
+    if case.get('input_spec'):
+        cmd += ['--input-spec', str(REPO / case['input_spec'])]
+    else:
+        cmd += ['--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
+                '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit'])]
     if case.get('c_width'):
         cmd += ['--c-width', str(case['c_width'])]
     if cpus:
