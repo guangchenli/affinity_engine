@@ -4,11 +4,13 @@ import argparse
 from pathlib import Path
 from partial_product_model import MODELS, STRIDE, row_count, row_width
 from booth_splice import operand_layout
-from input_spec import legacy_unsigned, lean_input_word
+from input_spec import (legacy_unsigned, lean_input_word, lean_operand_word,
+                        operand_is_contiguous, load_input_spec)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('out',type=Path)
+    p.add_argument('--input-spec',type=Path)
     p.add_argument('--fresh-input-module')
     p.add_argument('--a-width',type=int,default=32)
     p.add_argument('--b-width',type=int,default=32)
@@ -17,19 +19,24 @@ def main():
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args()
-    if a.a_width<=0 or a.b_width<=0:
-        p.error('operand widths must be positive')
-    target=a.a_width+a.b_width-1 if a.product_bit is None else a.product_bit
-    result_width=max(a.a_width+a.b_width,a.c_width)+1 if a.c_width else a.a_width+a.b_width
+    if a.input_spec:
+        spec=load_input_spec(a.input_spec)
+        a.a_width,a.b_width=spec.a.width,spec.b.width
+        a.c_width=spec.c.width if spec.c else 0
+    else:
+        if a.a_width<=0 or a.b_width<=0:
+            p.error('operand widths must be positive')
+        spec=legacy_unsigned(a.a_width,a.b_width,0,0)
+    target=spec.result_bit if a.product_bit is None else a.product_bit
+    result_width=spec.result_width
     if not 0<=target<result_width:
         p.error(f'product bit must be in 0..{result_width-1}')
     if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')
-    spec=legacy_unsigned(a.a_width,a.b_width,0,0)
     recoder,data=operand_layout(spec,a.swap_operands)
     recoder_width,data_width=recoder.width,data.width
     x_offset=recoder.bits[0].index
-    product_words=lean_input_word(spec.a.bits[0].index,spec.a.width)+' * '+lean_input_word(spec.b.bits[0].index,spec.b.width)
+    product_words=lean_operand_word(spec.a)+' * '+lean_operand_word(spec.b)
     n=row_count(a.model,recoder_width)
     stride=STRIDE[a.model]
     digit,overlap,product_columns={
@@ -111,15 +118,20 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
   norm_num [{overlap},aInput,bval]
 
 '''
-    s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat ({lean_input_word(x_offset,recoder_width)}) := by
+    xspec_contiguous=operand_is_contiguous(recoder)
+    if xspec_contiguous:
+        s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat ({lean_input_word(x_offset,recoder_width)}) := by
   unfold word
 '''
-    pad=stride*n-recoder_width
-    if pad:
-        s+=f'  rw [show ({stride*n}:Nat) = {recoder_width}'+ '+1'*pad+' by decide'+ ',Finset.sum_range_succ'*pad+']\n'
-        for k in range(pad):
-            s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
-        s+='  simp only ['+', '.join(f'X{k}' for k in range(pad))+', zero_mul, add_zero]\n'
+        pad=stride*n-recoder_width
+        if pad:
+            s+=f'  rw [show ({stride*n}:Nat) = {recoder_width}'+ '+1'*pad+' by decide'+ ',Finset.sum_range_succ'*pad+']\n'
+            for k in range(pad):
+                s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput]\n'
+            s+='  simp only ['+', '.join(f'X{k}' for k in range(pad))+', zero_mul, add_zero]\n'
+    else:
+        s+=f'''private theorem xSpec (i : Nat → Bool) : word (aInput i) {stride*n} = Int.ofNat (wordOf i recoderLits) := by
+'''
     acb=''
     if nc:
         acb='''
@@ -130,7 +142,8 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNa
     s_rhs='result i' if nc else 'product i'
     s_full='full' if nc else 'grouped'
     s_arith='arithC' if nc else 'arith'
-    s+=f'''
+    if xspec_contiguous:
+        s+=f'''
   change (∑ j ∈ Finset.range {recoder_width}, bval (aInput i) j * (2:Int)^j) =
     ((∑ j ∈ Finset.range {recoder_width}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
   push_cast
@@ -139,6 +152,14 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNa
   have h : k < {recoder_width} := Finset.mem_range.mp hk
   simp only [bval,aInput,if_pos h,bitN,zero_add]
   cases i (2*({x_index})) <;> rfl
+'''
+    else:
+        s+=f'''
+  unfold aInput
+  rw [show ({stride*n}:Nat) = recoderLits.length by decide]
+  exact wordFun_wordOf i recoderLits
+'''
+    s+=f'''
 
 private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
     ∑ j ∈ Finset.range {n}, ({digit} (aInput i) j * ({1<<stride}:Int)^j) * wh F i w1 := by

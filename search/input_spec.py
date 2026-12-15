@@ -213,6 +213,25 @@ def operand_literals(operand):
     return [operand.pu_literal(k) for k in range(operand.width)]
 
 
+def operand_is_contiguous(operand):
+    """True when the operand's bits are consecutive primary inputs."""
+    if any(bit.kind != 'pi' for bit in operand.bits):
+        return False
+    indices = [bit.index for bit in operand.bits]
+    return indices == list(range(indices[0], indices[0] + operand.width))
+
+
+def lean_operand_word(operand):
+    """Lean term for an operand's unsigned word.
+
+    Contiguous primary inputs keep the ``inputNat`` slice; any constant or
+    sparse layout uses the generated ``wordOf`` over the operand's literals.
+    """
+    if operand_is_contiguous(operand):
+        return lean_input_word(operand.bits[0].index, operand.width)
+    return 'wordOf i [' + ', '.join(str(l) for l in operand_literals(operand)) + ']'
+
+
 _OPERAND_NAMES = ('a', 'b', 'c')
 _FIXED_RE = re.compile(r'^(a|b|c):(\d+)=([01])$')
 _SPEC_FIELDS = {'spec_version', 'semantics', 'result_width', 'result_bit',

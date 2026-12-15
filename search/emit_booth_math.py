@@ -7,7 +7,8 @@ from aigio import Builder,read
 from booth_candidates import control_pins
 from booth_splice import make_rows
 from partial_product_model import MODELS, STRIDE, row_width
-from input_spec import lean_input_word, operand_roles, legacy_unsigned
+from input_spec import (lean_input_word, operand_roles, legacy_unsigned,
+                        operand_is_contiguous, load_input_spec)
 
 def array(xs):
     return '#['+', '.join(map(str,xs))+']'
@@ -52,9 +53,11 @@ set_option maxRecDepth 40000
 set_option linter.unusedSimpArgs false
 '''
 
-def emit_words(n,G,b,na,nb,recoder,data,folder,base_module,base_field,model):
+def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model):
+    na,nb=recoder_op.width,data_op.width
+    recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
     W=row_width(model,nb)
-    w1=[2*(data+k+1) if k<nb else 0 for k in range(W)]
+    w1=[data_op.pu_literal(k) if k<nb else 0 for k in range(W)]
     w2=[0]+w1[:-1]
     w4=[0,0]+w1[:-2] if model=='radix8' else [0]*W
     w3=[];actual=[(k,l) for ws in [w1,w2] for k,l in enumerate(ws) if l]
@@ -86,6 +89,54 @@ theorem pi (i : Nat → Bool) (l : Nat) (even : l%2=0) (nn : l≠0) (b : l≤'''
 
 def inputNat (i : Nat → Bool) (off width : Nat) : Nat :=
   ∑ k ∈ Finset.range width, bitN (i (2*(off+k+1))) * 2^k
+
+def wordOf (i : Nat → Bool) : List Nat → Nat
+  | [] => 0
+  | l :: ls => bitN (F.denote i l) + 2 * wordOf i ls
+
+theorem wordOf_wh (i : Nat → Bool) (ls : List Nat) :
+    Int.ofNat (wordOf i ls) = wh F i ls := by
+  induction ls with
+  | nil => simp [wordOf,wh,val]
+  | cons l ls ih =>
+    have ih' : (↑(wordOf i ls) : Int) = val (List.map (F.denote i) ls) := by
+      rw [← Int.ofNat_eq_natCast]; exact ih
+    simp only [wordOf,wh,List.map_cons,val,bi]
+    simp only [Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
+    rw [ih']
+
+theorem wordFun_wordOf (i : Nat → Bool) (ls : List Nat) :
+    word (fun k => F.denote i (ls.getD k 0)) ls.length = Int.ofNat (wordOf i ls) := by
+  induction ls with
+  | nil => simp [word,wordOf]
+  | cons l ls ih =>
+    unfold word
+    rw [List.length_cons, Finset.sum_range_succ']
+    have htail : (∑ k ∈ Finset.range ls.length,
+        bval (fun k => F.denote i ((l::ls).getD k 0)) (k+1) * (2:Int)^(k+1))
+      = 2 * Int.ofNat (wordOf i ls) := by
+      have hcongr : (∑ k ∈ Finset.range ls.length,
+            bval (fun k => F.denote i ((l::ls).getD k 0)) (k+1) * (2:Int)^(k+1))
+          = (∑ k ∈ Finset.range ls.length,
+            (bval (fun k => F.denote i (ls.getD k 0)) k * (2:Int)^k) * 2) := by
+        apply Finset.sum_congr rfl
+        intro k hk
+        simp only [bval, List.getD_cons_succ]
+        rw [pow_succ]
+        ring
+      rw [hcongr, ← Finset.sum_mul]
+      rw [show (∑ k ∈ Finset.range ls.length, bval (fun k => F.denote i (ls.getD k 0)) k * (2:Int)^k)
+            = word (fun k => F.denote i (ls.getD k 0)) ls.length by rfl]
+      rw [ih]
+      ring
+    rw [htail]
+    have e0 : bval (fun k => F.denote i ((l::ls).getD k 0)) 0 * (2:Int)^0 = bi (F.denote i l) := by
+      simp only [List.getD_cons_zero, pow_zero, mul_one, bval, bi]
+      cases F.denote i l <;> rfl
+    rw [e0]
+    rw [show Int.ofNat (wordOf i (l::ls)) = Int.ofNat (bitN (F.denote i l) + 2 * wordOf i ls) by rfl]
+    simp only [Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat]
+    cases F.denote i l <;> simp [bitN,bi] <;> ring
 '''
     for j,w in enumerate((w1,w2,w3,w4),1): s+=f'def w{j} : List Nat := {w}\n'
     if model=='radix8':
@@ -98,17 +149,29 @@ private theorem triple (i : Nat → Bool) : total F i initial = total F i final 
   replaySound F rows (fun r hr => List.all_eq_true.mp rowsCheck r hr) i moves initial final replayCheck
 '''
 
-    s+=f'''
+    if operand_is_contiguous(recoder_op):
+        s+=f'''
 def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
-
+'''
+    else:
+        s+=f'''
+def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
+def aInput (i : Nat → Bool) (k : Nat) : Bool := F.denote i (recoderLits.getD k 0)
+'''
+    if operand_is_contiguous(data_op):
+        s+=f'''
 theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat ({lean_input_word(data,nb)}) := by
 '''
-    s+='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)' for k,l in enumerate(w1) if l)
-    # Use local numeral expansions to prevent recursor reduction of AIG data.
-    s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
-    s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
-    s+='  norm_num [show bi false = 0 by decide] <;> ring\n'
+        s+='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)' for k,l in enumerate(w1) if l)
+        # Use local numeral expansions to prevent recursor reduction of AIG data.
+        s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k,l in enumerate(w1) if l)+']\n'
+        s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
+        s+='  norm_num [show bi false = 0 by decide] <;> ring\n'
+    else:
+        s+=f'''
+theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat (wordOf i w1) := (wordOf_wh i w1).symm
+'''
     for j,k in {'radix8':[(2,1),(4,2)],'radix4':[(2,1)],'radix2':[(2,1)],'simple':[]}[model]:
         s+=f'''
 theorem m{j} (i : Nat → Bool) : wh F i w{j} = {1<<k} * wh F i w1 := by
@@ -168,7 +231,7 @@ namespace AffinityEngine.{J}
 def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
 def control (i : Nat → Bool) : Quad := ctlLit.read F i
 '''
-    c=[x for x in pins0 if x]
+    c=[x for x in pins0 if x>1]
     def local_receipt(d,r):
         keys=list(dict.fromkeys(l for l in [*pins0,*d] if l>1))
         e,_=ast(n,G,keys,r)
@@ -266,7 +329,9 @@ theorem valSigned (i : Nat → Bool) :
     s+=f'\ntheorem digitEq (i : Nat → Bool) : {code} (control i) = {digit} (aInput i) {j} := by\n'
     for l in c:
         s+=f'  have b{l} := pi i {l} (by decide) (by decide) (by decide)\n'
-    names=['control','ctlLit','QuadLit.read',code,digit,'aInput','bval','bitN','Aig.denote_zero']+[f'b{l}'for l in c]
+    names=['control','ctlLit','QuadLit.read',code,digit,'aInput','bval','bitN','Aig.denote_zero','Aig.denote_one']+[f'b{l}'for l in c]
+    if not operand_is_contiguous(recoder_op):
+        names.append('recoderLits')
     if model=='radix4':
         names.append('overlap4')
     elif model=='radix2':
@@ -280,7 +345,8 @@ theorem valSigned (i : Nat → Bool) :
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
-    p.add_argument('--a-width',type=int,required=True);p.add_argument('--b-width',type=int,required=True)
+    p.add_argument('--input-spec',type=Path)
+    p.add_argument('--a-width',type=int);p.add_argument('--b-width',type=int)
     p.add_argument('--c-width',type=int,default=0,help='addend width for R = A*B + C (default: 0)')
     p.add_argument('--base-module',default='CarryCut9Final')
     p.add_argument('--base-field',default='frontier')
@@ -288,13 +354,14 @@ def main():
     p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
     p.add_argument('--model',choices=MODELS,default='radix8')
     a=p.parse_args();n,G,_=read(a.prefix)
-    assert n==a.a_width+a.b_width+a.c_width
+    if a.input_spec:
+        spec=load_input_spec(a.input_spec).validate(pi_count=n)
+    else:
+        assert n==a.a_width+a.b_width+a.c_width
+        spec=legacy_unsigned(a.a_width,a.b_width,0,0)
     b=gates_builder(n,G)
-    spec=legacy_unsigned(a.a_width,a.b_width,0,0)
     recoder_op,data_op=operand_roles(spec,a.swap_operands)
-    na,nb=recoder_op.width,data_op.width
-    recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
-    words=emit_words(n,G,b,na,nb,recoder,data,a.out,a.base_module,a.base_field,a.model)
+    words=emit_words(n,G,b,recoder_op,data_op,a.out,a.base_module,a.base_field,a.model)
     source=json.loads(a.rows.read_text())
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]

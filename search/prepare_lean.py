@@ -13,7 +13,7 @@ from receipt_route import read_route
 from aigio import Builder, read
 from booth_splice import make_rows
 from run_raw_frontier import affine_rule_files
-from input_spec import spec_identity, legacy_unsigned, mac_unsigned
+from input_spec import spec_identity, legacy_unsigned, mac_unsigned, InputSpec, operand_is_contiguous
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
@@ -26,15 +26,29 @@ def main():
     a=p.parse_args();E=a.evidence.resolve();out=a.out.resolve();src=a.aig.resolve()
     out.mkdir(exist_ok=False,parents=True)
     floor=load(E/'frontier/summary.json')
-    bit,order=floor['product_bit'],floor['output_index']
-    na,nb=floor['input_widths']
-    nc=floor.get('c_width',0)
-    result_width=max(na+nb,nc)+1 if nc else na+nb
+    if 'spec' in floor:
+        spec=InputSpec.from_obj(floor['spec'])
+        na,nb=spec.a.width,spec.b.width
+        nc=spec.c.width if spec.c else 0
+        bit,order=spec.result_bit,spec.output_index
+    else:
+        na,nb=floor['input_widths'];nc=floor.get('c_width',0)
+        bit,order=floor['product_bit'],floor['output_index']
+        spec=(mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order))
+    result_width=spec.result_width
     if na<=0 or nb<=0 or not 0<=bit<result_width:
         p.error('invalid operand widths or result bit in the frontier summary')
     raw_n,_,raw_outputs=read(src)
-    if raw_n!=na+nb+nc or not 0<=order<len(raw_outputs):
-        p.error('operand widths or output selection disagree with the raw AIG')
+    try:
+        spec=spec.validate(pi_count=raw_n)
+    except ValueError as exc:
+        p.error(str(exc))
+    if not 0<=order<len(raw_outputs):
+        p.error('output selection disagrees with the raw AIG')
+    if any(not operand_is_contiguous(op) for op in spec.operands()) and \
+            (floor.get('model')!='simple' or spec.c is not None):
+        p.error('fixed or sparse operand layouts are supported only for the simple model '
+                'without an addend; these cases are available with --no-cert')
     sha=hashlib.sha256(src.read_bytes()).hexdigest()
     if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
     W=E/'frontier/weighted-frontiers.json'
@@ -69,14 +83,16 @@ def main():
     ir=out/'arithmetic-rows.json'
     rows=load(E/'frontier/row-aliases.json')
     n,gates,_=read(ar)
-    if n!=na+nb+nc:p.error('operand widths disagree with the augmented AIG')
+    try:
+        spec.validate(pi_count=n)
+    except ValueError as exc:
+        p.error(str(exc))
     builder=Builder(n)
     builder.gates=gates[:]
     builder.canon={gate:2*(n+i+1) for i,gate in enumerate(gates)}
     swapped=floor.get('swap_operands',False)
     math_rows=floor.get('math_sign_rows',[])
     model=floor.get('model','radix8')
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     references=make_rows(builder,spec,swapped,math_rows,model)
     if builder.gates!=gates:
         raise ValueError('Booth reference gates are missing from the augmented AIG')
@@ -106,12 +122,14 @@ def main():
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    c_args=['--c-width',nc] if nc else []
-    invoke('emit_booth_math.py',ar,ir,ro,'--a-width',na,'--b-width',nb,*c_args,
+    specfile=ro/'input-spec.json'
+    specfile.write_text(spec.canonical_json()+'\n')
+    spec_args=['--input-spec',str(specfile)]
+    invoke('emit_booth_math.py',ar,ir,ro,*spec_args,
         '--base-module','FreshRawInput','--base-field','F',
         *swap_args,'--model',model,'--math-sign-rows',*math_rows)
     invoke('emit_math_join.py',ro/'InputSpec.lean','--fresh-input-module','FreshRawInput',
-        '--a-width',na,'--b-width',nb,*c_args,'--product-bit',bit,'--model',model,*swap_args)
+        *spec_args,'--product-bit',bit,'--model',model,*swap_args)
     top_ref='result' if nc else 'product'
     # Name the theorem by the arithmetic, not by "exact"/"nextState": the plain
     # multiplier is `mult`, and the addend case is `mac` (R = A*B + C). The mac
