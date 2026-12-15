@@ -14,7 +14,7 @@ from aigio import read
 from carry_samples import sampled, scores
 from carry_edges import MAX_REFINEMENT_WINDOW,Carry,Rewriter,bounds,delta,local_threshold,run_solver
 from certify_sparse_carry import cone,dimacs
-from run_raw_frontier import save
+from run_raw_frontier import save,load_affine_rules
 from input_spec import IDENTITY_FIELDS
 
 def state(r):
@@ -221,7 +221,7 @@ def main():
     identity={k:supported[k] for k in IDENTITY_FIELDS if k in supported}
     n,g0,_=read(a.raw);N,g,_=read(a.front/'augmented.aig');assert n==N and g[:len(g0)]==g0
     columns=json.loads((a.front/'weighted-frontiers.json').read_text())['after']
-    rows=[json.loads(l)for f in sorted(a.front.glob('affine*.jsonl')) for l in f.read_text().splitlines()if l]
+    rows=load_affine_rules(a.front)
     rw=Rewriter(rows)
     a.out.mkdir(exist_ok=a.extend,parents=True)
     parents={state(z['target']):state(z['base']) for z in reversed(supported['attempts']) if z['status']=='screened'}

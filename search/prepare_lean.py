@@ -12,6 +12,7 @@ from emit_edge_bound import generate
 from receipt_route import read_route
 from aigio import Builder, read
 from booth_splice import make_rows
+from run_raw_frontier import affine_rule_files
 from input_spec import spec_identity
 
 HERE=Path(__file__).resolve().parent
@@ -84,7 +85,7 @@ def main():
         sign,bits=references[j]
         rows.append(dict(row=j,sign=sign,reference_bits=bits,aliases=[]))
     ir.write_text(json.dumps(rows))
-    fi=E/'frontier/affine.jsonl';wide=E/'frontier/affine-four.jsonl'
+    fi,wide=affine_rule_files(E/'frontier')
     invoke('emit_frontier_bound.py',src,E/'frontier',out/'FreshRawInput.lean')
     invoke('emit_direct_chain.py',L,W,out,fi,wide)
     for bridge in bridges:

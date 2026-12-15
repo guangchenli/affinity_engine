@@ -11,7 +11,7 @@ from time import monotonic
 from carry_edges import Carry, Rewriter, run_edge
 from carry_recovery import recover
 from aigio import read
-from run_raw_frontier import HERE,load,save,stage
+from run_raw_frontier import HERE,load,save,stage,load_affine_rules
 from partial_product_model import MODELS
 from input_spec import legacy_unsigned, mac_unsigned, proof_identity
 import nocert
@@ -25,7 +25,7 @@ def final_edges(raw,front,roster,scr,out,refine,solver,checker,seconds,beam,conf
     F=load(front/'weighted-frontiers.json')
     summary=load(front/'summary.json')
     identity={k:summary[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in summary}
-    rules=[json.loads(l)for p in sorted(front.glob('affine*.jsonl'))for l in p.read_text().splitlines()if l]
+    rules=load_affine_rules(front)
     rw=Rewriter(rules)
     ctx=load(scr)
     states={Carry.from_record(dict(x,bracket_only=x['width'])):x['path'] for x in ctx['verified_up_to_screen_only']}

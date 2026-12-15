@@ -31,6 +31,19 @@ def load(path):
 def save(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
 
+# The canonical affine rule banks, in order. The search (carry_edges,
+# carry_refine, final_edges) and the Lean emission must all read the same two
+# aggregate banks so a receipt's positional rule IDs resolve identically; a
+# `affine*.jsonl` glob would also pick up the `affine-aug*`/`affine-repair`
+# component files that are already folded into these aggregates, shifting IDs.
+AFFINE_BANKS = ('affine.jsonl', 'affine-four.jsonl')
+
+def affine_rule_files(front):
+    return [front / name for name in AFFINE_BANKS]
+
+def load_affine_rules(front):
+    return [json.loads(l) for p in affine_rule_files(front) for l in p.read_text().splitlines() if l]
+
 def stage(out, name, *args, timeout=360, env=None):
     with (out / f'{name}.log').open('w') as log:
         t = monotonic()
