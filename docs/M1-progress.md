@@ -84,7 +84,8 @@ Verified with the new model:
 Closed later in M1 (see "Performance / coverage results"): the `UB2` high bits
 and the two top `64x64 USP` bits now screen after the carry gap/scheduling, the
 column-local fit and math-sign tie-break, the final-bit deferral, the wide-input
-sampling fix, and the restricted OMP MILP rescue of timed-out fits.
+sampling fix, and the restricted OMP MILP rescue for fits without a sample-exact
+candidate.
 
 ## Performance / coverage results
 
@@ -110,9 +111,13 @@ po64, and `64x64 USP` po64/po128):
 - split long carry edges at gap midpoints and prefer short edges;
 - column-local affine fit + screened math-sign tie-break;
 - defer the final-bit carry and screen with a nearby terminal first;
-- fix wide-input sampling (special vectors exceeded the 512-sample batch at 256
-  inputs);
-- restricted OMP MILP rescue of timed-out fits (removes roster flakiness).
+- fix wide-input sampling (the 2+2n special vectors exceed the 512-word batch at
+  256 inputs and left zero random samples; `make_points` now returns exactly the
+  requested count, filling wide batches with random words);
+- a restricted OMP MILP rescue for any fit that produced no sample-exact
+  candidate (removes roster flakiness), with a fixed dual-simplex iteration cap
+  on the local LP instead of a wall-clock limit, so candidate selection no longer
+  depends on machine speed or load.
 
 l3 (LRAT + independent Lean) audits were run on representative bits: the
 previously-hanging 16x16 `USP` cases audit in 17–192 s each; larger widths audit
@@ -163,6 +168,23 @@ The four items previously listed as unfinished are resolved:
 4. Small-MAC model coverage: `mac-fixed-radix4/radix8-4x4-c8-b0/b8` force the
    radix4/radix8 reference (high bits audited with l3), and the swapped 4x3
    radix4 case is now explicitly `model=radix4`.
+
+### Post-review hardening
+
+A kimi-k3.1 review of the `5fd618..M1` patch series then tightened three things:
+
+- `run_search.final_edges` and `carry_refine` had loaded rules with an
+  `affine*.jsonl` glob which, after the augmented/repair banks landed, also
+  picked up component files already folded into `affine.jsonl` and
+  `affine-four.jsonl`. Their concatenation order then differed from the two banks
+  the Lean emitter replays, so a tail/refine receipt carrying rewrites could
+  resolve to different positional rule IDs. All stages now share one helper
+  (`run_raw_frontier.affine_rule_files`, guarded by `tests/test_rule_banks.py`).
+- the carry fits use deterministic work limits: a fixed dual-simplex iteration
+  cap on the local LP and an OMP rescue that fires on any fit without a
+  sample-exact candidate instead of only on a wall-clock timeout.
+- `make_points` returns exactly the requested sample count (wide inputs are
+  random-filled).
 
 ## Out of scope for M1
 
