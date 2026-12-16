@@ -26,7 +26,7 @@
 阶段 1  M1 unsigned MAC 单 bit 完整证书 + acc=C 组合累加样例
 阶段 2  M2 常数位场景 A（硬连线/tie-off，无条件定理）
 阶段 3  并行 fan-out（每线独立 worktree）
-        ├─ 线 A：signed simple → Booth4/8 → mixed（内部串行）
+        ├─ 线 A：signed simple → Booth2/4/8 → mixed（内部串行）
         ├─ 线 B：常数位场景 B（signed simple 稳定后启动，与 signed Booth 并行）
         ├─ 线 C：多输出/整字聚合
         └─ 线 D：回归语料 + 差分/故障注入测试基建
