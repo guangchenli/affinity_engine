@@ -4,12 +4,14 @@ import argparse,json
 from pathlib import Path
 from aigio import Builder,read
 from emit_pack_replay import pack_replay
+import module_prefix as mp
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('result',type=Path);p.add_argument('frontier',type=Path)
     p.add_argument('cnf_module');p.add_argument('out',type=Path)
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     r=json.loads((a.result/'receipt.json').read_text())
     assert r['status']=='rup_checked'
     F=json.loads(a.frontier.read_text())
@@ -31,7 +33,7 @@ def main():
         for u in X:
             if u:active.remove((w,u))
         active[0:0]=[(w,s),(w+1,k)]
-    mod=a.out.stem;cnf=a.cnf_module
+    mod=mp.namespace(a.out.stem,P);cnf=mp.module_name(a.cnf_module,P)
     carry=r['candidate']['terms']
     carry=[(0,r['candidate']['offset'])]+list(map(tuple,carry))
     wc=list(enumerate(r['word']))
@@ -46,7 +48,7 @@ open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric Affi
 open AffinityEngine.CarryArithmetic AffinityEngine.SearchArithmetic
 open AffinityEngine.ModularWeights AffinityEngine.LinearTrace AffinityEngine.LinearBinding
 open AffinityEngine.PairCheck
-namespace AffinityEngine.{mod}
+namespace {mod}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000
 abbrev G := {name}.graph
@@ -104,7 +106,7 @@ theorem closedFromCarry (i : Nat → Bool)
         S+=f'  have h{j} := A (G.denote i {l})\n'
     S+=f'''  omega
 #print axioms closedFromCarry
-end AffinityEngine.{mod}
+end {mod}
 '''
     a.out.write_text(S)
 

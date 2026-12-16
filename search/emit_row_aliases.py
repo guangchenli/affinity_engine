@@ -7,30 +7,34 @@ from pathlib import Path
 import subprocess
 from aigio import Builder,read
 from certify_sparse_carry import dimacs
+import module_prefix as mp
 
-def build(i,row,n,G,d,solver,base_module,base_field):
+def build(i,row,n,G,d,solver,base_module,base_field,prefix=''):
     aliases=row['aliases'][:]
     if row.get('reference_sign',row['sign'])!=row['sign']:
         aliases.append([row['reference_sign'],row['sign']])
-    module=d/f'FreshAlias{i}.lean'
+    base=mp.prefixed_dir(d,prefix)
+    bm=mp.module_name(base_module,prefix)
+    ns=mp.namespace(f'FreshAlias{i}',prefix)
+    module=base/f'FreshAlias{i}.lean'
     if not aliases:
         module.write_text(f'''
 import PairCheck
-import {base_module}
+import {bm}
 open PacSat AffinityEngine.PairCheck
-namespace AffinityEngine.FreshAlias{i}
-abbrev F := AffinityEngine.{base_module}.{base_field}
+namespace {ns}
+abbrev F := AffinityEngine.{bm}.{base_field}
 def pairs : List Pair := []
 theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
     F.denote i p.left = F.denote i p.right := by
   simp [pairs] at h
-end AffinityEngine.FreshAlias{i}
+end {ns}
 ''')
         return
     root=0
     tree='(.leaf 0)'
     pairs=[]
-    f=d/f'row{i}'
+    f=base/f'row{i}'
     f.mkdir(exist_ok=False)
     b=Builder(n)
     b.gates=G[:]
@@ -60,13 +64,13 @@ end AffinityEngine.FreshAlias{i}
     module.write_text(f'''
 import TseitinLast
 import PairCheck
-import {base_module}
+import {bm}
 open PacSat AffinityEngine.Original AffinityEngine.Tseitin AffinityEngine.CertifiedLRAT
 open AffinityEngine.OrTree AffinityEngine.PairCheck AffinityEngine.FreeCutTruth
-namespace AffinityEngine.FreshAlias{i}
+namespace {ns}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
-abbrev F := AffinityEngine.{base_module}.{base_field}
+abbrev F := AffinityEngine.{bm}.{base_field}
 opaque graph : Aig := fromFile (include_str "{f}/graph.hex") #[] #[]
 theorem graphPrefix : prefixCheck F graph = true := by native_decide
 private def C := include_str "{f}/mismatch.cnf"
@@ -93,7 +97,7 @@ theorem exact (i : Nat → Bool) (p : Pair) (h : p ∈ pairs) :
   exact (prefixDenote graphPrefix i _ b.1).trans
     ((pairSound graph p (List.all_eq_true.mp pairsOk p h) i falseBad).trans
       (prefixDenote graphPrefix i _ b.2).symm)
-end AffinityEngine.FreshAlias{i}
+end {ns}
 ''')
     print(i,len(pairs),len(live),flush=True)
 
@@ -104,12 +108,13 @@ def main():
     p.add_argument('out',type=Path);p.add_argument('solver',type=Path)
     p.add_argument('--base-module',default='CarryCut9Final')
     p.add_argument('--base-field',default='frontier')
-    a=p.parse_args()
-    d=a.out.resolve();d.mkdir(exist_ok=False,parents=True)
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
+    d=a.out.resolve();d.mkdir(exist_ok=True,parents=True)
     n,g,_=read(a.prefix)
     rows=json.loads(a.manifest.read_text())
     with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(lambda w:build(*w,n,g,d,a.solver.resolve(),a.base_module,a.base_field),enumerate(rows)))
+        list(pool.map(lambda w:build(*w,n,g,d,a.solver.resolve(),a.base_module,a.base_field,P),enumerate(rows)))
 
 if __name__=='__main__':
     main()

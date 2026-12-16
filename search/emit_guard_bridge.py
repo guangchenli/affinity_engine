@@ -2,6 +2,7 @@
 """Compose a reflected nested endpoint chain into an exact quotient interface."""
 import argparse,json,re
 from pathlib import Path
+import module_prefix as mp
 
 def load(p):return json.loads(p.read_text())
 def nm(pre,p):
@@ -16,7 +17,8 @@ def main():
     p.add_argument('evidence',type=Path);p.add_argument('out',type=Path)
     p.add_argument('--frontier-module',default='FreshRawInput')
     p.add_argument('--endpoint-path',help='directory name of the selected checked refinement')
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     E=a.evidence.resolve()
     alljson=load(E/'edges/index.json')
     endpoints=load(E/'endpoint/index.json')
@@ -33,7 +35,7 @@ def main():
     FJ=load(E/'frontier/weighted-frontiers.json')['after']
     imports=[]
     lower=folder/'coarse-lower';upper=folder/'coarse-upper'
-    for f in (lower,upper):imports.append(nm('Bound_',f))
+    for f in (lower,upper):imports.append(mp.module_name(nm('Bound_',f),P))
     branches={}
     for tag in ('lower','upper'):
         ep=folder/f'{tag}-endpoint'
@@ -41,7 +43,7 @@ def main():
         direct=branch.name=='direct-remainder'
         ctx=branch if direct else branch/'remainder'
         c0=ctx/'coarse' if direct else branch/'implies_guard'
-        imports.append(nm('Select_',c0))
+        imports.append(mp.module_name(nm('Select_',c0),P))
         stages=[]
         for j in range(len(chain)-2,0,-1):
             proof=ctx/'coarse';B=nm('Bound_',proof)
@@ -50,23 +52,23 @@ def main():
             if j>1:
                 other=ctx/'inner/coarse'
                 nextSel=nm('Select_',other)
-                imports.append(nextSel)
+                imports.append(mp.module_name(nextSel,P))
             stages.append((j,ctx,B,details,nextSel))
-            imports.append(B)
+            imports.append(mp.module_name(B,P))
             ctx=ctx/'inner'
         branches[tag]=c0,stages
     mod=a.out.stem
-    s=''.join('import '+m+'\n'for m in dict.fromkeys(imports))+f'''import {a.frontier_module}
+    s=''.join('import '+m+'\n'for m in dict.fromkeys(imports))+f'''import {mp.module_name(a.frontier_module,P)}
 import SearchArithmetic
 import LinearBinding
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.LinearBinding AffinityEngine.LinearTrace
 open AffinityEngine.SearchArithmetic
-namespace AffinityEngine.{mod}
+namespace {mp.namespace(mod,P)}
 set_option maxHeartbeats 0
 set_option maxRecDepth 80000
 set_option linter.unusedSimpArgs false
-abbrev F := AffinityEngine.{a.frontier_module}.F
+abbrev F := AffinityEngine.{mp.module_name(a.frontier_module,P)}.F
 '''
     for z in chain:
         k=z['cut']
@@ -103,7 +105,7 @@ theorem residual{b0} (i : Nat → Bool) :
   rw [Q,Int.sub_mul_ediv_left _ _ (by decide),trans{b0} i]
 '''
     def align(label,other,k):
-        p2=f'AffinityEngine.{other}'
+        p2=mp.namespace(other,P)
         return f'''
 private theorem {label} (i : Nat → Bool) :
     eval (valuation {p2}.F i) {p2}.initial = diff{k} i := by
@@ -121,7 +123,7 @@ private theorem {label} (i : Nat → Bool) :
             cut=cuts[j];prev=cuts[j-1];P=1<<(cut-prev)
             s+=align(f'boundAlign{tag}{cut}',B,cut)
             if nextSel:s+=align(f'selAlign{tag}{cut}',nextSel,cut)
-            assumption=M['assumption'];M0=f'AffinityEngine.{B}';Htag=f'need{tag}{cut}'
+            assumption=M['assumption'];M0=mp.namespace(B,P);Htag=f'need{tag}{cut}'
             s+=f'''
 private theorem {Htag} (i : Nat → Bool) {prevHyp}
     (guard : {M0}.F.denote i {assumption} = true) :
@@ -139,7 +141,7 @@ private theorem {Htag} (i : Nat → Bool) {prevHyp}
             if not nextSel:
                 s+='    omega\n'
             else:
-                sel=f'AffinityEngine.{nextSel}'
+                sel=mp.namespace(nextSel,P)
                 Pnext=load(ctx/'inner/coarse/receipt.json')['assumption']
                 s+=f'''    by_cases h : diff{cut} i = ({P-1}:Int)
     · have h0 : eval (valuation {sel}.F i) {sel}.initial = ({P-1}:Int) := by
@@ -167,15 +169,15 @@ private theorem {Htag} (i : Nat → Bool) {prevHyp}
     top=cuts[-1];bl=cuts[-2];D=1<<(top-bl)
     s+=f'''
 theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
-  have Lo := AffinityEngine.{nm('Bound_',lower)}.bound i
-  have Hi := AffinityEngine.{nm('Bound_',upper)}.bound i
+  have Lo := mp.namespace(nm('Bound_',lower),P).bound i
+  have Hi := mp.namespace(nm('Bound_',upper),P).bound i
   rw [topAlignL i] at Lo
   rw [topAlignU i] at Hi
   have hB := hs{bl}
   unfold s{bl} InCarry at hB
 '''
     for direction,(topSel,stages) in branches.items():
-        tag='L' if direction=='lower'else 'U';S0=f'AffinityEngine.{nm("Select_",topSel)}'
+        tag='L' if direction=='lower'else 'U';S0=mp.namespace(nm("Select_",topSel),P)
         desired=int(tag=='L')
         rhs=f'0 ≤ diff{top} i + (q{bl} i-l{bl} i)' if desired else f'diff{top} i + (q{bl} i-l{bl} i) < ({D}:Int)'
         hval=-1 if desired else D-1
@@ -185,7 +187,7 @@ theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
     · have H0 : eval (valuation {S0}.F i) {S0}.initial = ({hval}:Int) := by rw [endpointAlign{tag} i]; exact H
       have predicate := {S0}.explains i H0
       have p := prefixDenote (by native_decide :
-          prefixCheck {S0}.F AffinityEngine.{bb}.F = true) i {guard} (by native_decide)
+          prefixCheck {S0}.F AffinityEngine.{mp.module_name(bb,P)}.F = true) i {guard} (by native_decide)
       have result := need{tag}{bl} i {prevArgs} (p.symm.trans predicate)
       omega
     · omega
@@ -201,7 +203,7 @@ theorem compose (i : Nat → Bool) {prevHyp} : s{top} i := by
   omega
 
 #print axioms compose
-end AffinityEngine.{mod}
+end {mp.namespace(mod,P)}
 '''
     a.out.write_text(s)
 if __name__=='__main__':main()

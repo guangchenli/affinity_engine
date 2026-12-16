@@ -7,6 +7,7 @@ from carry_edges import linear
 from emit_booth_math import array,ast,chip
 from emit_pack_replay import pack_replay
 from peel_miter import table
+import module_prefix as mp
 
 def finite_threshold_body(n,g,pins,root,coefficients,offset,threshold,side):
     """Use a truth-table certificate only when pins can be treated independently."""
@@ -58,7 +59,7 @@ def resolve_rule_table(rule_files, initial, reduced, rewrites, scale=1):
                 return table
     raise ValueError('No rule-bank order reproduces the receipt’s reduced linear row')
 
-def generate(folder,rule_files,cnfmod,out,bind_only=False,base_aig=None):
+def generate(folder,rule_files,cnfmod,out,bind_only=False,base_aig=None,prefix=''):
     r=json.loads((folder/'receipt.json').read_text())
     r['rewrites']=r.get('rewrites',r.get('rewrite',[]))
     scale=r.get('rewrite_scale',1)
@@ -84,8 +85,10 @@ def generate(folder,rule_files,cnfmod,out,bind_only=False,base_aig=None):
         graph_field='graph'
     header=f'(i : Nat → Bool) (guard : F.denote i {assumption} = true)' if assumption!=1 else '(i : Nat → Bool)'
     name=out.stem
+    ns=mp.namespace(name,prefix)
+    cm=mp.module_name(cnfmod,prefix)
     b=Builder(n);b.gates=G[:];b.canon={p:2*(n+i+1) for i,p in enumerate(G)}
-    s=f'''import {cnfmod}
+    s=f'''import {cm}
 import SearchArithmetic
 import FreshBoothBase
 import LinearBinding
@@ -95,11 +98,11 @@ import PairCheck
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.LinearTrace AffinityEngine.LinearBinding
 open AffinityEngine.FreshBoothBase AffinityEngine.SearchArithmetic
-namespace AffinityEngine.{name}
+namespace {ns}
 set_option maxHeartbeats 0
 set_option maxRecDepth 50000
 set_option linter.unusedSimpArgs false
-abbrev F := AffinityEngine.{cnfmod}.{graph_field}
+abbrev F := AffinityEngine.{cm}.{graph_field}
 private theorem vConst (i : Nat → Bool) : valuation F i 0 = 1 := rfl
 private theorem vLit (i : Nat → Bool) (l : Nat) (h : l≠0) : valuation F i l = bi (F.denote i l) := if_neg h
 private theorem addCast (x y : Nat) : Int.ofNat (x+y) = Int.ofNat x + Int.ofNat y := rfl
@@ -128,18 +131,18 @@ def reduced : Linear := {fmt(r['reduced'])}
         closure=""
     elif assumption==1:
         assert root==queryRoot
-        closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cnfmod}.rootFalse i"
+        closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cm}.rootFalse i"
     else:
         assert b.land(assumption,root)==queryRoot and len(G)==len(b.gates)
         if root==0:
             closure=f"private theorem deny {header} : F.denote i 0 = false := Aig.denote_zero F i"
         elif root==queryRoot:
-            closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cnfmod}.rootFalse i"
+            closure=f"private theorem deny {header} : F.denote i {root} = false := AffinityEngine.{cm}.rootFalse i"
         else:
             closure=f"""
 private theorem deny {header} : F.denote i {root} = false := by
   have A := AffinityEngine.PairCheck.andValue F {queryRoot} {assumption} {root} (by native_decide) i
-  rw [AffinityEngine.{cnfmod}.rootFalse i,guard] at A
+  rw [AffinityEngine.{cm}.rootFalse i,guard] at A
   simpa using A.symm
 """
     s+=closure+chr(10)
@@ -175,7 +178,7 @@ theorem bound (i : Nat → Bool) : {cmp} := by
     "have P : high reduced < ("+str(target)+":Int) := by native_decide"}
   omega
 #print axioms bound
-end AffinityEngine.{name}
+end {ns}
 """
         write_source()
         return
@@ -204,7 +207,7 @@ theorem bound {header} :
   have FF := of_decide_eq_false S.symm
   exact {"le_of_not_gt" if side=="lower" else "lt_of_not_ge"} FF
 #print axioms bound
-end AffinityEngine.{name}
+end {ns}
 """
             write_source()
             return
@@ -259,7 +262,7 @@ theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected})
   change decide ({lhs}) = decide ({rhs})
   exact {"shiftedLess" if side=="lower" else "shiftedLe"} number ({T}:Int) ({X["offset"]}:Int)
 #print axioms interpreted
-end AffinityEngine.{name}
+end {ns}
 """
                 write_source()
                 return
@@ -277,7 +280,7 @@ theorem bound {header} :
   have HN := of_decide_eq_false HD
   exact {"lowerShift" if side=="lower" else "upperShift"} number ({T}:Int) ({X["offset"]}:Int) HN
 #print axioms bound
-end AffinityEngine.{name}
+end {ns}
 """
             write_source()
             return
@@ -397,7 +400,7 @@ theorem interpreted (i : Nat → Bool) : F.denote i {root} = decide ({expected})
         s+=f"""
   exact {"shiftedNatLess" if side=="lower" else "shiftedNatGreater"} (total F i wordTerms) {T} ({X["offset"]}:Int)
 #print axioms interpreted
-end AffinityEngine.{name}
+end {ns}
 """
         write_source()
         return
@@ -419,15 +422,16 @@ theorem bound {header} :
   change Int.ofNat (total F i wordTerms) < ({T}:Int) at HC
   exact upperShiftLt (Int.ofNat (total F i wordTerms)) ({T}:Int) ({X["offset"]}:Int) HC
 '''
-    s+=f'#print axioms bound\nend AffinityEngine.{name}\n'
+    s+=f'#print axioms bound\nend {ns}\n'
     write_source()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('folder',type=Path);p.add_argument('cnf_module')
     p.add_argument('out',type=Path);p.add_argument('rules',type=Path,nargs='+');p.add_argument('--bind-only',action='store_true');p.add_argument('--base-aig',type=Path)
-    a=p.parse_args()
-    generate(a.folder.resolve(),a.rules,a.cnf_module,a.out,a.bind_only,a.base_aig)
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
+    generate(a.folder.resolve(),a.rules,a.cnf_module,a.out,a.bind_only,a.base_aig,P)
 
 if __name__=='__main__':
     main()
