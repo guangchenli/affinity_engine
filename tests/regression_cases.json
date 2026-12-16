@@ -72,7 +72,7 @@
       "aig": "examples/fixed_bits/and-16x16-b0-a15-16x16.aig",
       "input_spec": "examples/fixed_bits/spec-b0-a15-16x16.json",
       "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
-      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-bits-hard"
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-bits-closed"
     },
     {
       "id": "fixed-simple-32x32-a0-b63",
@@ -86,7 +86,7 @@
       "aig": "examples/fixed_bits/and-32x32-a31set-32x32.aig",
       "input_spec": "examples/fixed_bits/spec-a31set-32x32.json",
       "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
-      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-bits-32x32-hard"
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-bits-32x32-closed"
     },
     {
       "id": "fixed-radix4-a0-8x8-b15",
@@ -149,14 +149,14 @@
       "aig": "examples/fixed_bits/and-16x16-multi-ab-16x16.aig",
       "input_spec": "examples/fixed_bits/spec-multi-ab-16x16.json",
       "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
-      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-multi-hard"
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-multi-closed"
     },
     {
       "id": "fixed-hard-multi-ab-32x32-b63",
       "aig": "examples/fixed_bits/and-32x32-multi-ab-32x32.aig",
       "input_spec": "examples/fixed_bits/spec-multi-ab-32x32.json",
       "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
-      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-multi-hard"
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-multi-closed"
     },
     {
       "id": "fixed-mac-multi-c8-b15",

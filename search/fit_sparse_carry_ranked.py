@@ -12,6 +12,7 @@ import numpy as np
 from scipy.optimize import linprog, milp, LinearConstraint, Bounds
 from scipy.sparse import csc_matrix
 from aigio import read
+from carry_bound import prefix_carry_is_zero
 from carry_sampling import make_points as makepoints, special_vectors
 
 def bits(n,g,points):
@@ -75,7 +76,7 @@ def make_local_fit(n,g,outs,ga,bycolumn,last):
    if np.all(X@coef+offset==y):
     return dict(cut=k,pool=m,status=int(res.status),samples=N,errors=0,
                 offset=offset,terms=[(2*v,int(c)) for v,c in zip(ids,coef) if c],
-                method='local-lp')
+                method='local-lp',evidence='affine')
   return None
  return fit
 
@@ -114,12 +115,29 @@ for j in range(o.last):
 local_fit=make_local_fit(n,g,outs,ga,bycolumn,o.last)
 for k in (o.only or range(o.first,o.last+1)):
  y,bound=queued[k]
+ # Structural prefix bound: the column sum below cut k cannot reach 2**k, so the
+ # carry out of that prefix is identically zero. This is provable from the
+ # normalized frontier weights alone and must be preferred over any sample-only
+ # fit, because a sampled alias to a constant target is otherwise
+ # indistinguishable from the real constant carry.
+ if prefix_carry_is_zero(terms,k):
+  row=dict(cut=k,pool=0,status=0,samples=N,errors=0,offset=0,terms=[],
+           method='prefix-bound',evidence='prefix-bound')
+  records.append(row);print(row,flush=True);continue
+ # Sampled-constant target: keep the constant carry as an explicit candidate so
+ # the external screen -- not the sample -- decides, and so a direct alias
+ # cannot silently displace a genuinely constant carry. This is retained
+ # alongside any alias/affine candidate for the same cut.
+ if int(max(y))==int(min(y)):
+  row=dict(cut=k,pool=0,status=0,samples=N,errors=0,offset=int(max(y)),terms=[],
+           method='constant',evidence='constant')
+  records.append(row);print(row,flush=True)
  if int(max(y))<=1 and int(min(y))>=0:
   wanted=int.from_bytes(np.packbits(y.astype(np.uint8),bitorder='little').tobytes(),'little')
   aliases=[2*v+o0 for v in range(1,n+len(g)+1) if not support[v]&~bound for o0 in (0,1) if (u[v]^(mask if o0 else 0))==wanted]
   if aliases:
    l=min(aliases,key=lambda k:(support[k//2].bit_count(),k))
-   row=dict(cut=k,pool=len(aliases),status=0,samples=N,errors=0,offset=l%2,terms=[(l&~1,-1 if l&1 else 1)],direct=True)
+   row=dict(cut=k,pool=len(aliases),status=0,samples=N,errors=0,offset=l%2,terms=[(l&~1,-1 if l&1 else 1)],direct=True,evidence='alias')
    records.append(row);print(row,flush=True);continue
  row=local_fit(k,bound)
  if row is not None:
@@ -163,7 +181,8 @@ for k in (o.only or range(o.first,o.last+1)):
    offset=int(np.rint(y[:train].mean()-X[:train,choose].mean(axis=0)@coeff))
    if np.sum(abs(coeff))<=o.max_l1 and all(abs(x)<=o.max_coeff for x in coeff) and np.all(X[:,choose]@coeff+offset==y):
     result=dict(cut=k,pool=len(choose),status=0,samples=N,errors=0,offset=offset,
-                terms=[(2*ids[q],int(v)) for q,v in zip(choose,coeff) if v], method='greedy-integer')
+                terms=[(2*ids[q],int(v)) for q,v in zip(choose,coeff) if v], method='greedy-integer',
+                evidence='affine')
     break
    if np.linalg.norm(rem)<1e-9:break
   else:
@@ -193,7 +212,7 @@ for k in (o.only or range(o.first,o.last+1)):
   bad=np.flatnonzero(W@coef!=y)
   if not len(bad):break
   selected+=bad.tolist()[:128]
- row=dict(cut=k,pool=len(ids),original_pool=original_pool,max_quantile=int(max(y)),status=int(res.status),samples=N)
+ row=dict(cut=k,pool=len(ids),original_pool=original_pool,max_quantile=int(max(y)),status=int(res.status),samples=N,evidence='affine')
  if res.x is not None:
   coef=np.rint(res.x).astype(np.int64)
   d=coef[1:1+len(ids)]-coef[1+len(ids):]
@@ -214,7 +233,8 @@ for k in (o.only or range(o.first,o.last+1)):
     if np.all(W[:,cols]@coef==y):
      d=coef[1:1+m]-coef[1+m:]
      row.update(pool=m,status=int(root.status),method='omp-root',errors=0,
-                offset=int(coef[0]),terms=[(2*ids[i],int(v)) for i,v in zip(probe,d) if v])
+                offset=int(coef[0]),terms=[(2*ids[i],int(v)) for i,v in zip(probe,d) if v],
+                evidence='affine')
  records.append(row)
  print(row,flush=True)
 o.out.write_text(json.dumps(dict(input_sha=sha256(o.original.read_bytes()).hexdigest(),records=records,qualification='sample candidates only'),indent=2)+'\n')

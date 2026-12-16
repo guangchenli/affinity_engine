@@ -82,12 +82,19 @@ def main():
                    'qualification':'sample candidates only; not evidence of equivalence'})
     if a.retry_seconds:
         known={x['cut'] for x in exact}
+        # A direct alias is a sample-exact guess, not evidence: a rare internal
+        # gate can match a constant target across all samples and then displace
+        # the real constant carry. Do not let such a candidate settle a cut; it is
+        # marked `alias`/unverified at discovery, and stays eligible for retries
+        # that may still recover a provable or affine candidate.
+        unverified={x['cut'] for x in exact if x.get('evidence')=='alias'}
         brackets={x['cut'] for x in interval}
         # Retry toward the requested observation and where the exact frontier
         # would otherwise traverse a long interval chain. This is width/data-
         # driven and never references benchmark names or gate identifiers.
         top=max(1,width-max(5,width//8))
-        priority = [k for k in range(top,width) if k not in known]
+        priority = [k for k in range(top,width) if k not in known or k in unverified]
+        priority += [k for k in sorted(unverified) if k not in known and k not in priority]
         for k in sorted(brackets):
             if k <= width*3//4 and not any(j in known for j in range(max(1,k-4),k+1)):
                 priority.extend(j for j in range(max(1,k-6),k) if j not in known)
@@ -103,7 +110,7 @@ def main():
                 for name,code,rs in pool.map(run,tailJobs):
                     recovered[name]=code
                     for x in rs:
-                        if x.get('errors')==0 and x['cut'] not in known:
+                        if x.get('errors')==0 and x not in exact and (x['cut'] not in known or x.get('evidence')!='alias'):
                             exact.append(x);known.add(x['cut'])
                     atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
                         'exact':sorted(exact,key=lambda z:z['cut']),
@@ -134,7 +141,7 @@ def main():
                 for name,code,rs in pool.map(run,gapJobs):
                     recovered[name]=code
                     for x in rs:
-                        if x.get('errors')==0 and x['cut'] not in known:
+                        if x.get('errors')==0 and x not in exact and (x['cut'] not in known or x.get('evidence')!='alias'):
                             exact.append(x);known.add(x['cut'])
                     atomic(out/'candidate-roster.json',{'input_sha256':sha,**identity,'status_by_job':recovered,
                         'exact':sorted(exact,key=lambda z:z['cut']),

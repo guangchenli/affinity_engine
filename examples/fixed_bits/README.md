@@ -14,9 +14,9 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
 - `and-16x16-a0fixed-16x16.aig` — 16×16, top bit 31, A[0]=0 (passes LRAT + Lean).
 - `and-32x32-a0fixed-32x32.aig` — 32×32, top bit 63, A[0]=0 (passes LRAT + Lean).
 - `and-16x16-b0-a15-16x16.aig` / `and-32x32-a31set-32x32.aig` — 16×16 / 32×32 top
-  bit with two fixed bits incl. the top operand bit. Deliberately hard: they do
-  **not** close within the default 5,000,000-conflict budget
-  (`no_exact_carry_in_terminal_window`), cataloged `expected: fail`.
+  bit with two fixed bits incl. the top operand bit. These used to stall
+  (`no_exact_carry_in_terminal_window`) until the structural zero-carry bound
+  below; they now close and certify.
 - `and-8x8-radix4-*` / `and-8x8-radix8-*` / `and-16x16-radix8-*` — Booth-model
   netlists with a fixed A bit (incl. a fixed MSB). Search-level (`--no-cert`);
   the certified (LRAT + Lean) path for fixed bits is `simple`-only.
@@ -26,7 +26,7 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
   `and-8x8-multi-low-8x8` (a:0=0, b:0=0), `and-8x8-multi-ab-8x8`
   (a:0=0, a:7=1, b:3=0, b:4=1), `and-16x16-multi-ab-16x16`, `and-32x32-multi-ab-32x32`
   (LSB+MSB of both operands) and `and-8x8-mac-multi-c8` (a:0=0, b:0=0, c:0=1). The
-  8×8 cases certify; the 16×16/32×32 four-bit cases are hard (`expected: fail`).
+  8×8 cases certify; the 16×16/32×32 four-bit cases certify too.
 
 Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 32×32 (result width
 64, 60–63 free inputs), across `simple`, `radix4`, `radix8` and MAC structures.

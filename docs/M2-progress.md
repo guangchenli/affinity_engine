@@ -53,10 +53,39 @@ stays out of scope.
   resume rejection, contradictory/conflicting flags rejected.
 - `tests/regression_cases.json` — 4×3 `fixed-simple-4x3-a0-b5` / `fixed-const-a-4x3-b5`
   (fast, l2 + l3); 8×8 / 16×16 / 32×32 `fixed-simple-*` and Booth/MAC `fixed-radix*` /
-  `fixed-mac-*` cases (full; l3 opt-in for the simple ones); and the hard
-  `fixed-hard-16x16-b0-a15-b31` / `fixed-hard-32x32-a31-b63` (`hard`, expected fail).
+  `fixed-mac-*` cases (full; l3 opt-in for the simple ones); the multi-fixed-bit
+  `fixed-multi-*` cases; and the once-hard `fixed-hard-multi-ab-*` /
+  `fixed-hard-*` cases, now `full` + l3 (pass).
   Corpus in `examples/fixed_bits/` spans 4×3 to 32×32 over `simple`, `radix4`, `radix8`
   and MAC structures, including several-fixed-bit cases (across operands and C).
+
+## Search fix: structural zero-carry bound
+
+Fixed MSBs on both operands used to stall with `no_exact_carry_in_terminal_window`
+even though the residual carry above the tied columns is identically zero. Root
+cause: `fit_sparse_carry_ranked.py` emitted a *sample-exact* direct alias whenever
+the sampled carry took values in `{0,1}`. For a constant-zero target a rare internal
+gate matches those samples but is not the constant carry; `run_carry_discovery.py`
+then treated the cut as discovered and skipped the retries that would have found the
+real candidate, while the alias itself was refuted by the external screen.
+
+Three changes:
+
+- **Prefix bound (sound, structural)** — `search/carry_bound.py`: the carry out of a
+  prefix is provably zero when its total lower-column weight is below `2**k`. The
+  fitter emits this candidate before any sample-only fit, so a constant carry is never
+  displaced by a sample alias. Unit-tested in `tests/test_prefix_bound.py`.
+- **Constant-candidate retention** — a sampled-constant target also emits the constant
+  carry as an explicit alternative, leaving the external screen to decide.
+- **Unverified aliases do not settle a cut** — aliases are tagged `evidence="alias"`
+  and are excluded from the "known" set, so their cuts stay eligible for retries that
+  can recover a provable or affine candidate (candidates are now kept per cut, and a
+  refuted alias can be replaced instead of ending discovery).
+
+All four previously-hard cases now close and certify (search + LRAT + Lean audit):
+`fixed-hard-multi-ab-16x16-b31` (~2 s), `fixed-hard-multi-ab-32x32-b63` (~8 s),
+`fixed-hard-16x16-b0-a15-b31`, `fixed-hard-32x32-a31-b63`. Soundness is unchanged:
+every candidate is still discharged by the independent external screen.
 
 ## Reproduce
 
