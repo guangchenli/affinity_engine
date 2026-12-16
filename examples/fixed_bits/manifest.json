@@ -253,6 +253,44 @@
     "input_sha256": "840dcefc1b318b0b8a33f8d4e314bb0c2926aabbcf356d6e30131f85984763c9"
   },
   {
+    "tag": "a-zero",
+    "aig": "and-4x3-a-zero.aig",
+    "spec": "spec-a-zero.json",
+    "a_width": 4,
+    "b_width": 3,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0",
+      "a:1=0",
+      "a:2=0",
+      "a:3=0"
+    ],
+    "model": "simple",
+    "product_bit": 0,
+    "result_width": 7,
+    "inputs": 3,
+    "spec_sha256": "13a304edde7ae39f4bbd07f0bfcd383550a23c328c8a510935931b638088cc7a",
+    "input_sha256": "b94e87d2c582269c111e7b12c03cca65d6e02908c15e47706cedffc0a23218c0"
+  },
+  {
+    "tag": "const-one",
+    "aig": "and-4x3-const-one.aig",
+    "spec": "spec-const-one.json",
+    "a_width": 4,
+    "b_width": 3,
+    "c_width": 0,
+    "fixed": [
+      "a:0=1",
+      "b:0=1"
+    ],
+    "model": "simple",
+    "product_bit": 0,
+    "result_width": 7,
+    "inputs": 5,
+    "spec_sha256": "82f4b1d560aa8c3be8d1c47e41919ea90ca863593522812262cffe1e07adddbb",
+    "input_sha256": "2824c5087b157961b5f78ed557bec838103be9dc81cdcd25ce6748f9cfcd388b"
+  },
+  {
     "tag": "radix4-a0-8x8",
     "aig": "and-8x8-radix4-a0-8x8.aig",
     "spec": "spec-radix4-a0-8x8.json",

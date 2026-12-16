@@ -9,6 +9,10 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
 - `and-4x3-b0-a3.aig` + `spec-b0-a3.json` — B[0]=0, A[3]=1 (PO6 = product[6]).
 - `and-4x3-a-const.aig` + `spec-a-const.json` — the whole A operand is constant
   (`A = 0b1010`), so the product is a constant multiple of B.
+- `and-4x3-a-zero.aig` / `and-4x3-const-one.aig` — constant retained output: the
+  whole A operand tied to 0 (product identically 0) and `a:0=1, b:0=1` (product
+  bit 0 identically 1). Both emit a constant AIG output literal and certify end to
+  end (`fixed-constpo-*`, l2 + l3).
 - `and-8x8-a0fixed-8x8.aig` / `and-8x8-a7set-8x8.aig` — 8×8, top product bit 15,
   with A[0]=0 / A[7]=1 (fixed MSB).
 - `and-16x16-a0fixed-16x16.aig` — 16×16, top bit 31, A[0]=0 (passes LRAT + Lean).

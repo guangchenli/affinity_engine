@@ -47,6 +47,34 @@
       "tag": "fixed-bits-const"
     },
     {
+      "id": "fixed-constpo-zero-4x3-b0",
+      "aig": "examples/fixed_bits/and-4x3-a-zero.aig",
+      "input_spec": "examples/fixed_bits/spec-a-zero.json",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "simple",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "fixed-constpo"
+    },
+    {
+      "id": "fixed-constpo-one-4x3-b0",
+      "aig": "examples/fixed_bits/and-4x3-const-one.aig",
+      "input_spec": "examples/fixed_bits/spec-const-one.json",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 0,
+      "model": "simple",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "fixed-constpo"
+    },
+    {
       "id": "fixed-simple-8x8-a0-b15",
       "aig": "examples/fixed_bits/and-8x8-a0fixed-8x8.aig",
       "input_spec": "examples/fixed_bits/spec-a0fixed-8x8.json",

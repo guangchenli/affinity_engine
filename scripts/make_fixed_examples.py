@@ -42,6 +42,10 @@ CASES = [
     ('multi-ab-8x8', 8, 8, 0, ['a:0=0', 'a:7=1', 'b:3=0', 'b:4=1'], 15, 'simple'),
     ('multi-ab-16x16', 16, 16, 0, ['a:0=0', 'a:15=1', 'b:0=0', 'b:15=1'], 31, 'simple'),
     ('multi-ab-32x32', 32, 32, 0, ['a:0=0', 'a:31=1', 'b:0=0', 'b:31=1'], 63, 'simple'),
+    # Constant retained output: the whole A operand tied to 0 (product 0), and a
+    # product bit tied to 1 by a:0=1, b:0=1; both emit constant output literals.
+    ('a-zero', 4, 3, 0, ['a:0=0', 'a:1=0', 'a:2=0', 'a:3=0'], 0, 'simple'),
+    ('const-one', 4, 3, 0, ['a:0=1', 'b:0=1'], 0, 'simple'),
     # Booth models (search-level fixed bits).
     ('radix4-a0-8x8', 8, 8, 0, ['a:0=0'], 15, 'radix4'),
     ('radix8-a0-8x8', 8, 8, 0, ['a:0=0'], 15, 'radix8'),

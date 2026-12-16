@@ -1,0 +1,1 @@
+{"a":{"bits":[{"kind":"const","value":1},{"index":0,"kind":"pi"},{"index":1,"kind":"pi"},{"index":2,"kind":"pi"}],"signed":false,"width":4},"b":{"bits":[{"kind":"const","value":1},{"index":3,"kind":"pi"},{"index":4,"kind":"pi"}],"signed":false,"width":3},"output_index":0,"result_bit":0,"result_width":7,"semantics":"mod","spec_version":1}

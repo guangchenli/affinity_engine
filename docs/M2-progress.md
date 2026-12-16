@@ -62,6 +62,9 @@ stays out of scope.
   recovered half/full-adder rows (orientation and leaves).
 - `examples/fixed_bits/optimized/` — ABC-synthesized 16×16/32×32 fixtures
   (`fixed-opt-*`, `full`, l3), all closing and auditing end to end.
+- **Constant retained output** — `and-4x3-a-zero.aig` (whole A tied to 0, product 0)
+  and `and-4x3-const-one.aig` (`a:0=1, b:0=1`, product bit 0 = 1) emit a constant
+  AIG output literal and certify end to end (`fixed-constpo-*`, l2 + l3).
 
 ## Search fix: structural zero-carry bound
 
