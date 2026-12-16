@@ -56,7 +56,8 @@ stays out of scope.
   `fixed-mac-*` cases (full; l3 opt-in for the simple ones); and the hard
   `fixed-hard-16x16-b0-a15-b31` / `fixed-hard-32x32-a31-b63` (`hard`, expected fail).
   Corpus in `examples/fixed_bits/` spans 4×3 to 32×32 over `simple`, `radix4`, `radix8`
-  and MAC structures.
+  and MAC structures, including several-fixed-bit cases (across operands and C) and
+  multiple retained output bits from one netlist.
 
 ## Reproduce
 

@@ -37,6 +37,11 @@ CASES = [
     ('b0-a15-16x16', 16, 16, 0, ['b:0=0', 'a:15=1'], 31, 'simple'),
     ('a0fixed-32x32', 32, 32, 0, ['a:0=0'], 63, 'simple'),
     ('a31set-32x32', 32, 32, 0, ['a:31=1'], 63, 'simple'),
+    # Several fixed bits at once, across operands (and C for MAC).
+    ('multi-low-8x8', 8, 8, 0, ['a:0=0', 'b:0=0'], 15, 'simple'),
+    ('multi-ab-8x8', 8, 8, 0, ['a:0=0', 'a:7=1', 'b:3=0', 'b:4=1'], 15, 'simple'),
+    ('multi-ab-16x16', 16, 16, 0, ['a:0=0', 'a:15=1', 'b:0=0', 'b:15=1'], 31, 'simple'),
+    ('multi-ab-32x32', 32, 32, 0, ['a:0=0', 'a:31=1', 'b:0=0', 'b:31=1'], 63, 'simple'),
     # Booth models (search-level fixed bits).
     ('radix4-a0-8x8', 8, 8, 0, ['a:0=0'], 15, 'radix4'),
     ('radix8-a0-8x8', 8, 8, 0, ['a:0=0'], 15, 'radix8'),
@@ -45,6 +50,7 @@ CASES = [
     # MAC (A*B + C) with a fixed A/B bit (search-level).
     ('mac-radix8-a0-8x8-c8', 8, 8, 8, ['a:0=0'], 15, 'radix8'),
     ('mac-simple-a0-16x16-c16', 16, 16, 16, ['a:0=0'], 31, 'simple'),
+    ('mac-multi-c8', 8, 8, 8, ['a:0=0', 'b:0=0', 'c:0=1'], 15, 'radix8'),
 ]
 
 

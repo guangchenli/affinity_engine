@@ -130,6 +130,55 @@
       "a_width": 16, "b_width": 16, "c_width": 16, "output_index": 31, "product_bit": 31,
       "model": "simple", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-mac"
     },
+    {
+      "id": "fixed-multi-low-8x8-b15",
+      "aig": "examples/fixed_bits/and-8x8-multi-low-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-multi-low-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-multi"
+    },
+    {
+      "id": "fixed-multi-ab-8x8-b15",
+      "aig": "examples/fixed_bits/and-8x8-multi-ab-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-multi-ab-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-multi"
+    },
+    {
+      "id": "fixed-hard-multi-ab-16x16-b31",
+      "aig": "examples/fixed_bits/and-16x16-multi-ab-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-multi-ab-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-multi-hard"
+    },
+    {
+      "id": "fixed-hard-multi-ab-32x32-b63",
+      "aig": "examples/fixed_bits/and-32x32-multi-ab-32x32.aig",
+      "input_spec": "examples/fixed_bits/spec-multi-ab-32x32.json",
+      "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
+      "model": "simple", "tiers": ["hard"], "l3": false, "expected": "fail", "tag": "fixed-multi-hard"
+    },
+    {
+      "id": "fixed-mac-multi-c8-b15",
+      "aig": "examples/fixed_bits/and-8x8-mac-multi-c8.aig",
+      "input_spec": "examples/fixed_bits/spec-mac-multi-c8.json",
+      "a_width": 8, "b_width": 8, "c_width": 8, "output_index": 15, "product_bit": 15,
+      "model": "radix8", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-mac"
+    },
+    {
+      "id": "fixed-8x8-a0-b8",
+      "aig": "examples/fixed_bits/and-8x8-a0fixed-8x8.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed-8x8.json",
+      "a_width": 8, "b_width": 8, "output_index": 8, "product_bit": 8,
+      "model": "simple", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-multi-out"
+    },
+    {
+      "id": "fixed-16x16-a0-b16",
+      "aig": "examples/fixed_bits/and-16x16-a0fixed-16x16.aig",
+      "input_spec": "examples/fixed_bits/spec-a0fixed-16x16.json",
+      "a_width": 16, "b_width": 16, "output_index": 16, "product_bit": 16,
+      "model": "simple", "tiers": ["full"], "l3": false, "expected": "pass", "tag": "fixed-multi-out"
+    },
 
     {
       "id": "irr-radix4-4x3-swapped-b0",

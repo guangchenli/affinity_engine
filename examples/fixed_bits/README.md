@@ -22,9 +22,16 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
   the certified (LRAT + Lean) path for fixed bits is `simple`-only.
 - `and-8x8-mac-radix8-*` / `and-16x16-mac-simple-*` — MAC `A*B + C` with a fixed
   A bit. Search-level (`--no-cert`).
+- **Multiple fixed input bits at once** (across operands, and C for MAC):
+  `and-8x8-multi-low-8x8` (a:0=0, b:0=0), `and-8x8-multi-ab-8x8`
+  (a:0=0, a:7=1, b:3=0, b:4=1), `and-16x16-multi-ab-16x16`, `and-32x32-multi-ab-32x32`
+  (LSB+MSB of both operands) and `and-8x8-mac-multi-c8` (a:0=0, b:0=0, c:0=1). The
+  8×8 cases certify; the 16×16/32×32 four-bit cases are hard (`expected: fail`).
+- **Multiple retained output bits** from one netlist: e.g. `and-8x8-a0fixed-8x8` is
+  cataloged for product bits 15 and 8, and `and-16x16-a0fixed-16x16` for bits 31 and 16.
 
 Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 32×32 (result width
-64, 63 free inputs), across `simple`, `radix4`, `radix8` and MAC structures.
+64, 60–63 free inputs), across `simple`, `radix4`, `radix8` and MAC structures.
 
 Regenerate the files (needs `PYTHONPATH=search`):
 

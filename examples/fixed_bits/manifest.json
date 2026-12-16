@@ -175,6 +175,84 @@
     "input_sha256": "a3c6ade1a4a4c218342085c621d69dee755478dd71e8fbab1a56fa824461c63c"
   },
   {
+    "tag": "multi-low-8x8",
+    "aig": "and-8x8-multi-low-8x8.aig",
+    "spec": "spec-multi-low-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0",
+      "b:0=0"
+    ],
+    "model": "simple",
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 14,
+    "spec_sha256": "7ee1a2b5ad27e2039d19b64a078cfde6be506dda0482aaf5691259ddded29b05",
+    "input_sha256": "506ebb5d63e8f2a8603b0c336268852ed2c4feb8580ebb528a238d4dd95d9994"
+  },
+  {
+    "tag": "multi-ab-8x8",
+    "aig": "and-8x8-multi-ab-8x8.aig",
+    "spec": "spec-multi-ab-8x8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0",
+      "a:7=1",
+      "b:3=0",
+      "b:4=1"
+    ],
+    "model": "simple",
+    "product_bit": 15,
+    "result_width": 16,
+    "inputs": 12,
+    "spec_sha256": "6d5b3d1936b86c5168bec78023c9bb543c3019d1720077bd0bcb545104836872",
+    "input_sha256": "46e43ae3952e2f009a758522e20f993d9bc2de98c1c3f178637db6d31f548c5d"
+  },
+  {
+    "tag": "multi-ab-16x16",
+    "aig": "and-16x16-multi-ab-16x16.aig",
+    "spec": "spec-multi-ab-16x16.json",
+    "a_width": 16,
+    "b_width": 16,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0",
+      "a:15=1",
+      "b:0=0",
+      "b:15=1"
+    ],
+    "model": "simple",
+    "product_bit": 31,
+    "result_width": 32,
+    "inputs": 28,
+    "spec_sha256": "fff5ad28a4eb5d178eb877fb0f1c77ded662ec03a39ad90ad21f3fc4fce2924e",
+    "input_sha256": "a58d63a6bdf0db73f1084b9865e07fea594a50fcf4dd0a8d4fc7922d6e71e1fa"
+  },
+  {
+    "tag": "multi-ab-32x32",
+    "aig": "and-32x32-multi-ab-32x32.aig",
+    "spec": "spec-multi-ab-32x32.json",
+    "a_width": 32,
+    "b_width": 32,
+    "c_width": 0,
+    "fixed": [
+      "a:0=0",
+      "a:31=1",
+      "b:0=0",
+      "b:31=1"
+    ],
+    "model": "simple",
+    "product_bit": 63,
+    "result_width": 64,
+    "inputs": 60,
+    "spec_sha256": "04ef5efdecab852dded527c687c79ce1db4ea02a3370fcff5e2ce0207053dccd",
+    "input_sha256": "840dcefc1b318b0b8a33f8d4e314bb0c2926aabbcf356d6e30131f85984763c9"
+  },
+  {
     "tag": "radix4-a0-8x8",
     "aig": "and-8x8-radix4-a0-8x8.aig",
     "spec": "spec-radix4-a0-8x8.json",
@@ -275,5 +353,24 @@
     "inputs": 47,
     "spec_sha256": "0d6775522d10423facbdf473836d4993d11750e5c1d615305327238d8be78eaa",
     "input_sha256": "d9c2bb6e8869ccf91b0c7a4a7c2e258429c256df5bc45da69363a5ea1deaae7e"
+  },
+  {
+    "tag": "mac-multi-c8",
+    "aig": "and-8x8-mac-multi-c8.aig",
+    "spec": "spec-mac-multi-c8.json",
+    "a_width": 8,
+    "b_width": 8,
+    "c_width": 8,
+    "fixed": [
+      "a:0=0",
+      "b:0=0",
+      "c:0=1"
+    ],
+    "model": "radix8",
+    "product_bit": 15,
+    "result_width": 17,
+    "inputs": 21,
+    "spec_sha256": "e29e48d0a7df4ffd7db20791391538e875209f292dabdf2e215759a0d005fe01",
+    "input_sha256": "5058d36c9d61a8b71fbb77c932357b1faf553153b1f8b1910699b5331ec24c53"
   }
 ]
