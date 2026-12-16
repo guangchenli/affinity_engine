@@ -159,6 +159,34 @@
       "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-multi-closed"
     },
     {
+      "id": "fixed-opt-multi-ab-16x16-b31",
+      "aig": "examples/fixed_bits/optimized/and-16x16-multi-ab-16x16-opt.aig",
+      "input_spec": "examples/fixed_bits/optimized/spec-multi-ab-16x16-opt.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-synthesis"
+    },
+    {
+      "id": "fixed-opt-a0fixed-16x16-b31",
+      "aig": "examples/fixed_bits/optimized/and-16x16-a0fixed-16x16-opt.aig",
+      "input_spec": "examples/fixed_bits/optimized/spec-a0fixed-16x16-opt.json",
+      "a_width": 16, "b_width": 16, "output_index": 31, "product_bit": 31,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-synthesis"
+    },
+    {
+      "id": "fixed-opt-multi-ab-32x32-b63",
+      "aig": "examples/fixed_bits/optimized/and-32x32-multi-ab-32x32-opt.aig",
+      "input_spec": "examples/fixed_bits/optimized/spec-multi-ab-32x32-opt.json",
+      "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-synthesis"
+    },
+    {
+      "id": "fixed-opt-a0fixed-32x32-b63",
+      "aig": "examples/fixed_bits/optimized/and-32x32-a0fixed-32x32-opt.aig",
+      "input_spec": "examples/fixed_bits/optimized/spec-a0fixed-32x32-opt.json",
+      "a_width": 32, "b_width": 32, "output_index": 63, "product_bit": 63,
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass", "tag": "fixed-synthesis"
+    },
+    {
       "id": "fixed-mac-multi-c8-b15",
       "aig": "examples/fixed_bits/and-8x8-mac-multi-c8.aig",
       "input_spec": "examples/fixed_bits/spec-mac-multi-c8.json",

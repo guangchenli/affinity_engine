@@ -27,7 +27,7 @@ def run():
     p.add_argument('aig',type=Path); p.add_argument('splice_summary',type=Path);p.add_argument('affine',type=Path)
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--rule-budget',type=int,default=7000)
-    p.add_argument('--extra-affine',type=Path)
+    p.add_argument('--extra-affine',type=Path,nargs='*',default=[])
     p.add_argument('--repairs',type=Path,help='certified row repairs to expose to the peel')
     p.add_argument('--rank',choices=['column','reverse','topology','high-output','reuse','half-first'],default='column')
     a=p.parse_args()
@@ -45,7 +45,8 @@ def run():
     assert S['original_sha256']==hashlib.sha256(a.aig.read_bytes()).hexdigest()
     n=na+nb; bound=S['product_bit']+1
     raw=[json.loads(x)for x in a.affine.read_text().splitlines() if x.strip()]
-    if a.extra_affine:raw.extend(json.loads(x)for x in a.extra_affine.read_text().splitlines()if x.strip())
+    for extra in a.extra_affine:
+        raw.extend(json.loads(x)for x in extra.read_text().splitlines()if x.strip())
     rules={}
     for j,r in enumerate(raw):
         for k in orient(r):

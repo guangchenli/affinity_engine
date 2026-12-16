@@ -1,10 +1,48 @@
 #!/usr/bin/env python3
-"""Kernel replay of freshly discovered Booth aliases' weighted compressor frontier."""
+"""Kernel replay of freshly discovered Booth aliases' weighted compressor frontier.
+
+Each compressor step is emitted as an ``AffineFrontier.Rel``: the frontier
+tokens it consumes (the arithmetic operands) are listed separately from the
+verification leaves (primary inputs). For the common case the operands form a
+structural cut, so the sum and carry are expressed directly over them; when
+synthesis has reassociated the partial products, the tokens and outputs are
+instead expanded to the operand primary inputs and the full-adder relation is
+checked by exhaustive truth table over those leaves.
+"""
 import argparse,json
 from pathlib import Path
 from aigio import read
 from emit_booth_math import array,ast
 from partial_product_model import STRIDE
+
+
+def supports(n, gates):
+    """Primary-input support of every literal (indexed by literal // 2)."""
+    sup=[set()]+[{2*j} for j in range(1,n+1)]
+    for i,(a,b) in enumerate(gates,n+1):
+        sup.append(sup[a//2]|sup[b//2])
+    return sup
+
+
+def step_row(n,G,sup,consumed,s,c):
+    """The pins, term list and sum/carry expressions of one compressor step."""
+    operands=list(consumed)
+    try:
+        sum_expr=ast(n,G,operands,s)[0]
+        carry_expr=ast(n,G,operands,c)[0]
+    except (AssertionError,ValueError):
+        leaves=sorted(set().union(*(sup[l//2] for l in [*operands,s,c])))
+        terms=[(l,ast(n,G,leaves,l)[0]) for l in operands]
+        sum_expr=ast(n,G,leaves,s)[0]
+        carry_expr=ast(n,G,leaves,c)[0]
+        return array(leaves),terms,sum_expr,carry_expr
+    terms=[(l,f'(.arg {k})') for k,l in enumerate(operands)]
+    return array(operands),terms,sum_expr,carry_expr
+
+
+def fmt_terms(terms):
+    return '['+', '.join(f'({l}, {e})' for l,e in terms)+']'
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -21,6 +59,7 @@ def main():
     stride=STRIDE[m.get('model','radix8')]
     rows=json.loads((d/'row-aliases.json').read_text());ints=json.loads((d/'compressors.json').read_text())
     ws=json.loads((d/'weighted-frontiers.json').read_text())
+    sup=supports(n,G)
     orig=[]
     for j,row in enumerate(rows):
         k=stride*j; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
@@ -37,14 +76,15 @@ def main():
     for k in range(min(nc,width)):
         orig.append((k,2*(na+nb+k+1)))
     active=orig[:]
-    skeleton=[];moves=[]
+    skeleton=[];moves=[];row_source=[]
     for item in ints['steps']:
         x=item['consumed']
         assert len(x)<=3 and len(item['carry_terms'])==1
         b=item['column'];s=item['sum'];c=item['carry_terms'][0]
-        p=(x+[0,0,0])[:3]
+        pins,terms,sum_expr,carry_expr=step_row(n,G,sup,x,s,c)
         moves.append((len(skeleton),b))
-        skeleton.append(f'⟨{array(p)}, {s}, {c}, {ast(n,G,p,s)[0]}, {ast(n,G,p,c)[0]}⟩')
+        skeleton.append((pins,terms,s,c))
+        row_source.append(f'⟨{pins}, {fmt_terms(terms)}, {s}, {c}, {sum_expr}, {carry_expr}⟩')
         for l in x:
             if l:active.remove((b,l))
         active[0:0]=[(b,s),(b+1,c)]
@@ -52,22 +92,23 @@ def main():
     name=out.stem
     s=f'''import ModularWeights
 import CarryArithmetic
+import AffineFrontier
 open PacSat AffinityEngine.FreeCutTruth AffinityEngine.Original AffinityEngine.WeightedTraceGeneric
-open AffinityEngine.CarryArithmetic AffinityEngine.ModularWeights
+open AffinityEngine.CarryArithmetic AffinityEngine.ModularWeights AffinityEngine.AffineFrontier
 namespace AffinityEngine.{name}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque source : Aig := fromFile (include_str "{rawHex}") #[] #[]
 opaque F : Aig := fromFile (include_str "{h}") #[] #[]
-def rows : List Row := [
-  {(", "+chr(10)+"  ").join(skeleton)}
+def rows : List Rel := [
+  {(", "+chr(10)+"  ").join(row_source)}
 ]
 def moves : List Move := {moves}
 def start : List Term := {orig}
 def finish : List Term := {active}
 def frontier : List Term := {frontier}
 theorem extendsRaw : prefixCheck source F = true := by native_decide
-theorem rowChecks : rows.all (Row.check F) = true := by native_decide
+theorem rowChecks : rows.all (Rel.check F) = true := by native_decide
 theorem moveChecks : replay rows moves start = some finish := by native_decide
 theorem exactMoves (i : Nat → Bool) : total F i start = total F i finish :=
   replaySound F rows (fun r hr => List.all_eq_true.mp rowChecks r hr) i moves start finish moveChecks

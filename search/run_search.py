@@ -113,7 +113,15 @@ def main():
             save(out/'status.json',status)
     run('frontier','run_raw_frontier.py',raw,*layout,'--out',front,'--solver',solver,
         '--affine-extractor',aff,'--model',a.model,'--conflicts',a.conflicts)
-    status['model']=load(front/'summary.json')['model']
+    frontier_summary=load(front/'summary.json')
+    status['model']=frontier_summary['model']
+    # Report the peel effectiveness before the expensive carry discovery: a low
+    # application count relative to the named slots means the structural peel
+    # stalled (raw structure reassociated), which is when the bounded recovery
+    # in run_raw_frontier steps in.
+    status['peel']={k:frontier_summary[k]
+                    for k in ('peel_applications','peel_slots','peel_recovered_identities')
+                    if k in frontier_summary}
     run('candidates','run_carry_discovery.py',raw,front,'--out',cand,'--jobs',a.jobs)
     def extract(dest,source,*flags,timeout=300):
         with dest.open('w') as f:

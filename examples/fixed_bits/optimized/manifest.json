@@ -1,0 +1,42 @@
+[
+  {
+    "tag": "multi-ab-16x16",
+    "aig": "and-16x16-multi-ab-16x16-opt.aig",
+    "spec": "spec-multi-ab-16x16-opt.json",
+    "source": "and-16x16-multi-ab-16x16.aig",
+    "source_sha256": "a58d63a6bdf0db73f1084b9865e07fea594a50fcf4dd0a8d4fc7922d6e71e1fa",
+    "optimized_sha256": "011b2c348e8bcb14617fd7850835f29d4731bf2f46ff1814d8093cdaba078af5",
+    "flow": "strash; balance; rewrite; refactor; balance",
+    "and_gates": 1602
+  },
+  {
+    "tag": "a0fixed-16x16",
+    "aig": "and-16x16-a0fixed-16x16-opt.aig",
+    "spec": "spec-a0fixed-16x16-opt.json",
+    "source": "and-16x16-a0fixed-16x16.aig",
+    "source_sha256": "0550c7f5ad9bd8510d50292b7e404bf2e3e12bdc2e8b951d37dfab5f92f66f25",
+    "optimized_sha256": "31ecabb6af191cd6735b93d4c7da534593f66934b8d92374ccc6e85d6d6ec534",
+    "flow": "strash; balance; rewrite; refactor; balance",
+    "and_gates": 1748
+  },
+  {
+    "tag": "multi-ab-32x32",
+    "aig": "and-32x32-multi-ab-32x32-opt.aig",
+    "spec": "spec-multi-ab-32x32-opt.json",
+    "source": "and-32x32-multi-ab-32x32.aig",
+    "source_sha256": "840dcefc1b318b0b8a33f8d4e314bb0c2926aabbcf356d6e30131f85984763c9",
+    "optimized_sha256": "5a618360b3ca64c2594e9292d3caa755d8c3bcdb30ccb57bd79fe3820da66a92",
+    "flow": "strash; balance; rewrite; refactor; balance",
+    "and_gates": 7282
+  },
+  {
+    "tag": "a0fixed-32x32",
+    "aig": "and-32x32-a0fixed-32x32-opt.aig",
+    "spec": "spec-a0fixed-32x32-opt.json",
+    "source": "and-32x32-a0fixed-32x32.aig",
+    "source_sha256": "318f2c93df5a929fd79f30bf05e93388d3774af4cf958830514e6a1c05f5230c",
+    "optimized_sha256": "d55be98d4b921b96dbb0c42777d1063bc8a5fa1db97d314f5e9a6d1d0225c0a6",
+    "flow": "strash; balance; rewrite; refactor; balance",
+    "and_gates": 7588
+  }
+]

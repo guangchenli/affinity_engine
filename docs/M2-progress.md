@@ -58,6 +58,10 @@ stays out of scope.
   `fixed-hard-*` cases, now `full` + l3 (pass).
   Corpus in `examples/fixed_bits/` spans 4×3 to 32×32 over `simple`, `radix4`, `radix8`
   and MAC structures, including several-fixed-bit cases (across operands and C).
+- `tests/test_recover_compressors.py` — peel-effectiveness threshold and the
+  recovered half/full-adder rows (orientation and leaves).
+- `examples/fixed_bits/optimized/` — ABC-synthesized 16×16/32×32 fixtures
+  (`fixed-opt-*`, `full`, l3), all closing and auditing end to end.
 
 ## Search fix: structural zero-carry bound
 
@@ -86,6 +90,40 @@ All four previously-hard cases now close and certify (search + LRAT + Lean audit
 `fixed-hard-multi-ab-16x16-b31` (~2 s), `fixed-hard-multi-ab-32x32-b63` (~8 s),
 `fixed-hard-16x16-b0-a15-b31`, `fixed-hard-32x32-a31-b63`. Soundness is unchanged:
 every candidate is still discharged by the independent external screen.
+
+## Synthesis robustness: bounded compressor recovery + leaf-verified certificate
+
+The raw `examples/fixed_bits/` cases keep the partial-product structure, so the
+structural compressor peel fires and the buses reduce. A real ABC rewrite
+(`strash; balance; rewrite; refactor; rewrite -z; balance`) reassociates the
+partial products (`p12·p21 = p11·p22`), the extractor's structural cuts vanish, the
+peel drops to zero applications, and the prefix bound alone is too weak.
+
+Three changes restore the search and the certificate:
+
+- **Bounded functional compressor recovery** (`search/recover_compressors.py`) —
+  when the simple-model peel fires on fewer than a quarter of the named slots,
+  enumerate same-column partial products, locate candidate sum/carry literals by
+  simulation signature, expand their cones to the operand primary inputs and verify
+  the full-adder relation with the shared truth-table checker (`peel_miter`).
+  Simulation only proposes; the truth table proves. The recovered rows (extractor
+  format) are appended to a fresh bank and the peel is re-run.
+- **Leaf-verified certificate** (`lean-foundation/AffineFrontier.lean`) — a
+  `Rel` separates the consumed arithmetic operands from the verification leaves: for
+  a recovered step the sum/carry are checked by exhaustive truth table over the
+  operand primary inputs instead of assuming a three-way structural cut.
+  `emit_frontier_bound.py` emits structural rows when the cut exists and leaf-verified
+  rows otherwise; both share the same weighted-frontier replay (`replaySound`).
+- **Peel-effectiveness diagnostic** — `run_raw_frontier` records
+  `peel_applications` / `peel_slots` / `peel_recovered_identities` in the frontier
+  summary and `run_search` reports them in `status.json` before the expensive carry
+  discovery.
+
+The synthesized fixtures in `examples/fixed_bits/optimized/` (16×16 and 32×32,
+a0-fixed and multi-ab) all close and pass LRAT + independent Lean audit. The
+historical aggressive flow also works now; `search/build_simple_examples.py` gains a
+`synthesis` flow (`strash; balance; rewrite; refactor; balance`) that omits
+`rewrite -z` as the cheapest synthesis-friendly option.
 
 ## Reproduce
 

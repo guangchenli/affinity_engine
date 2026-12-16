@@ -82,7 +82,7 @@ python3 run_example.py simple-area-p8 --no-cert
 
 ### 从完整乘法器构建普通部分积样例
 
-`examples/unsigned_mult_partial_out` 中的 `simple-area-p8/p27/p63` 是从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令展示如何从仓库内的 33×33 全输出样例构建新的裁剪样例。输入文件的 `A+B` 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。操作数宽度可用 `--a-width` 和 `--b-width` 指定（默认均为 32）。默认使用 ABC 的 `strash` 保留压缩树。也可用 `--flow optimized` 运行额外的 ABC 重写。将 ABC 可执行文件的位置设在 `ABC` 环境变量中：
+`examples/unsigned_mult_partial_out` 中的 `simple-area-p8/p27/p63` 是从完整 AND 部分积乘法器截取的第 8、27、63 位。以下命令展示如何从仓库内的 33×33 全输出样例构建新的裁剪样例。输入文件的 `A+B` 个输出应按乘积位从低到高排列，生成器用抽样检查输入和输出映射，并记录原文件与裁剪文件的哈希。操作数宽度可用 `--a-width` 和 `--b-width` 指定（默认均为 32）。默认使用 ABC 的 `strash` 保留压缩树，`--flow synthesis`（`strash; balance; rewrite; refactor; balance`）做真实重写但保留部分积切点，`--flow optimized` 是历史上更激进的 flow（含 `rewrite -z`，会重结合部分积；搜索靠 `search/recover_compressors.py` 的有界压缩器恢复）。将 ABC 可执行文件的位置设在 `ABC` 环境变量中：
 
 ```bash
 python3 search/build_simple_examples.py \

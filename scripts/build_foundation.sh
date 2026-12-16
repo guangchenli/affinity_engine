@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 # Modules in dependency order.
 modules=(
   OriginalAIG BoothArithmetic CertifiedLRAT IntervalBridge Tseitin
-  OrTree FreeCutTruth WeightedTraceGeneric LinearTrace LinearBinding
+  OrTree FreeCutTruth WeightedTraceGeneric AffineFrontier LinearTrace LinearBinding
   ModularWeights CarryArithmetic FreshBoothBase FiniteMux FiniteThreshold
   PairCheck ListAlias AffineCertificate SearchArithmetic TseitinLast
 )

@@ -18,6 +18,7 @@ from aigio import Builder, read
 from booth_candidates import samples, signed_eval
 from booth_splice import make_rows, parity_vector, apply_repairs
 from peel_miter import verify_step
+import recover_compressors
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE
 from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, load_input_spec,
@@ -43,6 +44,11 @@ def affine_rule_files(front):
 
 def load_affine_rules(front):
     return [json.loads(l) for p in affine_rule_files(front) for l in p.read_text().splitlines() if l]
+
+def peel_is_weak(trace):
+    """Report whether structural peeling fired at all for the frontier."""
+    slots = max(1, int(trace.get('booth_group_count', 0) or 0))
+    return int(trace.get('applications', 0) or 0) < max(1, slots // 4)
 
 def stage(out, name, *args, timeout=360, env=None):
     with (out / f'{name}.log').open('w') as log:
@@ -209,15 +215,36 @@ def main():
                            out/'splice/summary.json',aff,'--out',trace,
                            '--repairs',out/'repairs/summary.json','--extra-affine',affrep)
     splice=load(out/'splice/summary.json')
+    C=load(trace)
+    peel_extra=[affrep]
+    recovered=0
+    # P1/P3: aggressive AIG rewriting reassociates partial products, so the
+    # extractor's structural half/full-adder cuts vanish and peeling stalls even
+    # though the arithmetic identities stay valid. For the simple model, report
+    # the peel effectiveness and recover those identities (verified by the
+    # shared truth-table checker) before any expensive carry discovery.
+    if splice.get('model')=='simple' and peel_is_weak(C):
+        rules=recover_compressors.recover(spec,n,graw)
+        if rules:
+            affrec=out/'affine-recover.jsonl'
+            recover_compressors.write_rules(rules,affrec)
+            recovered=len(rules)
+            t['compressors-recover']=stage(out,'compressors',sys.executable,HERE/'column_peel.py',a.raw,
+                    out/'splice/summary.json',aff,'--out',trace,
+                    '--repairs',out/'repairs/summary.json','--extra-affine',affrep,affrec)
+            C=load(trace)
+            peel_extra=[affrep,affrec]
     raw_sha = hashlib.sha256(a.raw.read_bytes()).hexdigest()
     s=make_frontier(a.raw,splice,repairs,aff,
                     load(trace),out,spec,order,target,
-                    extra_rules=[affrep])
+                    extra_rules=peel_extra)
     s.update(original_sha256=raw_sha, output_index=order,
              input_widths=[spec.a.width,spec.b.width],**({'c_width':spec.c.width} if spec.c else {}),
              product_bit=target, stage_wall_seconds=t,
              swap_operands=splice['swap_operands'],math_sign_rows=splice['math_sign_rows'],
              model=splice['model'],model_coverage=splice['model_coverage'],
+             peel_applications=C.get('applications',0), peel_slots=C.get('booth_group_count',0),
+             peel_recovered_identities=recovered,
              spec=spec.obj(), **proof_identity(raw_sha, spec),
              status='frontier_rebuilt_not_end_to_end_proved', python=platform.python_version())
     save(out/'summary.json',s)

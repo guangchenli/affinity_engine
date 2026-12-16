@@ -14,7 +14,13 @@ from booth_splice import parity_vector
 from input_spec import legacy_unsigned
 
 
-FLOWS = {'structural': 'strash', 'optimized': 'strash; balance; rewrite; refactor; rewrite -z; balance'}
+# `structural` keeps the compressor tree intact (`strash` only). `synthesis` runs
+# a full rewrite while preserving the partial-product cut point (it deliberately
+# omits ABC's `rewrite -z`, which reassociates partial products and defeats the
+# structural compressor peel). `optimized` is the historical aggressive flow.
+FLOWS = {'structural': 'strash',
+         'synthesis': 'strash; balance; rewrite; refactor; balance',
+         'optimized': 'strash; balance; rewrite; refactor; rewrite -z; balance'}
 CSV_FIELDS = ('case', 'aig', 'projection', 'po_index_0_based', 'product_bit_0_based',
               'aiger_output_literal', 'a_width', 'b_width', 'signed_a', 'signed_b',
               'input_sha256')

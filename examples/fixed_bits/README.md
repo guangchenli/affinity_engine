@@ -31,10 +31,29 @@ the remaining free inputs are renumbered LSB-first over `A|B` (compact PI layout
 Sizes range from 4×3 (result width 7, 3–6 free inputs) up to 32×32 (result width
 64, 60–63 free inputs), across `simple`, `radix4`, `radix8` and MAC structures.
 
-Regenerate the files (needs `PYTHONPATH=search`):
+## Synthesized fixtures (`optimized/`)
+
+The files above are built directly by the project's reference constructor, so the
+partial-product structure survives. `optimized/` rewrites four of them with a real
+ABC flow (`strash; balance; rewrite; refactor; balance`) that reassociates the
+partial products while preserving the primary inputs and outputs:
+
+- `and-16x16-multi-ab-16x16-opt.aig`, `and-16x16-a0fixed-16x16-opt.aig`,
+- `and-32x32-multi-ab-32x32-opt.aig`, `and-32x32-a0fixed-32x32-opt.aig`
+
+plus the matching `spec-*-opt.json`. These stress the synthesis-robust search:
+ABC's rewrite defeats the structural compressor cut, so all of them rely on the
+bounded functional compressor recovery (`search/recover_compressors.py`) and the
+leaf-verified `AffineFrontier` certificate. All four close and pass LRAT +
+independent Lean audit.
+
+Regenerate the files (needs `PYTHONPATH=search` and an ABC binary):
 
 ```bash
 PYTHONPATH=search python3 scripts/make_fixed_examples.py examples/fixed_bits
+PYTHONPATH=search python3 scripts/make_optimized_examples.py \
+    examples/fixed_bits examples/fixed_bits/optimized --abc "$ABC" \
+    --tag multi-ab-16x16 a0fixed-16x16 multi-ab-32x32 a0fixed-32x32
 ```
 
 Run one certified (search + LRAT + independent Lean audit):
