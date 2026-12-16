@@ -3,6 +3,7 @@
 import argparse,json,re,shutil
 from pathlib import Path
 from emit_edge_bound import generate
+import module_prefix as mp
 
 def stem(prefix,leaf):
     return prefix+'_'.join(re.sub('[^a-zA-Z0-9_]','_',x) for x in leaf.relative_to('/tmp').parts)
@@ -11,7 +12,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('refinement',type=Path);p.add_argument('out',type=Path)
     p.add_argument('rules',type=Path,nargs='+')
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     p0=a.refinement.resolve();out=a.out.resolve();out.mkdir(exist_ok=True,parents=True)
     for tag in ('lower','upper'):
         ep=p0/f'{tag}-endpoint';ck=json.loads((ep/'status.json').read_text())
@@ -24,19 +26,20 @@ def main():
             todo.append((sub.parent/'inner/coarse',sub,'inner'))
         for g,metaPath,kind in todo:
             a0=json.loads((metaPath or g/'receipt.json').read_text());G=stem('Run_',g)
-            outmod=out/(stem('Select_',g)+'.lean')
+            select=stem('Select_',g)
+            outmod=mp.dest(out,select,P)
             names=[]
             for side in ('lower','upper'):
                 v=a0[side]
-                nm=outmod.stem+'_'+side
-                tmp=out/nm;tmp.mkdir(exist_ok=True)
+                nm=select+'_'+side
+                tmp=mp.prefixed_dir(out,P)/nm;tmp.mkdir(exist_ok=True)
                 shutil.copyfile(g/'graph.hex',tmp/'graph.hex')
                 R={key:a0[key]for key in ('initial','reduced','rewrites')}
                 R.update(comparison=v,root=v['root'])
                 (tmp/'receipt.json').write_text(json.dumps(R))
-                dest=out/f'{nm}.lean'
-                generate(tmp,a.rules,G,dest,bind_only=True)
-                names.append(nm)
+                dest=mp.dest(out,nm,P)
+                generate(tmp,a.rules,G,dest,bind_only=True,prefix=P)
+                names.append(mp.module_name(nm,P))
             lower,upper=names
             U=a0['upper']['root'];L=a0['lower']['root']
             z=a0['root'] if metaPath else a0['condition']
@@ -47,10 +50,10 @@ import {upper}
 import PairCheck
 open PacSat AffinityEngine.PairCheck AffinityEngine.LinearTrace
 open AffinityEngine.OrTree AffinityEngine.SearchArithmetic
-namespace AffinityEngine.{outmod.stem}
+namespace {mp.namespace(select,P)}
 set_option maxHeartbeats 0
 set_option maxRecDepth 45000
-abbrev F := AffinityEngine.{G}.graph
+abbrev F := AffinityEngine.{mp.module_name(G,P)}.graph
 abbrev initial := AffinityEngine.{lower}.initial
 theorem selects (i : Nat → Bool) :
   F.denote i {z} = decide (eval (valuation F i) initial = ({k}:Int)) := by
@@ -73,7 +76,7 @@ theorem explains (i : Nat → Bool) (H : eval (valuation F i) initial = ({k}:Int
   have A := andValue F {u} {z} {g0^1} (by native_decide) i
   have N := negVal F i {g0}
   change F.denote i {g0^1} = !F.denote i {g0} at N
-  rw [N, e, AffinityEngine.{G}.rootFalse i] at A
+  rw [N, e, AffinityEngine.{mp.module_name(G,P)}.rootFalse i] at A
   cases z0 : F.denote i {g0}
   · simp [z0] at A
   · rfl
@@ -99,7 +102,7 @@ theorem explains (i : Nat → Bool) (H : eval (valuation F i) initial = ({k}:Int
   simp only [P,e,Bool.and_true] at A
   exact A
 '''
-            msg+=f'#print axioms explains\nend AffinityEngine.{outmod.stem}\n'
+            msg+=f'#print axioms explains\nend {mp.namespace(select,P)}\n'
             outmod.write_text(msg)
-            print('\t'.join([*(str(out/f'{nm}.lean')for nm in names),str(outmod)]))
+            print('\t'.join([*(str(mp.dest(out,select+'_'+side,P))for side in ('lower','upper')),str(outmod)]))
 if __name__=='__main__':main()

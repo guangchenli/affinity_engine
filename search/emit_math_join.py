@@ -6,6 +6,7 @@ from partial_product_model import MODELS, STRIDE, row_count, row_width
 from booth_splice import operand_layout
 from input_spec import (legacy_unsigned, lean_input_word, lean_operand_word,
                         operand_is_contiguous, load_input_spec)
+import module_prefix as mp
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -18,7 +19,8 @@ def main():
     p.add_argument('--product-bit',type=int)
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--model',choices=MODELS,default='radix8')
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     if a.input_spec:
         spec=load_input_spec(a.input_spec)
         a.a_width,a.b_width=spec.a.width,spec.b.width
@@ -50,14 +52,15 @@ def main():
     x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
     arith_finish='exact Int.mul_comm _ _' if a.swap_operands else 'rfl'
     tail='AffinityEngine.FrontierOrigin'
-    names=[f'AffinityEngine.FreshRow{j}' for j in range(n)]
-    base= a.fresh_input_module or 'FrontierOrigin'
+    fw=mp.namespace('FreshWord',P)
+    names=[mp.namespace(f'FreshRow{j}',P) for j in range(n)]
+    base= mp.module_name(a.fresh_input_module,P) if a.fresh_input_module else 'FrontierOrigin'
     s=f'''import {base}
-{extra}'''+''.join(f'import FreshRow{j}\n' for j in range(n))+model_open+'''
+{extra}'''+''.join('import '+mp.module_name(f'FreshRow{j}',P)+'\n' for j in range(n))+model_open+'''
 open scoped BigOperators
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
-open AffinityEngine.FreshBoothBase AffinityEngine.FreshWord
+open AffinityEngine.FreshBoothBase '''+fw+'''
 open AffinityEngine.LinearTrace AffinityEngine.ModularWeights
 namespace AffinityEngine.{namespace}
 set_option maxHeartbeats 0
@@ -196,9 +199,10 @@ theorem exact (i : Nat → Bool) :
 #print axioms exact
 end AffinityEngine.RestoredOriginal
 '''
-    s=s.replace('{namespace}',a.out.stem).replace('end AffinityEngine.RestoredOriginal','end AffinityEngine.'+a.out.stem)
+    modpath=mp.module_name(a.out.stem,P)
+    s=s.replace('{namespace}',modpath).replace('end AffinityEngine.RestoredOriginal','end AffinityEngine.'+modpath)
     if a.fresh_input_module:
-        f=f'AffinityEngine.{a.fresh_input_module}'
+        f=mp.namespace(a.fresh_input_module,P)
         beg=s.index('private theorem prefixF')
         end=s.index('private theorem padded' if overlap else 'private theorem xSpec',beg)
         s=s[:beg]+s[end:]
@@ -210,7 +214,7 @@ theorem normalized (i : Nat → Bool) :
   exact ({f}.modulo i).symm.trans (spliceMod i)
 
 #print axioms normalized
-end AffinityEngine.{a.out.stem}
+end AffinityEngine.{modpath}
 '''
     a.out.write_text(s)
 if __name__=='__main__':

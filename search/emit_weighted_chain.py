@@ -3,6 +3,7 @@
 import argparse,re
 from pathlib import Path
 from receipt_route import load, read_route
+import module_prefix as mp
 
 def code(path):return '_'.join(re.sub('[^a-zA-Z0-9_]','_',s)for s in path.relative_to('/tmp').parts)
 def main():
@@ -12,29 +13,32 @@ def main():
     p.add_argument('--frontier-module',default='FreshRawInput')
     p.add_argument('--bridge-module',default='GuardBridge')
     p.add_argument('--terminal-module',default='RawTerminal')
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     E=a.evidence.resolve()
     tail,steps=read_route(E)
     high=tail['candidate']['cut']
-    oname=a.out.stem
-    term='AffinityEngine.'+a.terminal_module
+    oname=mp.namespace(a.out.stem,P)
+    front=mp.module_name(a.frontier_module,P)
+    term=mp.namespace(a.terminal_module,P)
     n=tail['orig']
     spec=load(E/'frontier/summary.json')
     target,order=spec['product_bit'],spec['output_index']
-    modules=[a.frontier_module,a.terminal_module]
+    modules=[front,mp.module_name(a.terminal_module,P)]
     names=[]
     for step in steps:
-        name = a.bridge_module+'_'+step.folder.name.replace('-','_') if step.bridge else (
+        stem = a.bridge_module+'_'+step.folder.name.replace('-','_') if step.bridge else (
             'CheckedEdge_'+code(step.folder))
+        name=mp.module_name(stem,P)
         modules.append(name)
         names.append('AffinityEngine.'+name)
     s=''.join('import '+x+'\n'for x in dict.fromkeys(modules))+f'''
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.LinearTrace AffinityEngine.SearchArithmetic
-namespace AffinityEngine.{oname}
+namespace {oname}
 set_option maxHeartbeats 0
 set_option maxRecDepth 75000
-abbrev F := AffinityEngine.{a.frontier_module}.F
+abbrev F := AffinityEngine.{front}.F
 abbrev source := {term}.source
 
 '''
@@ -88,15 +92,15 @@ private theorem terminalPremise (i : Nat → Bool) :
     s+=f'''
 
 theorem bitProof (i : Nat → Bool) :
-    total F i AffinityEngine.{a.frontier_module}.frontier / {1<<target} % 2 =
+    total F i AffinityEngine.{front}.frontier / {1<<target} % 2 =
     bitN (source.denote i {n}) := by
-  have t := totalPrefix F {term}.G graphPrefix i AffinityEngine.{a.frontier_module}.frontier (by native_decide)
+  have t := totalPrefix F {term}.G graphPrefix i AffinityEngine.{front}.frontier (by native_decide)
   rw [t]
   exact {term}.closedFromCarry i (terminalPremise i)
 
 theorem retained (i : Nat → Bool) :
     (source.outputs[{order}]?).map (source.denote i) =
-    some (decide (total F i AffinityEngine.{a.frontier_module}.frontier / {1<<target} % 2 = 1)) := by
+    some (decide (total F i AffinityEngine.{front}.frontier / {1<<target} % 2 = 1)) := by
   rw [show source.outputs[{order}]? = some {n} by native_decide]
   change some (source.denote i {n}) = _
   apply congrArg some
@@ -106,7 +110,7 @@ theorem retained (i : Nat → Bool) :
   exact E.trans B.symm
 
 #print axioms retained
-end AffinityEngine.{oname}
+end {oname}
 '''
     a.out.write_text(s)
 if __name__=='__main__':main()

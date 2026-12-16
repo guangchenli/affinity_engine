@@ -14,6 +14,7 @@ from aigio import Builder, read
 from booth_splice import make_rows
 from run_raw_frontier import affine_rule_files
 from input_spec import spec_identity, legacy_unsigned, mac_unsigned, InputSpec, operand_is_contiguous
+import module_prefix as mp
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
@@ -23,8 +24,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('aig',type=Path);p.add_argument('evidence',type=Path)
     p.add_argument('out',type=Path);p.add_argument('--solver',type=Path,required=True)
-    a=p.parse_args();E=a.evidence.resolve();out=a.out.resolve();src=a.aig.resolve()
-    out.mkdir(exist_ok=False,parents=True)
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
+    E=a.evidence.resolve();out=a.out.resolve();src=a.aig.resolve()
+    # A shared Lean root may already exist when several prefixed runs coexist.
+    out.mkdir(exist_ok=bool(P),parents=True)
+    datadir=mp.prefixed_dir(out,P)
     floor=load(E/'frontier/summary.json')
     if 'spec' in floor:
         spec=InputSpec.from_obj(floor['spec'])
@@ -68,8 +73,8 @@ def main():
         p.error('terminal receipt does not match the selected bit and output')
     paths=[step.folder for step in route if not step.bridge]
     bridges=[step.folder for step in route if step.bridge]
-    L=out/'direct-paths.json';L.write_text(json.dumps([str(x) for x in paths],indent=2))
-    raw=out/'original-source.hex';raw.write_text(src.read_bytes().hex())
+    L=datadir/'direct-paths.json';L.write_text(json.dumps([str(x) for x in paths],indent=2))
+    raw=datadir/'original-source.hex';raw.write_text(src.read_bytes().hex())
     proof_leaves=paths+bridges+[leaf]
     checked=[]
     for f in proof_leaves:
@@ -77,10 +82,11 @@ def main():
             r=load(q)
             if r.get('status')=='rup_checked':
                 require(r,f'the receipt {q}')
-                checked.append(check_artifact(q.parent,out,raw))
+                checked.append(check_artifact(q.parent,out,raw,P))
     ar=E/'frontier/augmented.aig'
     ro=out/'rows'
-    ir=out/'arithmetic-rows.json'
+    rowdir=mp.prefixed_dir(ro,P)
+    ir=datadir/'arithmetic-rows.json'
     rows=load(E/'frontier/row-aliases.json')
     n,gates,_=read(ar)
     try:
@@ -103,33 +109,41 @@ def main():
         rows.append(dict(row=j,sign=sign,reference_bits=bits,aliases=[]))
     ir.write_text(json.dumps(rows))
     fi,wide=affine_rule_files(E/'frontier')
-    invoke('emit_frontier_bound.py',src,E/'frontier',out/'FreshRawInput.lean')
-    invoke('emit_direct_chain.py',L,W,out,fi,wide)
+    prefix_args=['--module-prefix',P] if P else []
+    invoke('emit_frontier_bound.py',src,E/'frontier',mp.dest(out,'FreshRawInput',P),*prefix_args)
+    invoke('emit_direct_chain.py',L,W,out,fi,wide,*prefix_args)
     for bridge in bridges:
-        invoke('emit_guard_selectors.py',bridge,out,wide,fi)
+        invoke('emit_guard_selectors.py',bridge,out,wide,fi,*prefix_args)
         for p1 in sorted(bridge.rglob('receipt.json')):
             h1=p1.parent;x=load(p1)
             if x.get('status')=='rup_checked' and 'comparison' in x:
                 nm=leaf_name(h1)
-                generate(h1,[wide,fi],nm,out/('Bound_'+nm.removeprefix('Run_')+'.lean'))
+                generate(h1,[wide,fi],nm,
+                         mp.dest(out,'Bound_'+nm.removeprefix('Run_'),P),prefix=P)
         name='GuardBridge_'+bridge.name.replace('-','_')
-        invoke('emit_guard_bridge.py',E,out/(name+'.lean'),'--endpoint-path',bridge.name)
-    invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),out/'RawTerminal.lean')
-    invoke('emit_weighted_chain.py',E,out/'WeightedChain.lean')
-    invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),'--base-module','FreshRawInput','--base-field','F')
+        invoke('emit_guard_bridge.py',E,mp.dest(out,name,P),'--endpoint-path',bridge.name,*prefix_args)
+    invoke('emit_terminal_bound.py',leaf,W,leaf_name(leaf),
+        mp.dest(out,'RawTerminal',P),*prefix_args)
+    invoke('emit_weighted_chain.py',E,mp.dest(out,'WeightedChain',P),*prefix_args)
+    invoke('emit_row_aliases.py',ir,ar,ro,a.solver.resolve(),
+        '--base-module','FreshRawInput','--base-field','F',*prefix_args)
     swap_args=['--swap-operands'] if swapped else []
+    # BoothMathSign / PartialProductModels are model support modules shared by
+    # every prefix; keeping a single copy at the rows root avoids duplicate
+    # AffinityEngine namespaces when several prefixed runs coexist.
     if math_rows or model!='radix8':
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    specfile=ro/'input-spec.json'
+    specfile=rowdir/'input-spec.json'
     specfile.write_text(spec.canonical_json()+'\n')
     spec_args=['--input-spec',str(specfile)]
-    invoke('emit_booth_math.py',ar,ir,ro,*spec_args,
+    invoke('emit_booth_math.py',ar,ir,rowdir,*spec_args,
         '--base-module','FreshRawInput','--base-field','F',
-        *swap_args,'--model',model,'--math-sign-rows',*math_rows)
-    invoke('emit_math_join.py',ro/'InputSpec.lean','--fresh-input-module','FreshRawInput',
-        *spec_args,'--product-bit',bit,'--model',model,*swap_args)
+        *swap_args,'--model',model,'--math-sign-rows',*math_rows,*prefix_args)
+    invoke('emit_math_join.py',mp.dest(ro,'InputSpec',P),
+        '--fresh-input-module','FreshRawInput',
+        *spec_args,'--product-bit',bit,'--model',model,*swap_args,*prefix_args)
     top_ref='result' if nc else 'product'
     # Name the theorem by the arithmetic, not by "exact"/"nextState": the plain
     # multiplier is `mult`, and the addend case is `mac` (R = A*B + C). The mac
@@ -139,34 +153,36 @@ def main():
     top_comment=('/-- One-step combinational next-state relation: '
                  'next_acc = A * B + acc_current (the addend C is acc_current). -/\n'
                  if nc else '')
-    top=out/'End2End.lean'
-    top.write_text(f'''import WeightedChain
-import InputSpec
+    wcm,icm,e2e=mp.module_name('WeightedChain',P),mp.module_name('InputSpec',P),mp.namespace('End2End',P)
+    top=mp.dest(out,'End2End',P)
+    top.write_text(f'''import {wcm}
+import {icm}
 import ModularWeights
 open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric AffinityEngine.ModularWeights
-namespace AffinityEngine.End2End
+namespace {e2e}
 set_option maxRecDepth 60000
 
-abbrev inputAig := AffinityEngine.WeightedChain.source
+abbrev inputAig := {mp.namespace('WeightedChain',P)}.source
 
 private theorem bitOfModulo (x y : Nat) (h : x % {1<<(bit+1)} = y % {1<<(bit+1)}) :
     x / {1<<bit} % 2 = y / {1<<bit} % 2 := by omega
 
 {top_comment}theorem {top_name} (i : Nat → Bool) :
     (inputAig.outputs[{order}]?).map (inputAig.denote i) =
-      some (decide ((AffinityEngine.InputSpec.{top_ref} i / {1<<bit}) % 2 = 1)) := by
-  have H := AffinityEngine.WeightedChain.retained i
-  have N := bitOfModulo _ _ (AffinityEngine.InputSpec.normalized i)
+      some (decide (({mp.namespace('InputSpec',P)}.{top_ref} i / {1<<bit}) % 2 = 1)) := by
+  have H := {mp.namespace('WeightedChain',P)}.retained i
+  have N := bitOfModulo _ _ ({mp.namespace('InputSpec',P)}.normalized i)
   exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)
 
 #print axioms {top_name}
-end AffinityEngine.End2End
+end {e2e}
 ''')
     desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
               **({'c_width':nc} if nc else {}),
               **{k:floor[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in floor},
-              entry=str(top),roots=[str(out),str(ro)],audit_theorem=f'AffinityEngine.End2End.{top_name}',
+              entry=str(top),roots=[str(out),str(ro)],
+              audit_theorem=f'{mp.namespace("End2End",P)}.{top_name}',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
-    (out/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
+    (datadir/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
     print(json.dumps(desc,indent=2))
 if __name__=='__main__':main()
