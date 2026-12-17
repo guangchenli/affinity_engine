@@ -15,6 +15,15 @@ from aigio import read
 from carry_bound import prefix_carry_is_zero
 from carry_sampling import make_points as makepoints, special_vectors
 
+# Cost the LP pays for an augmented-graph signal so an original-gate solution is
+# still preferred whenever one exists.  Original in-window gates cost 1, other
+# original gates 4; admitting augmented signals only ever restores dimensions the
+# original gates provably lack (signed Booth high-bit correction rows).
+AUGMENTED_COST = 8.
+# How many preceding frontier columns count as "neighbouring" in the second
+# augmented fallback before the expensive OMP/MILP pool is attempted.
+AUGMENTED_WINDOW = 6
+
 def bits(n,g,points):
  m=(1<<len(points))-1
  u=[0]+[sum(((p>>i)&1)<<j for j,p in enumerate(points)) for i in range(n)]
@@ -56,18 +65,33 @@ def make_local_fit(n,g,outs,ga,bycolumn,last):
    total+=c*arr(u[l//2]^(mask if l&1 else 0),N)
   targets.append(total>>1)
 
- def fit(k,bound):
+ n_orig=n+len(g)
+ def frontier_augmented(k,lo):
+  # Whitelist *only* the augmented-graph variables the frontier's own ``after``
+  # columns below a cut actually reference.  A signed Booth splice keeps its
+  # high-bit correction row out of the original AIG (see booth_splice.py), so a
+  # high exact-carry target is inexpressible over original gates alone and needs
+  # exactly these missing dimensions.  The pool is read from the real frontier,
+  # never from the whole augmented AIG, so no later reference-product node with
+  # no proof value can enter the candidate set.
+  return list(dict.fromkeys(l>>1 for j in range(max(0,lo),max(0,k))
+                            for l,c in bycolumn[j] if l>>1>n_orig))
+
+ def fit(k,bound,extra=()):
   y=targets[k]
   for a,b in ((0,1),(1,2),(2,4)):
-   ids=[v for v in range(1,n+len(g)+1)
-        if not support[v]&~bound and u[v] not in (0,mask)
-        and (k-a<=first[v]<=k+b or (v<=n and first[v]>=k-16))]
+   ids=list(dict.fromkeys(
+        [v for v in range(1,n_orig+1)
+         if not support[v]&~bound and u[v] not in (0,mask)
+         and (k-a<=first[v]<=k+b or (v<=n and first[v]>=k-16))]
+        +[v for v in extra if not support[v]&~bound and u[v] not in (0,mask)]))
    m=len(ids)
    if not m:continue
    X=np.array([arr(u[v],N) for v in ids]).T
    L=min(m,320)
    W=np.c_[np.ones(L),X[:L],-X[:L]]
-   cost=np.r_[0.,np.tile([1. if first[v]>=k else 4. for v in ids],2)]
+   cost=np.r_[0.,np.tile([(1. if first[v]>=k else 4.) if v<=n_orig
+                          else AUGMENTED_COST for v in ids],2)]
    res=linprog(cost,A_eq=W,b_eq=y[:L],bounds=[(None,None)]+[(0,4)]*(2*m),
                options={'maxiter':100000,'simplex_dual_edge_weight_strategy':'dantzig'})
    if res.x is None:continue
@@ -78,7 +102,7 @@ def make_local_fit(n,g,outs,ga,bycolumn,last):
                 offset=offset,terms=[(2*v,int(c)) for v,c in zip(ids,coef) if c],
                 method='local-lp',evidence='affine')
   return None
- return fit
+ return fit,frontier_augmented
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('original',type=Path); p.add_argument('augmented',type=Path);p.add_argument('frontier',type=Path)
@@ -96,6 +120,7 @@ frontier=json.loads(o.frontier.read_text()); terms=frontier['after']
 assert all(w>=0 and w<frontier['width'] and 0<=l<2*(n+len(ga)+1) and c>0 for w,l,c in terms if w<o.last)
 pts=makepoints(n,512,190917)+makepoints(n,512,923106)
 u,mask,support=bits(n,ga,pts)
+n_orig=n+len(g)
 def literal(l):return u[l//2]^(mask if l&1 else 0)
 N=len(pts)
 train=512
@@ -112,7 +137,7 @@ for j in range(o.last):
   C+=arr(literal(l),N)*c; scope|=support[l//2]
  target=(target+C)>>1
  queued[j+1]=(target.copy(),scope)
-local_fit=make_local_fit(n,g,outs,ga,bycolumn,o.last)
+local_fit,frontier_augmented=make_local_fit(n,g,outs,ga,bycolumn,o.last)
 for k in (o.only or range(o.first,o.last+1)):
  y,bound=queued[k]
  # Structural prefix bound: the column sum below cut k cannot reach 2**k, so the
@@ -134,17 +159,30 @@ for k in (o.only or range(o.first,o.last+1)):
   records.append(row);print(row,flush=True)
  if int(max(y))<=1 and int(min(y))>=0:
   wanted=int.from_bytes(np.packbits(y.astype(np.uint8),bitorder='little').tobytes(),'little')
-  aliases=[2*v+o0 for v in range(1,n+len(g)+1) if not support[v]&~bound for o0 in (0,1) if (u[v]^(mask if o0 else 0))==wanted]
+  candidates=list(dict.fromkeys([*range(1,n_orig+1),*frontier_augmented(k,0)]))
+  aliases=[2*v+o0 for v in candidates if not support[v]&~bound for o0 in (0,1) if (u[v]^(mask if o0 else 0))==wanted]
   if aliases:
    l=min(aliases,key=lambda k:(support[k//2].bit_count(),k))
    row=dict(cut=k,pool=len(aliases),status=0,samples=N,errors=0,offset=l%2,terms=[(l&~1,-1 if l&1 else 1)],direct=True,evidence='alias')
    records.append(row);print(row,flush=True);continue
  row=local_fit(k,bound)
+ if row is None:
+  # Progressive augmented fallback: first the immediately preceding frontier
+  # column's augmented correction signals, then a few neighbouring columns, and
+  # only then the expensive OMP/MILP pool.  An original-gate solution, when one
+  # exists, has already been returned by the legacy call above.
+  near=frontier_augmented(k,k-1)
+  if near:
+   row=local_fit(k,bound,near)
+  if row is None:
+   wide=frontier_augmented(k,k-AUGMENTED_WINDOW)
+   if wide:
+    row=local_fit(k,bound,wide)
  if row is not None:
   records.append(row);print(row,flush=True);continue
  # Normalize sign through coefficients and deduplicate sampled signatures only.
  by={}
- for v in range(1,n+len(g)+1):
+ for v in dict.fromkeys([*range(1,n_orig+1),*frontier_augmented(k,0)]):
   if support[v]&~bound or u[v] in (0,mask):continue
   key=min(u[v],u[v]^mask)
   if key not in by or (support[v].bit_count(),v)<(support[by[key]].bit_count(),by[key]):
