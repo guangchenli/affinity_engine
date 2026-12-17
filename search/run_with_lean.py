@@ -10,8 +10,10 @@ from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
-                        identity_matches, load_input_spec, fixed_unsigned, InputSpec,
-                        operand_is_contiguous)
+                        identity_matches, load_input_spec, fixed_unsigned, apply_fixed_bits,
+                        InputSpec, operand_is_contiguous)
+from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
+from cofactor import cofactor_aig_bytes
 import nocert
 import module_prefix as mp
 HERE=Path(__file__).resolve().parent
@@ -70,6 +72,129 @@ def resolve_tools(a,p):
             p.error(f'build the bundled toolchain first: (cd {lake} && lake build), or set PAC_SAT_LEAN_DIR')
         a.lean_path=[REPO/'lean-foundation',core]+sorted(Path(x) for x in glob(str(lake/'.lake/packages/*/.lake/build/lib/lean')))
 
+def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_gates,outputs):
+    """Scenario B front end: cofactor the assumed inputs, then search the cofactor.
+
+    The assumed primary inputs stay free in the raw AIG but are tied to constants
+    in the cofactor graph, whose original gate prefix is preserved so the
+    conditional conclusion can be carried back by ``prefixDenote``.  The cofactor
+    is searched with the existing unconditional pipeline; in certified mode the
+    one transfer query ``good ∧ (origPO ⊕ cofPO)`` and the composed
+    ``multAssuming`` theorem are produced by ``prepare_lean_assumed.py``.
+    """
+    na,nb,nc,target=geometry
+    if request.a.signed or request.b.signed:
+        p.error('--assume cannot be combined with a signed specification')
+    if not a.no_cert:
+        if nc:
+            p.error('the scenario B certificate does not support an addend yet; rerun with --no-cert')
+        if not all(operand_is_contiguous(op) for op in request.operands()):
+            p.error('the scenario B certificate needs contiguous operand layouts; rerun with --no-cert')
+    try:
+        values=forced_pi_values(request,a.assume)
+        cofactor_spec=apply_fixed_bits(request,a.assume)
+    except ValueError as exc:
+        p.error(str(exc))
+    cofactor_spec.validate(pi_count=n)
+    cof_dir=d/'cofactor'
+    if a.resume_lean:
+        if a.no_cert:
+            p.error('--resume-lean does not support --no-cert')
+        if not (cof_dir/'assumption.json').is_file() or not (cof_dir/'cofactor.aig').is_file():
+            p.error('there is no completed scenario B run to resume; see the output directory')
+        saved=load_assumed_spec(cof_dir/'assumption.json')
+        cof_sha=sha256((cof_dir/'cofactor.aig').read_bytes()).hexdigest()
+        assumed=AssumedSpec(request,a.assume,raw_sha,cof_sha)
+        if saved.raw_sha256!=raw_sha or saved.assumption_sha256()!=assumed.assumption_sha256():
+            p.error('the --assume flags do not match the saved search (a different assumption was proven)')
+        if saved.cofactor_sha256!=cof_sha:
+            p.error('the saved cofactor AIG has changed since the proof was produced')
+        evidence=json.loads((search_out/'status.json').read_text())
+        cof_terminal=evidence['external_terminal']
+    else:
+        d.mkdir(exist_ok=False,parents=True);cof_dir.mkdir()
+        cof_bytes=cofactor_aig_bytes(n,raw_gates,outputs,values)
+        cof_sha=sha256(cof_bytes).hexdigest()
+        (cof_dir/'cofactor.aig').write_bytes(cof_bytes)
+        cof_spec_path=cof_dir/'input-spec.json'
+        cof_spec_path.write_text(cofactor_spec.canonical_json()+'\n')
+        assumed=AssumedSpec(request,a.assume,raw_sha,cof_sha)
+        (cof_dir/'assumption.json').write_text(assumed.canonical_json()+'\n')
+        (d/'input-spec.json').write_text(request.canonical_json()+'\n')
+        result=command('run_search.py',cof_dir/'cofactor.aig','--input-spec',cof_spec_path,
+                '--solver',a.solver.resolve(),'--affine-extractor',a.affine_extractor.resolve(),'--jobs',jobs,
+                '--seconds',a.solver_seconds,'--refine-attempts',a.refine_attempts,'--out',search_out,
+                '--recovery-rounds',a.recovery_rounds,'--conflicts',a.conflicts,'--model',a.model,
+                '--external-only',check=False)
+        if result.returncode and not (search_out/'status.json').is_file():
+            result.check_returncode()
+        evidence=json.loads((search_out/'status.json').read_text())
+        if evidence['sha256']!=cof_sha:
+            p.error('the cofactor search was not linked to the generated cofactor AIG')
+        if not identity_matches(evidence,cof_sha,cofactor_spec):
+            p.error('the cofactor search was produced for a different specification')
+        cof_terminal=evidence['external_terminal']
+    status=dict(scenario='B',sha256=raw_sha,raw_sha256=raw_sha,
+                spec=request.obj(),spec_sha256=request.spec_sha256(),
+                spec_version=request.spec_version,
+                input_widths=[na,nb],product_bit=target,output_index=order,**cw,
+                assumption=assumed.obj(),assumption_sha256=assumed.assumption_sha256(),
+                cofactor_sha256=cof_sha,
+                cofactor=dict(raw_sha256=cof_sha,spec=cofactor_spec.obj(),
+                              spec_sha256=cofactor_spec.spec_sha256(),
+                              spec_version=cofactor_spec.spec_version),
+                cofactor_terminal=cof_terminal,
+                external_terminal='conditional_frontend_only',
+                cert_mode='none',lean_end_to_end='skipped_no_cert')
+    if a.no_cert:
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        if cof_terminal=='screened':
+            print(f'no-cert: scenario B cofactor search closed for PO{order} = result[{target}] under good; '
+                  f'the conditional transfer query is skipped.',file=sys.stderr)
+            return 0
+        reason=evidence.get('terminal_reason',cof_terminal)
+        print(f'scenario B cofactor search did not close PO{order} = result[{target}] ({reason}). '
+              f'See {search_out}/status.json.',file=sys.stderr)
+        return 2
+    if cof_terminal!='screened':
+        status.update(external_terminal='unclosed')
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        reason=evidence.get('terminal_reason',cof_terminal)
+        print(f'scenario B cofactor search did not close PO{order} = result[{target}] ({reason}). '
+              f'See {search_out}/status.json.',file=sys.stderr)
+        return 2
+    # Certified: one transfer query then the composed conditional theorem.
+    if evidence.get('model')!='simple':
+        p.error('the scenario B certificate currently needs --model simple '
+                '(the cofactor certificate sits at the M2 simple boundary)')
+    from tempfile import mkdtemp
+    replay=Path(mkdtemp(prefix='lean-rebuild-',dir=d)) if a.resume_lean else d
+    proof=replay/'proof-source'
+    command('prepare_lean_assumed.py',a.raw.resolve(),cof_dir/'cofactor.aig',search_out,proof,
+            '--assumption',cof_dir/'assumption.json','--solver',a.solver.resolve(),
+            '--checker',HERE/'screen_rup.py','--output-index',order,'--conflicts',a.conflicts,
+            *(['--module-prefix',P] if P else []))
+    m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
+    paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
+    result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
+            '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],
+            '--jobs',jobs,'--cpus',(a.cpus or 0),'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
+    audit=replay/'lean-audit/index.json'
+    if result.returncode not in (0,2) or not audit.is_file():
+        result.check_returncode()
+    v=json.loads(audit.read_text())
+    if not v['independently_audited']:
+        status.update(external_terminal='conditional_transfer_unproved',cert_mode='lrat',lean_end_to_end='failed')
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        print(f'Lean did not complete the conditional audit for PO{order}. See {audit}.',file=sys.stderr)
+        return 2
+    status.update(external_terminal='screened',cert_mode='lrat',lean_end_to_end='audited',
+                  audit_theorem=m['audit_theorem'],lean_audit=str(audit))
+    (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+    print(f'audited: scenario B conditional theorem {m["audit_theorem"]} for PO{order} = result[{target}].',
+          file=sys.stderr)
+    return 0
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('raw',type=Path);p.add_argument('--solver',type=Path)
@@ -82,6 +207,9 @@ def main():
     p.add_argument('--input-spec',type=Path,help='canonical InputSpec JSON (fixed or sparse operand layouts)')
     p.add_argument('--fixed',action='append',default=[],metavar='OP:BIT=VAL',
                    help='tie an operand bit to a constant, e.g. --fixed a:0=0 (repeatable)')
+    p.add_argument('--assume',action='append',default=[],metavar='OP:BIT=VAL',
+                   help='assume an operand primary input is fixed to 0/1 externally, '
+                        'e.g. --assume a:0=0 (repeatable); proves good -> PO = result bit')
     p.add_argument('--signed-a',action='store_true',
                    help='interpret operand A as a two\'s-complement (signed) word')
     p.add_argument('--signed-b',action='store_true',
@@ -134,6 +262,9 @@ def main():
                                   any(not operand_is_contiguous(op) for op in _early.operands()))
     else:
         reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed))
+    if a.assume and (a.signed_a or a.signed_b):
+        p.error('--assume cannot be combined with --signed-a/--signed-b '
+                '(signed x assumed stays out of scope)')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)
@@ -146,7 +277,7 @@ def main():
         if a.signed_a or a.signed_b:
             return signed_mult(na,nb,a.signed_a,a.signed_b,bit,order)
         return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
-    if a.resume_lean:
+    if a.resume_lean and not a.assume:
         saved=json.loads((search_out/'frontier/summary.json').read_text())
         if 'spec' in saved:
             request=InputSpec.from_obj(saved['spec'])
@@ -202,7 +333,7 @@ def main():
             target=top if a.product_bit is None else a.product_bit
             order=0 if a.output_index is None else a.output_index
             request=make_request(na,nb,nc,target,order)
-    n,_,outputs=read(raw)
+    n,raw_gates,outputs=read(raw)
     try:
         request=request.validate(pi_count=n)
     except ValueError as exc:
@@ -215,6 +346,9 @@ def main():
         p.error(f'expected {na+nb+(nc or 0)} inputs for {na} × {nb}{" + C" if nc else ""} and an output index present in the AIG')
     if not 0<=target<request.result_width:
         p.error(f'result bit must be in 0..{request.result_width-1}')
+    if a.assume:
+        return run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,
+                           (na,nb,nc,target),cw,n,raw_gates,outputs)
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
         spec_path=d/'input-spec.json'
