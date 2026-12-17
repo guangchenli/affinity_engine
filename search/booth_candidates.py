@@ -35,7 +35,14 @@ def digits(x,j,stride=3):
     def b(k):return 0 if k<0 else (x>>k)&1
     return b(z-1)+sum((1<<k)*b(z+k) for k in range(stride-1))-(1<<(stride-1))*b(z+stride-1)
 def control_pins(operand,row,stride=3):
-    pins=[operand.pu_literal(stride*row+j) if 0<=stride*row+j<operand.width else 0 for j in range(-1,stride)]
+    # Out-of-range *window* bits take the operand MSB under signedness (the Booth
+    # recoder then decodes the signed value exactly, so no recoder correction row
+    # is needed). The negative-index overlap of row 0 is the base case and stays 0.
+    msb=operand.pu_literal(operand.width-1) if operand.signed else 0
+    def pin(idx):
+        if idx<0: return 0
+        return operand.pu_literal(idx) if idx<operand.width else msb
+    pins=[pin(stride*row+j) for j in range(-1,stride)]
     if stride==1: return pins
     return pins if stride==3 else [*pins[:2],0,pins[-1]]
 

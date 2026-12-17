@@ -4,11 +4,6 @@ open AffinityEngine.FreshBoothBase AffinityEngine.BoothArithmetic
 
 namespace AffinityEngine.SignedArithmetic
 
-def wordS (x : Nat → Bool) (n : Nat) : Int := word x n - (2:Int)^n * bval x (n-1)
-
-theorem wordS_eq (x : Nat → Bool) (n : Nat) :
-    wordS x n = word x n - (2:Int)^n * bval x (n-1) := rfl
-
 theorem valNot (l : List Bool) : val (l.map (fun b => !b)) = 2^l.length - 1 - val l := by
   induction l with
   | nil => simp [val]

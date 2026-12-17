@@ -131,12 +131,12 @@ def main():
     # BoothMathSign / PartialProductModels are model support modules shared by
     # every prefix; keeping a single copy at the rows root avoids duplicate
     # AffinityEngine namespaces when several prefixed runs coexist.
-    if math_rows or model!='radix8':
+    signed=spec.a.signed or spec.b.signed
+    if math_rows or model!='radix8' or signed:
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
         copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    signed_simple=model=='simple' and (spec.a.signed or spec.b.signed)
-    if signed_simple:
+    if signed:
         copyfile(HERE/'SignedArithmetic.lean',ro/'SignedArithmetic.lean')
     specfile=rowdir/'input-spec.json'
     specfile.write_text(spec.canonical_json()+'\n')
@@ -147,7 +147,7 @@ def main():
     invoke('emit_math_join.py',mp.dest(ro,'InputSpec',P),
         '--fresh-input-module','FreshRawInput',
         *spec_args,'--product-bit',bit,'--model',model,*swap_args,*prefix_args)
-    top_ref='resultNat' if signed_simple else ('result' if nc else 'product')
+    top_ref='resultNat' if signed else ('result' if nc else 'product')
     # Name the theorem by the arithmetic, not by "exact"/"nextState": the plain
     # multiplier is `mult`, and the addend case is `mac` (R = A*B + C). The mac
     # case is a one-step combinational relation (acc_current = C), never a
@@ -183,7 +183,7 @@ end {e2e}
     desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
               **({'c_width':nc} if nc else {}),
               **{k:floor[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in floor},
-              **({'spec':spec.obj()} if signed_simple else {}),
+              **({'spec':spec.obj()} if signed else {}),
               entry=str(top),roots=[str(out),str(ro)],
               audit_theorem=f'{mp.namespace("End2End",P)}.{top_name}',
               root_lrat_wrappers=len(checked),status='sources_generated_not_audited')

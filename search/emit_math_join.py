@@ -8,6 +8,100 @@ from input_spec import (legacy_unsigned, lean_input_word, lean_operand_word,
                         operand_is_contiguous, load_input_spec)
 import module_prefix as mp
 
+def emit_signed_booth(a,spec,P,target):
+    """The signed Booth certificate: MSB-extended recoder rows plus a data-signed correction."""
+    from partial_product_model import row_layout
+    recoder,data=operand_layout(spec,a.swap_operands)
+    nr,nd=recoder.width,data.width
+    stride=STRIDE[a.model]
+    n_rows=row_count(a.model,nr)
+    n=stride*n_rows
+    W=nr+nd
+    fw=mp.namespace('FreshWord',P)
+    shifts=row_layout(a.model,spec,a.swap_operands)
+    nall=len(shifts)
+    rows=[mp.namespace(f'FreshRow{j}',P) for j in range(nall)]
+    data_corr=nall-1 if data.signed else None
+    base=mp.module_name(a.fresh_input_module,P) if a.fresh_input_module else 'FrontierOrigin'
+    digit,pc={
+        'radix8':('digit','productColumnsS'),
+        'radix4':('digit4','productColumnsS4'),
+        'radix2':('digit2','productColumnsS2'),
+    }[a.model]
+    extra='import PartialProductModels\n' if a.model!='radix8' else ''
+    model_open='AffinityEngine.PartialProductModels ' if extra else ''
+    import_lines='import '+base+'\n'+''.join('import '+mp.module_name(f'FreshRow{j}',P)+'\n' for j in range(nall))
+    s=f'''{import_lines}{extra}import SignedArithmetic
+open scoped BigOperators
+open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
+open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
+open AffinityEngine.FreshBoothBase {fw} {model_open}AffinityEngine.SignedArithmetic
+open AffinityEngine.LinearTrace AffinityEngine.ModularWeights
+namespace AffinityEngine.{mp.module_name(a.out.stem,P)}
+set_option maxHeartbeats 0
+set_option maxRecDepth 100000
+set_option linter.unusedSimpArgs false
+'''
+    rterms=[]
+    for j in range(nall):
+        x=rows[j]
+        if data_corr is not None and j==data_corr:
+            rterms.append(f'signedLinear {shifts[j]} {x}.sign {x}.aliases')
+            s+=f'''
+private theorem r{j} (i : Nat → Bool) :
+  eval (valuation F i) ({rterms[-1]}) = (codeNeg ({x}.control i) * (2:Int)^{nd}) * wh F i wRec := by
+  rw [signedValue]
+  change (2:Int)^{nd} * (wh F i {x}.aliases + bi (F.denote i {x}.sign) - {1<<nr} * bi (F.denote i {x}.sign)) = _
+  rw [{x}.valSigned i]
+  ring
+'''
+        else:
+            rterms.append(f'signedLinear {stride*j} {x}.sign {x}.aliases')
+            s+=f'''
+private theorem r{j} (i : Nat → Bool) :
+  eval (valuation F i) ({rterms[-1]}) = ({digit} (aInput i) {j} * ({1<<stride}:Int)^{j}) * wh F i w1 := by
+  rw [signedValue]
+  change (2:Int)^{stride*j} * (wh F i {x}.aliases + bi (F.denote i {x}.sign) - {1<<row_width(a.model,nd)} * bi (F.denote i {x}.sign)) = _
+  rw [{x}.valSigned i, {x}.digitEq i]
+  norm_num <;> ring
+'''
+    s+='\ndef grouped : Linear := '+' ++ '.join(f'({t})' for t in rterms)+'\n'
+    data_term=(f' + (2:Int)^{nd} * codeNeg ({rows[data_corr]}.control i) * wh F i wRec') if data.signed else ''
+    s+=f'''
+abbrev W : Nat := {W}
+abbrev productS (i : Nat → Bool) : Int := wordS (aInput i) {n} * wh F i w1{data_term}
+abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (productS i % (2:Int)^{W})
+'''
+    corr_rhs=(f' + (codeNeg ({rows[data_corr]}.control i) * (2:Int)^{nd}) * wh F i wRec') if data.signed else ''
+    s+=f'''
+private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
+    ∑ j ∈ Finset.range {n_rows}, ({digit} (aInput i) j * ({1<<stride}:Int)^j) * wh F i w1{corr_rhs} := by
+  simp only [grouped,evalAppend,{','.join(f'r{j}' for j in range(nall))},Finset.sum_range_succ,
+    Finset.sum_range_zero,zero_add] <;> ring
+
+private theorem arith (i : Nat → Bool) : eval (valuation F i) grouped = productS i := by
+  rw [expandRows,{pc} (aInput i) (wh F i w1) {n_rows} (by decide)]
+  simp only [productS]
+  ring
+'''
+    f=mp.namespace(a.fresh_input_module,P)
+    s+=f'''
+private theorem spliceMod (i : Nat → Bool) :
+    total F i {f}.start % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
+  have R := canonicalModuloSound (valuation F i) ((2:Int)^({target+1})) (wpLinear {f}.start) grouped (by native_decide)
+  rw [wpSound,arith i] at R
+  exact signedModBridge (total F i {f}.start) {target+1} {W} (productS i) (by decide) R
+
+theorem normalized (i : Nat → Bool) :
+    total F i {f}.frontier % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
+  exact ({f}.modulo i).symm.trans (spliceMod i)
+
+#print axioms normalized
+end AffinityEngine.{mp.module_name(a.out.stem,P)}
+'''
+    a.out.write_text(s)
+
+
 def emit_signed_simple(a,spec,P,target):
     """The signed ``simple`` certificate: unsigned AND rows plus sign-correction rows."""
     from partial_product_model import row_layout
@@ -167,6 +261,13 @@ def main():
         if not a.fresh_input_module:
             p.error('a fresh input module is required for this arithmetic')
         emit_signed_simple(a,spec,P,target)
+        return
+    if a.model!='simple' and (spec.a.signed or spec.b.signed):
+        if spec.c is not None:
+            p.error('signed Booth cannot carry an addend')
+        if not a.fresh_input_module:
+            p.error('a fresh input module is required for this arithmetic')
+        emit_signed_booth(a,spec,P,target)
         return
     if ((a.a_width,a.b_width,target,a.model)!=(32,32,63,'radix8')) and not a.fresh_input_module:
         p.error('a fresh input module is required for this arithmetic')

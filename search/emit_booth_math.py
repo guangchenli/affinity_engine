@@ -59,7 +59,7 @@ def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model,pref
     bm=mp.module_name(base_module,prefix)
     fw=mp.namespace('FreshWord',prefix)
     recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
-    signed_simple=model=='simple' and (recoder_op.signed or data_op.signed)
+    signed_any=recoder_op.signed or data_op.signed
     W=row_width(model,nb)
     w1=[data_op.pu_literal(k) if k<nb else 0 for k in range(W)]
     w2=[0]+w1[:-1]
@@ -81,7 +81,7 @@ def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model,pref
 import FreshBoothBase
 import FiniteMux
 import LinearBinding
-'''+('import SignedArithmetic\n' if signed_simple else '')+PRE+'''
+'''+('import SignedArithmetic\n' if signed_any else '')+PRE+'''
 open AffinityEngine.LinearBinding
 open AffinityEngine.LinearTrace AffinityEngine.FiniteMux
 namespace '''+fw+'''
@@ -154,14 +154,26 @@ private theorem triple (i : Nat → Bool) : total F i initial = total F i final 
 '''
 
     if operand_is_contiguous(recoder_op):
-        s+=f'''
+        if recoder_op.signed:
+            s+=f'''
+def aInput (i : Nat → Bool) (k : Nat) : Bool :=
+    if k < {na} then i (2*({recoder}+k+1)) else i (2*({recoder}+{na}))
+'''
+        else:
+            s+=f'''
 def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
 '''
     else:
         s+=f'''
 def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
-def aInput (i : Nat → Bool) (k : Nat) : Bool := F.denote i (recoderLits.getD k 0)
+'''
+        if recoder_op.signed:
+            s+=f'''def aInput (i : Nat → Bool) (k : Nat) : Bool :=
+    if k < {na} then F.denote i (recoderLits.getD k 0) else F.denote i (recoderLits.getD {na-1} 0)
+'''
+        else:
+            s+=f'''def aInput (i : Nat → Bool) (k : Nat) : Bool := F.denote i (recoderLits.getD k 0)
 '''
     if operand_is_contiguous(data_op):
         s+=f'''
@@ -207,7 +219,7 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
 '''
-    if signed_simple:
+    if signed_any:
         rec_lits=[recoder_op.pu_literal(k) for k in range(na)]
         rec_quads='['+', '.join(f'⟨{l}, 0, 0, 0⟩' for l in rec_lits)+']'
         s+=f'''def wRec : List Nat := {rec_lits}
@@ -390,7 +402,7 @@ theorem digitEq (i : Nat → Bool) : SignedArithmetic.codeNeg (control i) = {dig
 import {mp.module_name(f'FreshAlias{j}',prefix)}
 import FiniteMux
 import ListAlias
-import PartialProductModels
+import BoothMathSign
 import SignedArithmetic
 {PRE}
 open {fw} AffinityEngine.FiniteMux AffinityEngine.SignedArithmetic
@@ -452,15 +464,21 @@ def main():
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
-    signed_simple=a.model=='simple' and (recoder_op.signed or data_op.signed)
+    from partial_product_model import row_geometry
+    geometry=row_geometry(a.model,spec,a.swap_operands)
     rec_quads=[(recoder_op.pu_literal(k),0,0,0) for k in range(recoder_op.width)]
     for j,row in enumerate(source):
-        if signed_simple and j>=recoder_op.width:
+        if a.model=='simple' and (recoder_op.signed or data_op.signed) and j>=recoder_op.width:
             if recoder_op.signed and j==recoder_op.width:
                 emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
                               digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
             else:
                 emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
+        elif a.model!='simple' and data_op.signed and j==len(geometry)-1:
+            # Signed Booth: the data sign contributes a correction row whose
+            # magnitude is the zero-extended recoder word (the recoder sign is
+            # already carried by the MSB-extended controls).
+            emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
         else:
             emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
 

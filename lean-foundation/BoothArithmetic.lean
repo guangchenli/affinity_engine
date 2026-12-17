@@ -75,6 +75,42 @@ theorem correctInvertedRow (neg : Bool) (mag : Int) :
     (if neg then -mag else mag) := by
   cases neg <;> simp
 
-#print axioms productColumns
-#print axioms correctInvertedRow
+/-- The signed word value ``S_w(x) = x - 2^w x_{w-1}``. -/
+def wordS (x : Nat → Bool) (n : Nat) : Int := word x n - (2:Int)^n * bval x (n-1)
+
+theorem wordS_eq (x : Nat → Bool) (n : Nat) :
+    wordS x n = word x n - (2:Int)^n * bval x (n-1) := rfl
+
+theorem overlapSucc (x : Nat → Bool) (k : Nat) :
+    overlap x (k+1) = bval x (3*k+2) := rfl
+
+/-- Under the MSB-extended recoder the Booth digits decode to the *signed* operand
+    value: ``Σ digit_j 8^j = S_{3k}(x)``. -/
+theorem decodeS (x : Nat → Bool) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, digit x j * (8:Int)^j) = wordS x (3*k) := by
+  rw [packed, wordBlocks]
+  have hov : overlap x k = bval x (3*k-1) := by
+    cases k with
+    | zero => omega
+    | succ m => rw [overlapSucc]; congr 1
+  rw [hov]
+  have hpow : (8:Int)^k = (2:Int)^(3*k) := by
+    rw [show (8:Int) = 2^3 by norm_num, ← pow_mul]
+  unfold wordS
+  rw [hpow]
+  ring
+
+theorem productColumnsS (x : Nat → Bool) (y : Int) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, (digit x j * (8:Int)^j) * y) = wordS x (3*k) * y := by
+  have distribution (n : Nat) :
+      (∑ j ∈ Finset.range n, (digit x j * (8:Int)^j) * y) =
+      (∑ j ∈ Finset.range n, digit x j * (8:Int)^j) * y := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ, Finset.sum_range_succ, ih, add_mul]
+  rw [distribution k, decodeS x k hk]
+
+#print axioms decodeS
+#print axioms productColumnsS
 end AffinityEngine.BoothArithmetic

@@ -147,4 +147,59 @@ theorem productColumnsSimple (x : Nat → Bool) (y : Int) (k : Nat) :
   rw [← Finset.sum_mul]
   rfl
 
+theorem overlap4Succ (x : Nat → Bool) (k : Nat) :
+    overlap4 x (k+1) = bval x (2*k+1) := rfl
+
+theorem overlap2Succ (x : Nat → Bool) (k : Nat) :
+    overlap2 x (k+1) = bval x k := rfl
+
+/-- Signed radix-4 decode: the MSB-extended recoder digits sum to ``S_{2k}(x)``. -/
+theorem decodeS4 (x : Nat → Bool) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, digit4 x j * (4:Int)^j) = wordS x (2*k) := by
+  rw [packed4, wordBlocks4]
+  have hov : overlap4 x k = bval x (2*k-1) := by
+    cases k with
+    | zero => omega
+    | succ m => rw [overlap4Succ]; congr 1
+  rw [hov]
+  have hpow : (4:Int)^k = (2:Int)^(2*k) := by
+    rw [show (4:Int) = 2^2 by norm_num, ← pow_mul]
+  unfold AffinityEngine.BoothArithmetic.wordS
+  rw [hpow]
+  ring
+
+theorem productColumnsS4 (x : Nat → Bool) (y : Int) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, (digit4 x j * (4:Int)^j) * y) = wordS x (2*k) * y := by
+  have distribution (n : Nat) :
+      (∑ j ∈ Finset.range n, (digit4 x j * (4:Int)^j) * y) =
+      (∑ j ∈ Finset.range n, digit4 x j * (4:Int)^j) * y := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ, Finset.sum_range_succ, ih, add_mul]
+  rw [distribution k, decodeS4 x k hk]
+
+/-- Signed radix-2 decode: the MSB-extended recoder digits sum to ``S_k(x)``. -/
+theorem decodeS2 (x : Nat → Bool) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, digit2 x j * (2:Int)^j) = wordS x k := by
+  rw [packed2, wordBlocks2]
+  have hov : overlap2 x k = bval x (k-1) := by
+    cases k with
+    | zero => omega
+    | succ m => rw [overlap2Succ]; simp
+  rw [hov]
+  unfold AffinityEngine.BoothArithmetic.wordS
+  ring
+
+theorem productColumnsS2 (x : Nat → Bool) (y : Int) (k : Nat) (hk : 1 ≤ k) :
+    (∑ j ∈ Finset.range k, (digit2 x j * (2:Int)^j) * y) = wordS x k * y := by
+  have distribution (n : Nat) :
+      (∑ j ∈ Finset.range n, (digit2 x j * (2:Int)^j) * y) =
+      (∑ j ∈ Finset.range n, digit2 x j * (2:Int)^j) * y := by
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [Finset.sum_range_succ, Finset.sum_range_succ, ih, add_mul]
+  rw [distribution k, decodeS2 x k hk]
+
 end AffinityEngine.PartialProductModels

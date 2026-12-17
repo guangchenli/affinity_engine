@@ -10,7 +10,8 @@ from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
-                        identity_matches, load_input_spec, fixed_unsigned, InputSpec)
+                        identity_matches, load_input_spec, fixed_unsigned, InputSpec,
+                        operand_is_contiguous)
 import nocert
 import module_prefix as mp
 HERE=Path(__file__).resolve().parent
@@ -24,22 +25,23 @@ def _tool(name,env):
     w=shutil.which(name)
     return Path(w) if w else None
 
-def reject_unsupported_signed(p,signed_a,signed_b,has_c,model,no_cert):
+def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=False):
     """Parse-time guard for signed specifications that are not yet justifiable.
 
     A signed specification must never silently flow into the unsigned reference
     construction (that would only prove the unsigned product). Signed MAC (the
-    cross term ``2^(a+b) s_a s_b`` survives a wider result) and signed Booth are
-    still rejected; signed ``simple`` is certified by the signed Lean flow.
+    cross term ``2^(a+b) s_a s_b`` survives a wider result) and signed sparse/fixed
+    layouts (the Booth/fixed M2 boundary) stay rejected; signed simple and signed
+    Booth are certified by the signed Lean flow.
     """
     if not (signed_a or signed_b):
         return
     if has_c:
         p.error('signed MAC is unsupported: for result_width > a_width+b_width the '
                 'cross term 2^(a_width+b_width) s_a s_b does not vanish')
-    if model != 'simple':
-        p.error('signed multiplication is currently supported only with --model simple '
-                '(signed Booth is not available yet)')
+    if sparse:
+        p.error('signed fixed or sparse operand layouts are unsupported; use contiguous '
+                'operands (signed MAC and signed fixed layouts remain out of scope)')
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
@@ -129,9 +131,9 @@ def main():
         except ValueError as exc:
             p.error(f'malformed --input-spec: {exc}')
         reject_unsupported_signed(p,_early.a.signed,_early.b.signed,_early.c is not None,
-                                  a.model,a.no_cert)
+                                  any(not operand_is_contiguous(op) for op in _early.operands()))
     else:
-        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None,a.model,a.no_cert)
+        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed))
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)
@@ -160,7 +162,7 @@ def main():
         if (a.signed_a or a.signed_b) and (request.a.signed!=a.signed_a or request.b.signed!=a.signed_b):
             p.error('the --signed-a/--signed-b flags do not match the saved search specification')
         reject_unsupported_signed(p,request.a.signed,request.b.signed,request.c is not None,
-                                  saved.get('model','radix8'),a.no_cert)
+                                  any(not operand_is_contiguous(op) for op in request.operands()))
         if a.input_spec and load_input_spec(a.input_spec).canonical_json()!=request.canonical_json():
             p.error('the supplied --input-spec does not match the saved search')
         if a.fixed and fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)\

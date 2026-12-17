@@ -46,7 +46,13 @@ def row_geometry(model, spec, swap_operands=False):
         return geometry
     stride = STRIDE[model]
     wide = row_width(model, nd)
-    return [(stride * j, wide) for j in range(row_count(model, nr))]
+    geometry = [(stride * j, wide) for j in range(row_count(model, nr))]
+    if data.signed:
+        # The data operand's sign still needs a correction row (``-s_b 2^nb A_u``)
+        # at shift ``nd`` whose magnitude is the *recoder* word; the recoder sign
+        # itself is already carried by the MSB-extended Booth controls.
+        geometry.append((nd, nr))
+    return geometry
 
 
 def row_layout(model, spec, swap_operands=False):

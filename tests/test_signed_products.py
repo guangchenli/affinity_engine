@@ -53,6 +53,52 @@ class SignedSimpleReferenceTest(unittest.TestCase):
                 observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
                 self.assertEqual(observed, expected)
 
+    def test_signed_booth_products_all_models_swap_and_math_sign(self):
+        booth_models = ('radix8', 'radix4', 'radix2')
+        widths = 5, 4
+        n = sum(widths)
+        for model in booth_models:
+            for signed_a, signed_b, swapped, negative_digits in product(
+                    (False, True), (False, True), (False, True), (False, True)):
+                with self.subTest(model=model, signed_a=signed_a, signed_b=signed_b,
+                                  swapped=swapped, negative_digits=negative_digits):
+                    spec = signed_mult(*widths, signed_a, signed_b, 0, 0)
+                    bound = spec.result_width
+                    assignments = assignments_for(spec)
+                    points = [tuple(operand_value(op, a) for op in spec.operands())
+                              for a in assignments]
+                    mask = (1 << len(assignments)) - 1
+                    expected = [sum(((result_value(spec, a) >> k) & 1) << s
+                                    for s, a in enumerate(assignments)) for k in range(bound)]
+                    builder = Builder(n)
+                    math_rows = (range(len(row_layout(model, spec, swapped)))
+                                 if negative_digits else ())
+                    rows = make_rows(builder, spec, swapped, math_rows, model)
+                    outputs = reference(builder, spec, rows, bound, {}, model, swapped)
+                    values = signed_eval(n, builder.gates, parity_vector(spec, points, n), mask)
+                    observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
+                    self.assertEqual(observed, expected)
+
+    def test_signed_booth_boundaries(self):
+        # 1x1, stride-divisible widths and a short top row.
+        for widths in ((1, 1), (6, 4), (3, 3), (7, 5)):
+            for model in ('radix8', 'radix4', 'radix2'):
+                spec = signed_mult(*widths, True, True, 0, 0)
+                n = sum(widths)
+                bound = spec.result_width
+                assignments = assignments_for(spec)
+                points = [tuple(operand_value(op, a) for op in spec.operands())
+                          for a in assignments]
+                mask = (1 << len(assignments)) - 1
+                expected = [sum(((result_value(spec, a) >> k) & 1) << s
+                                for s, a in enumerate(assignments)) for k in range(bound)]
+                builder = Builder(n)
+                rows = make_rows(builder, spec, False, (), model)
+                outputs = reference(builder, spec, rows, bound, {}, model, False)
+                values = signed_eval(n, builder.gates, parity_vector(spec, points, n), mask)
+                observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
+                self.assertEqual(observed, expected)
+
     def test_signed_square_extremes(self):
         self.check_signed_values(4, 4, (True, True), [
             (0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (-1, -1),
@@ -171,15 +217,17 @@ class SignedGuardTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('signed MAC is unsupported', proc.stderr)
 
-    def test_signed_booth_is_rejected(self):
-        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'radix8', '--no-cert')
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('only with --model simple', proc.stderr)
+    def test_signed_booth_is_allowed(self):
+        # A-PR3: signed Booth is now certified, so the guard must not reject it.
+        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'radix4', '--no-cert')
+        self.assertNotIn('signed Booth is not available', proc.stderr)
+        self.assertNotIn('only with --model simple', proc.stderr)
 
-    def test_signed_auto_is_rejected(self):
-        proc = self.run_runner('--signed-a', '--signed-b', '--no-cert')
+    def test_signed_sparse_is_rejected(self):
+        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'simple',
+                               '--no-cert', '--fixed', 'a:0=0')
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('only with --model simple', proc.stderr)
+        self.assertIn('signed fixed or sparse', proc.stderr)
 
 
 class SignedLeanTextTest(unittest.TestCase):

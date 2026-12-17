@@ -77,6 +77,13 @@ def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
             pred=b.lor(select[weight],select[-weight])
             mag=[b.lor(old,b.land(pred,l)) for old,l in zip(mag,word)]
         rows.append((negative,[b.lxor(l,negative) for l in mag]))
+    if data.signed:
+        # Signed Booth: the recoder sign is handled by the MSB-extended controls,
+        # but the data sign still contributes ``-s_b 2^nb A_u`` as a correction row
+        # whose magnitude is the zero-extended recoder word.
+        sigma=data.pu_literal(nb-1)
+        mag=[b.land(sigma,recoder.pu_literal(k)) for k in range(na)]
+        rows.append((sigma,[b.lxor(l,sigma) for l in mag]))
     return rows
 
 def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False):
