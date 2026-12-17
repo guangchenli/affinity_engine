@@ -1,0 +1,5 @@
+case,aig,a_width,b_width,c_width,product_bit_0_based,po_index_0_based,signed_a,signed_b,model,assume,expected
+assumed-simple-4x3-a0,assumed-simple-4x3-a0.aig,4,3,0,5,0,False,False,simple,a:0=0,pass
+assumed-simple-4x3-b0,assumed-simple-4x3-b0.aig,4,3,0,5,0,False,False,simple,b:0=0,pass
+assumed-simple-4x3-a0-b0,assumed-simple-4x3-a0-b0.aig,4,3,0,5,0,False,False,simple,a:0=0;b:0=1,pass
+assumed-simple-8x8-a0,assumed-simple-8x8-a0.aig,8,8,0,15,0,False,False,simple,a:0=0,pass

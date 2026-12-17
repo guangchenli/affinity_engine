@@ -75,6 +75,18 @@ def scenario_b_raw(folder):
     return path
 
 
+def scenario_b_raw_two(folder):
+    """``raw = product ⊕ (a:0 XOR (not b:0))``: needs both ``a:0=0`` and ``b:0=1``."""
+    spec = legacy_unsigned(A_WIDTH, B_WIDTH, BIT, 0)
+    b = Builder(N)
+    rows = make_rows(b, spec, False, (), 'simple')
+    outputs = reference(b, spec, rows, N, {}, 'simple')
+    poison = b.lxor(pi_literal(0), pi_literal(A_WIDTH) ^ 1)
+    path = Path(folder) / 'scenario-b-two.aig'
+    path.write_bytes(b.encode([b.lxor(outputs[BIT], poison)]))
+    return path
+
+
 def cofactor_of(raw, values):
     n, gates, outputs = read(raw)
     return cofactor.cofactor_aig_bytes(n, gates, outputs, values)
@@ -110,6 +122,19 @@ class ConditionalTransferTest(unittest.TestCase):
             receipt = transfer_check.transfer(raw, cof, 0, {0: 1}, Path(d) / 'transfer',
                                               Path(_cadical()), CHECKER, conflicts=5000000)
             self.assertEqual(receipt['status'], 'counterexample_to_local_abstraction')
+
+    @unittest.skipUnless(_cadical(), 'caDiCaL is not available')
+    def test_transfer_query_discharges_for_two_assumptions(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            raw = scenario_b_raw_two(d)
+            values = {0: 0, A_WIDTH: 1}
+            cof = Path(d) / 'cofactor.aig'
+            cof.write_bytes(cofactor_of(raw, values))
+            receipt = transfer_check.transfer(raw, cof, 0, values, Path(d) / 'transfer',
+                                              Path(_cadical()), CHECKER, conflicts=5000000)
+            self.assertEqual(receipt['status'], 'rup_checked')
+            self.assertEqual(len(receipt['good_lits']), 2)
+            self.assertEqual(len(receipt['good_chain']), 1)
 
     def test_conditionality_is_necessary(self):
         # Some assignment with a:0 = 1 differs from the product bit: the
@@ -164,6 +189,32 @@ class ConditionalEndToEndTest(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             status = json.loads((out / 'status.json').read_text())
             self.assertEqual(status['cofactor_terminal'], 'unclosed')
+
+    @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
+    def test_two_assumption_theorem_audits(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_raw_two(d)
+            out = Path(d) / 'out'
+            p = run_cli([*self._base(aig), '--assume', 'a:0=0', '--assume', 'b:0=1', '--out', out],
+                        env=LEAN_PATHS)
+            self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertTrue(status['audit_theorem'].endswith('multAssuming'))
+
+    @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
+    def test_resume_rejects_mixed_assumption(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_raw(d)
+            out = Path(d) / 'out'
+            self.assertEqual(run_cli([*self._base(aig), '--assume', 'a:0=0', '--out', out],
+                                     env=LEAN_PATHS).returncode, 0)
+            before = sorted(out.glob('lean-rebuild-*'))
+            p = run_cli([*self._base(aig), '--assume', 'a:0=1', '--resume-lean', '--out', out],
+                        env=LEAN_PATHS)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn('do not match the saved search', p.stderr)
+            self.assertEqual(sorted(out.glob('lean-rebuild-*')), before)
 
 
 if __name__ == '__main__':

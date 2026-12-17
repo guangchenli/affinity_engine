@@ -36,15 +36,25 @@ def build_query(n, gates, orig_po, cof_po, pi_values):
     b.canon = {gate: 2 * (n + i + 1) for i, gate in enumerate(gates)}
     good_lits = [(2 * (p + 1)) ^ (0 if value else 1)
                  for p, value in sorted(pi_values.items())]
-    good = good_lits[0]
-    for lit in good_lits[1:]:
-        good = b.land(good, lit)
+    if len(good_lits) == 1:
+        good = good_lits[0]
+        good_chain = []
+    else:
+        acc = good_lits[-1]
+        good_chain = []
+        for lit in reversed(good_lits[:-1]):
+            node = b.land(lit, acc)
+            good_chain.append((node, lit, acc))
+            acc = node
+        good = acc
+        good_chain.reverse()
     p = b.land(orig_po, cof_po ^ 1)
     q = b.land(orig_po ^ 1, cof_po)
     xor = b.lor(p, q)
     root = b.land(good, xor)
     return b, dict(root=root, good=good, xor=xor, p=p, q=q,
-                   orig_po=orig_po, cof_po=cof_po, good_lits=good_lits)
+                   orig_po=orig_po, cof_po=cof_po, good_lits=good_lits,
+                   good_chain=good_chain)
 
 
 def screen(n, gates, query, folder, solver, checker, seconds=30, mib=64, conflicts=0, identity=None):
@@ -59,7 +69,8 @@ def screen(n, gates, query, folder, solver, checker, seconds=30, mib=64, conflic
     receipt = dict(root=root, status=verdict, live_nodes=len(live),
                    good=query['good'], xor=query['xor'], p=query['p'], q=query['q'],
                    orig_po=query['orig_po'], cof_po=query['cof_po'],
-                   good_lits=list(query['good_lits']))
+                   good_lits=list(query['good_lits']),
+                   good_chain=[list(c) for c in query['good_chain']])
     receipt.update(identity or {})
     (folder / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt

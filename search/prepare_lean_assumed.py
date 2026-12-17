@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from assumed_spec import load_assumed_spec, forced_pi_values
+from input_spec import apply_fixed_bits
 import transfer_check
 from emit_screened_lrat import check_artifact, leaf_name
 from emit_cofactor_transfer import emit_transfer, emit_top
@@ -77,8 +78,10 @@ def main():
     transfer_ns = mp.namespace('Assumed', P)
     emit_transfer(out, receipt, core_name, core_ns, transfer_ns, P)
     bit = assumed.base.result_bit
+    cofactor_spec = apply_fixed_bits(assumed.base, assumed.picks)
     emit_top(out, order, bit, receipt['orig_po'], receipt['cof_po'],
-             mp.namespace('End2EndAssuming', P), transfer_ns, P)
+             mp.namespace('End2EndAssuming', P), transfer_ns, P,
+             assumed.base.a, assumed.base.b, cofactor_spec.a, cofactor_spec.b)
 
     manifest = dict(source_sha256=assumed.raw_sha256,
                     input_widths=[assumed.base.a.width, assumed.base.b.width],
