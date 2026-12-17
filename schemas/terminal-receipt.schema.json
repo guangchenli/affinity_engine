@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/terminal-receipt.schema.json",
+  "title": "terminal candidate receipt",
+  "description": "Emitted by check_terminal.py per terminal candidate. It is the RUP/LRAT leaf for the terminal split: status is 'rup_checked' only when the local UNSAT proof checked. window_width and candidate.cut fix the result bit: candidate.cut + window_width == result_bit + 1. The semantic validator re-derives the root parity relation and the bit mapping.",
+  "type": "object",
+  "required": ["candidate", "expected", "normalized_terms", "orig", "output_index",
+               "pack_trace", "path", "root", "status", "window_width", "word",
+               "raw_sha256", "spec_sha256", "spec_version"],
+  "properties": {
+    "candidate": {"$ref": "#/$defs/carryState"},
+    "expected": {"type": "integer", "minimum": 0},
+    "orig": {"type": "integer", "minimum": 0},
+    "output_index": {"type": "integer", "minimum": 0},
+    "root": {"type": "integer", "minimum": 0},
+    "source": {"$ref": "#/$defs/sha256"},
+    "window_width": {"type": "integer", "minimum": 1},
+    "word": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+    "normalized_const": {"type": "integer"},
+    "normalized_terms": {"type": "array", "items": {"type": "array"}},
+    "pack_trace": {"type": "array", "items": {"type": "array"}},
+    "path": {"type": ["string", "null"]},
+    "qualification": {"type": "string"},
+    "status": {"enum": ["rup_checked", "failed", "timeout", "unchecked"]},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_version": {"type": "integer", "minimum": 1}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "carryState": {
+      "type": "object",
+      "required": ["cut", "width", "offset", "terms"],
+      "properties": {
+        "cut": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer"},
+        "terms": {"type": "array"},
+        "path": {"type": ["string", "null"]}
+      },
+      "additionalProperties": true
+    }
+  }
+}

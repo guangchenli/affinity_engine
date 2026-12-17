@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/input-spec.schema.json",
+  "title": "InputSpec",
+  "description": "Canonical logic specification: operands A/B and optional addend C, result width/bit and AIG output index. The canonical JSON is sorted+compact; spec_sha256 is taken over exactly those bytes. Structure only: cross-field width/bit relations are checked by the semantic validator (schemas/contract-v1.json -> tests/schema/validator.py).",
+  "type": "object",
+  "required": ["spec_version", "semantics", "result_width", "result_bit", "output_index", "a", "b"],
+  "additionalProperties": false,
+  "properties": {
+    "spec_version": {"const": 1},
+    "semantics": {"const": "mod"},
+    "result_width": {"type": "integer", "minimum": 1},
+    "result_bit": {"type": "integer", "minimum": 0},
+    "output_index": {"type": "integer", "minimum": 0},
+    "a": {"$ref": "#/$defs/operand"},
+    "b": {"$ref": "#/$defs/operand"},
+    "c": {"$ref": "#/$defs/operand"}
+  },
+  "$defs": {
+    "bitSource": {
+      "oneOf": [
+        {
+          "title": "primary input",
+          "type": "object",
+          "required": ["kind", "index"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "pi"},
+            "index": {"type": "integer", "minimum": 0}
+          }
+        },
+        {
+          "title": "tied constant",
+          "type": "object",
+          "required": ["kind", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"const": "const"},
+            "value": {"enum": [0, 1]}
+          }
+        }
+      ]
+    },
+    "operand": {
+      "type": "object",
+      "required": ["width", "signed", "bits"],
+      "additionalProperties": false,
+      "properties": {
+        "width": {"type": "integer", "minimum": 1},
+        "signed": {"type": "boolean"},
+        "bits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/bitSource"}
+        }
+      }
+    }
+  }
+}

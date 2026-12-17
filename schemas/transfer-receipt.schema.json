@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/transfer-receipt.schema.json",
+  "title": "scenario-B transfer receipt",
+  "description": "Emitted by transfer_check.py for the single query good AND (origPO XOR cofPO). status 'rup_checked' means the transfer root is UNSAT, i.e. good -> origPO = cofPO. It carries both the raw and cofactor hashes and the assumption hash so a conditional theorem cannot be reused for a different assumption.",
+  "type": "object",
+  "required": ["root", "status", "good", "xor", "p", "q", "orig_po", "cof_po",
+               "good_lits", "good_chain", "raw_sha256", "spec_sha256", "spec_version",
+               "assumption_sha256", "cofactor_sha256"],
+  "properties": {
+    "root": {"type": "integer", "minimum": 0},
+    "good": {"type": "integer", "minimum": 0},
+    "xor": {"type": "integer", "minimum": 0},
+    "p": {"type": "integer", "minimum": 0},
+    "q": {"type": "integer", "minimum": 0},
+    "orig_po": {"type": "integer", "minimum": 0},
+    "cof_po": {"type": "integer", "minimum": 0},
+    "good_lits": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+    "good_chain": {"type": "array", "items": {"type": "array", "minItems": 3, "maxItems": 3,
+                   "prefixItems": [{"type": "integer"}, {"type": "integer"}, {"type": "integer"}]}},
+    "live_nodes": {"type": "integer", "minimum": 0},
+    "status": {"enum": ["rup_checked", "failed", "timeout", "unchecked"]},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_version": {"type": "integer", "minimum": 1},
+    "assumption_sha256": {"$ref": "#/$defs/sha256"},
+    "cofactor_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "additionalProperties": true,
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

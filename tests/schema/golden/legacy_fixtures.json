@@ -1,0 +1,431 @@
+{
+  "description": "Frozen canonical InputSpec bytes + spec_sha256 for the legacy adapters (G0). Regenerating must reproduce these exactly.",
+  "fixtures": {
+    "c_only_signed_4x4_c4": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 4
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            },
+            {
+              "index": 7,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 4
+        },
+        "c": {
+          "bits": [
+            {
+              "index": 8,
+              "kind": "pi"
+            },
+            {
+              "index": 9,
+              "kind": "pi"
+            },
+            {
+              "index": 10,
+              "kind": "pi"
+            },
+            {
+              "index": 11,
+              "kind": "pi"
+            }
+          ],
+          "signed": true,
+          "width": 4
+        },
+        "output_index": 0,
+        "result_bit": 4,
+        "result_width": 9,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "4326f5141a63f8b4704081428028d21e0b89ff3b864ae010a876436400eaa9a5"
+    },
+    "fixed_unsigned_4x3_a0_b5": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "kind": "const",
+              "value": 0
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 4
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 3
+        },
+        "output_index": 5,
+        "result_bit": 5,
+        "result_width": 7,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "45f403f927fd333d86e453a29a23f7310f146a30e61593e7d06232b70093178e"
+    },
+    "legacy_unsigned_1x1_b0": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 1
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 1,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 1
+        },
+        "output_index": 0,
+        "result_bit": 0,
+        "result_width": 2,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "df8a684cc36699dce3353334ac058eead436c5b813c833fc13989e1ee07bebc3"
+    },
+    "legacy_unsigned_8x5_b11": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            },
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            },
+            {
+              "index": 7,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 8
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 8,
+              "kind": "pi"
+            },
+            {
+              "index": 9,
+              "kind": "pi"
+            },
+            {
+              "index": 10,
+              "kind": "pi"
+            },
+            {
+              "index": 11,
+              "kind": "pi"
+            },
+            {
+              "index": 12,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 5
+        },
+        "output_index": 2,
+        "result_bit": 11,
+        "result_width": 13,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "66c888c4c6534f86d5de2da782dee0868edac254070293e8eea0ac44c20ab506"
+    },
+    "mac_unsigned_4x4_c8_b8": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 4
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            },
+            {
+              "index": 7,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 4
+        },
+        "c": {
+          "bits": [
+            {
+              "index": 8,
+              "kind": "pi"
+            },
+            {
+              "index": 9,
+              "kind": "pi"
+            },
+            {
+              "index": 10,
+              "kind": "pi"
+            },
+            {
+              "index": 11,
+              "kind": "pi"
+            },
+            {
+              "index": 12,
+              "kind": "pi"
+            },
+            {
+              "index": 13,
+              "kind": "pi"
+            },
+            {
+              "index": 14,
+              "kind": "pi"
+            },
+            {
+              "index": 15,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 8
+        },
+        "output_index": 8,
+        "result_bit": 8,
+        "result_width": 9,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "2a12ac192e0b0ba7e1fbee6652b46a1191ef131bcb260998dd12f2d6d93e1f10"
+    },
+    "mixed_signed_4x3_b6": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            }
+          ],
+          "signed": true,
+          "width": 4
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            }
+          ],
+          "signed": false,
+          "width": 3
+        },
+        "output_index": 0,
+        "result_bit": 6,
+        "result_width": 7,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "b9a940dea19371f98717c3a4478c41529b150aec061be03a4391cdcf22636903"
+    },
+    "signed_mult_4x4_both_b7": {
+      "spec": {
+        "a": {
+          "bits": [
+            {
+              "index": 0,
+              "kind": "pi"
+            },
+            {
+              "index": 1,
+              "kind": "pi"
+            },
+            {
+              "index": 2,
+              "kind": "pi"
+            },
+            {
+              "index": 3,
+              "kind": "pi"
+            }
+          ],
+          "signed": true,
+          "width": 4
+        },
+        "b": {
+          "bits": [
+            {
+              "index": 4,
+              "kind": "pi"
+            },
+            {
+              "index": 5,
+              "kind": "pi"
+            },
+            {
+              "index": 6,
+              "kind": "pi"
+            },
+            {
+              "index": 7,
+              "kind": "pi"
+            }
+          ],
+          "signed": true,
+          "width": 4
+        },
+        "output_index": 0,
+        "result_bit": 7,
+        "result_width": 8,
+        "semantics": "mod",
+        "spec_version": 1
+      },
+      "spec_sha256": "bebc35095489a6e619792ba48511dc788353894699f00d6cdc9e02aab3b31107"
+    }
+  }
+}

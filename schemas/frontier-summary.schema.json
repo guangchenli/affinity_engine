@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/frontier-summary.schema.json",
+  "title": "frontier summary",
+  "description": "Per-run frontier metadata. Carries the proof identity (raw_sha256/spec_sha256/spec_version) and the resolved model plus its coverage. Legacy unsigned summaries predate the embedded 'spec' object and carry the flat input_widths/product_bit/output_index fields; the contract index lists both shapes.",
+  "type": "object",
+  "required": ["input_widths", "model"],
+  "properties": {
+    "input_widths": {"type": "array", "minItems": 2, "items": {"type": "integer", "minimum": 1}},
+    "c_width": {"type": "integer", "minimum": 1},
+    "product_bit": {"type": "integer", "minimum": 0},
+    "output_index": {"type": "integer", "minimum": 0},
+    "model": {"type": "string"},
+    "model_coverage": {"type": "object", "additionalProperties": {"type": "number"}},
+    "math_sign_rows": {"type": "array", "items": {"type": "integer"}},
+    "compressor_steps": {"type": "integer", "minimum": 0},
+    "independent_simulations": {"type": "integer", "minimum": 0},
+    "original_output_literal": {"type": "integer", "minimum": 0},
+    "original_sha256": {"$ref": "#/$defs/sha256"},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_version": {"type": "integer", "minimum": 1},
+    "spec": {"$ref": "input-spec.schema.json"},
+    "swap_operands": {"type": "boolean"},
+    "peel_applications": {"type": "integer", "minimum": 0},
+    "peel_slots": {"type": "integer", "minimum": 0},
+    "peel_recovered_identities": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": true,
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

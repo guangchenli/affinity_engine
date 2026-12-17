@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/row-aliases.schema.json",
+  "title": "Booth row aliases",
+  "description": "One entry per reference row: the row's sign, its reference-sign, the reference bit literals and the aliases ([[left, right], ...]) discovered in the augmented AIG. Rows appended for the full product identity carry reference_bits with an empty alias list. The semantic validator checks that rows are numbered 0..n-1 in order and that literals are within the augmented graph.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["row", "sign", "reference_bits", "aliases"],
+    "properties": {
+      "row": {"type": "integer", "minimum": 0},
+      "sign": {"enum": [0, 1]},
+      "reference_sign": {"enum": [0, 1]},
+      "reference_bits": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+      "aliases": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
+          "items": false
+        }
+      }
+    },
+    "additionalProperties": true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/word-spec.schema.json",
+  "title": "WordSpec",
+  "description": "Ordered PO -> result-bit map over a shared InputSpec base template. Canonical order is by result_bit; the strict loader rejects an out-of-order or duplicate-key document. A full word is a bijection onto 0..result_width-1; a partial map is legal but only supports a per-bit conjunction.",
+  "type": "object",
+  "required": ["word_version", "base", "po_map"],
+  "additionalProperties": false,
+  "properties": {
+    "word_version": {"const": 1},
+    "base": {"$ref": "input-spec.schema.json"},
+    "po_map": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["output_index", "result_bit"],
+        "additionalProperties": false,
+        "properties": {
+          "output_index": {"type": "integer", "minimum": 0},
+          "result_bit": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

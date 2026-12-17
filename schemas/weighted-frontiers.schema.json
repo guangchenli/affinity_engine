@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/weighted-frontiers.schema.json",
+  "title": "weighted frontier token lists",
+  "description": "The before/after compressed carry tokens. Every token is [column, literal, multiplicity]; every literal is an even AIG literal. width is the token window width. The semantic validator checks the column bound and literal parity.",
+  "type": "object",
+  "required": ["width", "before", "after"],
+  "properties": {
+    "width": {"type": "integer", "minimum": 1},
+    "before": {"type": "array", "items": {"$ref": "#/$defs/token"}},
+    "after": {"type": "array", "items": {"$ref": "#/$defs/token"}}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "token": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 0},
+        {"type": "integer", "minimum": 1}
+      ],
+      "items": false
+    }
+  }
+}

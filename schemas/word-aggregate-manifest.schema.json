@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/word-aggregate-manifest.schema.json",
+  "title": "word aggregate manifest",
+  "description": "Binds the aggregated Word.End2End theorem to its per-bit manifests, oleans and identities. The semantic validator recomputes word_sha256 and each bit's spec_sha256 from the word spec and rejects a replaced per-bit identity.",
+  "type": "object",
+  "required": ["claim", "full_word", "aggregate_theorem", "entry", "roots", "olean_dirs",
+               "spec", "word_sha256", "raw_sha256", "bits", "status"],
+  "properties": {
+    "claim": {"enum": ["word", "conjunction"]},
+    "full_word": {"type": "boolean"},
+    "aggregate_theorem": {"type": "string", "pattern": "^AffinityEngine(\\.[A-Za-z0-9_]+)+$"},
+    "entry": {"type": "string"},
+    "roots": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "olean_dirs": {"type": "array", "items": {"type": "string"}},
+    "spec": {"$ref": "word-spec.schema.json"},
+    "word_sha256": {"$ref": "#/$defs/sha256"},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "bits": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/bit"}},
+    "status": {"type": "string"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "bit": {
+      "type": "object",
+      "required": ["result_bit", "output_index", "module_prefix", "literal"],
+      "properties": {
+        "result_bit": {"type": "integer", "minimum": 0},
+        "output_index": {"type": "integer", "minimum": 0},
+        "module_prefix": {"type": "string", "pattern": "^Bit[0-9]+$"},
+        "literal": {"type": "integer", "minimum": 0},
+        "manifest": {"type": "string"},
+        "roots": {"type": "array", "items": {"type": "string"}},
+        "olean_dir": {"type": "string"},
+        "raw_sha256": {"$ref": "#/$defs/sha256"},
+        "spec_sha256": {"$ref": "#/$defs/sha256"},
+        "spec_version": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": true
+    }
+  }
+}

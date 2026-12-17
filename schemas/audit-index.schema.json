@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/audit-index.schema.json",
+  "title": "Lean audit index",
+  "description": "Written by lean_build_graph.py after compiling the generated graph and checking the entry theorem. independently_audited is true only when the audit module compiled with no sorryAx and the entry compiled. Schema validity is not certificate validity: the semantic validator confirms the entry module name and that the audit artifact passed.",
+  "type": "object",
+  "required": ["entry", "proof_artifacts", "blocked", "independently_audited"],
+  "properties": {
+    "entry": {"type": "string", "pattern": "^[A-Za-z0-9_.]+$"},
+    "proof_artifacts": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/artifact"}
+    },
+    "blocked": {"type": "object"},
+    "independently_audited": {"type": "boolean"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["pass", "failed"]},
+        "seconds": {"type": "number", "minimum": 0},
+        "returncode": {"type": "integer"},
+        "log": {"type": "string"},
+        "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/edge-receipt.schema.json",
+  "title": "carry edge receipt",
+  "description": "Per carry-edge folder receipt emitted by carry_edges.py. status 'screened'/'cert_screen_pass' records the external arithmetic screen (checked lower/upper bounds); the Lean replay is generated separately from the same receipt. Not a Lean proof by itself.",
+  "type": "object",
+  "required": ["checks", "dest", "source", "status", "raw_sha256", "spec_sha256", "spec_version"],
+  "properties": {
+    "checks": {
+      "type": "object",
+      "properties": {"lower": {"type": "string"}, "upper": {"type": "string"}},
+      "additionalProperties": true
+    },
+    "source": {"$ref": "#/$defs/carryState"},
+    "dest": {"$ref": "#/$defs/carryState"},
+    "status": {"type": "string"},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_version": {"type": "integer", "minimum": 1},
+    "cofactor_split": {"type": "object"}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "carryState": {
+      "type": "object",
+      "required": ["cut", "width", "offset", "terms"],
+      "properties": {
+        "cut": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer"},
+        "terms": {"type": "array"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

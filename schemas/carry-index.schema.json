@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://affinity-engine.local/schemas/carry-index.schema.json",
+  "title": "carry edge / tail / endpoint index",
+  "description": "Carry-state indexes written by carry_edges.py (edges/index.json), final_edges (tail/index.json) and carry_refine.py (endpoint/index.json). Each carries the proof identity so prepare_lean.py can require the whole route to belong to one specification. The qualification string makes explicit that these are externally screened carry states, not Lean proofs.",
+  "type": "object",
+  "required": ["raw_sha256", "spec_sha256", "spec_version", "qualification"],
+  "properties": {
+    "original_sha256": {"$ref": "#/$defs/sha256"},
+    "raw_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "spec_version": {"type": "integer", "minimum": 1},
+    "qualification": {"type": "string"},
+    "attempts": {"type": "array", "items": {"type": "object"}},
+    "verified_up_to_screen_only": {"type": "array", "items": {"$ref": "#/$defs/carryState"}},
+    "refinements_and_tail_edges": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "carryState": {
+      "type": "object",
+      "required": ["cut", "width", "offset", "terms"],
+      "properties": {
+        "cut": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer"},
+        "terms": {
+          "description": "affine terms [literal, coefficient]; coefficients may be negative",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [{"type": "integer"}, {"type": "integer"}],
+            "items": false
+          }
+        },
+        "path": {"type": ["string", "null"]},
+        "bracket_only": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

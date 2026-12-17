@@ -219,5 +219,48 @@ class SourceBitFlipResumeTest(unittest.TestCase):
             self.aig.write_bytes(original)
 
 
+class ArtifactContractTest(unittest.TestCase):
+    """M4 P6: the F2 schemas/validator are part of the differential suite.
+
+    The two classes above exercise the *certified* pipeline (certificate tamper,
+    source bit flip).  This class pins the cheaper structural/semantic contract
+    the same artifacts must satisfy, so a schema/identity regression is caught
+    without a Lean build.
+    """
+
+    def setUp(self):
+        import sys as _sys
+        _sys.path.insert(0, str(REPO / 'tests' / 'schema'))
+        _sys.path.insert(0, str(SEARCH))
+        import validator as _validator
+        from input_spec import legacy_unsigned as _legacy
+        self.V = _validator
+        self.legacy_unsigned = _legacy
+
+    def test_legacy_spec_validates_and_hashes(self):
+        spec = self.legacy_unsigned(8, 5, 11, 2)
+        V = self.V
+        V.validate_document('input-spec', spec.obj())
+        self.assertEqual(V.recompute_spec_sha256(spec.obj()), spec.spec_sha256())
+
+    def test_identity_tamper_is_rejected(self):
+        spec = self.legacy_unsigned(8, 5, 11, 2)
+        status = {'external_terminal': 'screened', 'cert_mode': 'none',
+                  'lean_end_to_end': 'skipped_no_cert', 'spec': spec.obj(),
+                  'spec_sha256': spec.spec_sha256(), 'spec_version': 1,
+                  'raw_sha256': 'a' * 64}
+        V = self.V
+        V.validate_status(status, raw_sha256='a' * 64)
+        tampered = dict(status, spec_sha256='0' * 64)
+        with self.assertRaises(V.ContractError):
+            V.validate_status(tampered, raw_sha256='a' * 64)
+
+    def test_status_schema_rejects_unknown_cert_mode(self):
+        V = self.V
+        bad = {'external_terminal': 'screened', 'cert_mode': 'wat', 'lean_end_to_end': 'failed'}
+        with self.assertRaises(V.ContractError):
+            V.validate_status(bad)
+
+
 if __name__ == '__main__':
     unittest.main()

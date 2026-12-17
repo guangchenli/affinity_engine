@@ -1,0 +1,130 @@
+{
+  "description": "Affine coefficient rewrite: linear() must reproduce the C++ add_literal semantics (odd literal folds into the constant -1 with sign flip; even literal >1 accumulates on its node; coefficients are arbitrary-precision Python ints).",
+  "pairs": [
+    {
+      "bounds": [
+        -2,
+        3
+      ],
+      "linear": {
+        "18": -1,
+        "34": -1,
+        "38": 2,
+        "40": 1
+      },
+      "terms": [
+        [
+          18,
+          -1
+        ],
+        [
+          34,
+          -1
+        ],
+        [
+          38,
+          2
+        ],
+        [
+          40,
+          1
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        2,
+        8
+      ],
+      "linear": {
+        "-1": 3,
+        "2": -1,
+        "4": 5
+      },
+      "terms": [
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          -1,
+          2
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        7,
+        7
+      ],
+      "linear": {
+        "-1": 7
+      },
+      "terms": [
+        [
+          1,
+          7
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        7,
+        7
+      ],
+      "linear": {
+        "-1": 7
+      },
+      "terms": [
+        [
+          -1,
+          7
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        0,
+        8
+      ],
+      "linear": {
+        "2": 4,
+        "6": 4
+      },
+      "terms": [
+        [
+          2,
+          3
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "bounds": [
+        0,
+        9
+      ],
+      "linear": {
+        "-1": 9,
+        "4": -9
+      },
+      "terms": [
+        [
+          5,
+          9
+        ]
+      ]
+    }
+  ]
+}

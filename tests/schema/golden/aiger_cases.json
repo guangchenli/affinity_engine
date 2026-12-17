@@ -1,0 +1,77 @@
+{
+  "cases": {
+    "constant_outputs_only": {
+      "aiger_hex": "616967203220322030203220300a300a310a",
+      "gates": [],
+      "n": 2,
+      "outputs": [
+        0,
+        1
+      ]
+    },
+    "constants_and_inversion": {
+      "aiger_hex": "616967203520332030203520320a380a31300a31310a300a310a04020202",
+      "gates": [
+        [
+          4,
+          2
+        ],
+        [
+          8,
+          6
+        ]
+      ],
+      "n": 3,
+      "outputs": [
+        8,
+        10,
+        11,
+        0,
+        1
+      ]
+    },
+    "hanging_pi_and_unused_gate": {
+      "aiger_hex": "616967203620342030203220320a31300a31300a06020402",
+      "gates": [
+        [
+          4,
+          2
+        ],
+        [
+          8,
+          6
+        ]
+      ],
+      "n": 4,
+      "outputs": [
+        10,
+        10
+      ]
+    },
+    "noncontiguous_outputs": {
+      "aiger_hex": "616967203820352030203420330a31360a300a31320a310a080206020103",
+      "gates": [
+        [
+          4,
+          2
+        ],
+        [
+          8,
+          6
+        ],
+        [
+          15,
+          12
+        ]
+      ],
+      "n": 5,
+      "outputs": [
+        16,
+        0,
+        12,
+        1
+      ]
+    }
+  },
+  "description": "Frozen AIGER binary roundtrips: constants, inverted edges, hanging primary inputs, unused gates and non-contiguous output selection. read() must recover n/gates/outputs and Builder.encode() must reproduce the bytes."
+}
