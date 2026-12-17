@@ -76,21 +76,19 @@ def resolve_tools(a,p):
             p.error(f'build the bundled toolchain first: (cd {lake} && lake build), or set PAC_SAT_LEAN_DIR')
         a.lean_path=[REPO/'lean-foundation',core]+sorted(Path(x) for x in glob(str(lake/'.lake/packages/*/.lake/build/lib/lean')))
 
-def run_assumed(a,p,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_gates,outputs):
+def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_gates,outputs):
     """Scenario B front end: cofactor the assumed inputs, then search the cofactor.
 
     The assumed primary inputs stay free in the raw AIG but are tied to constants
     in the cofactor graph, whose original gate prefix is preserved so the
     conditional conclusion can be carried back by ``prefixDenote``.  The cofactor
-    is searched with the existing unconditional pipeline; the conditional
-    transfer certificate that turns the cofactor result into ``good ->`` lands in
-    B-PR2.
+    is searched with the existing unconditional pipeline; in certified mode the
+    one transfer query ``good ∧ (origPO ⊕ cofPO)`` and the composed
+    ``multAssuming`` theorem are produced by ``prepare_lean_assumed.py``.
     """
     na,nb,nc,target=geometry
     if a.resume_lean:
         p.error('--assume does not support --resume-lean yet; rerun into a fresh directory')
-    if not a.no_cert:
-        p.error('the conditional Lean certificate lands in B-PR2; pass --no-cert for now')
     if request.a.signed or request.b.signed:
         p.error('--assume cannot be combined with a signed specification')
     try:
@@ -134,15 +132,49 @@ def run_assumed(a,p,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_ga
                 cofactor_terminal=cof_terminal,
                 external_terminal='conditional_frontend_only',
                 cert_mode='none',lean_end_to_end='skipped_no_cert')
+    if a.no_cert:
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        if cof_terminal=='screened':
+            print(f'no-cert: scenario B cofactor search closed for PO{order} = result[{target}] under good; '
+                  f'the conditional transfer query is skipped.',file=sys.stderr)
+            return 0
+        reason=evidence.get('terminal_reason',cof_terminal)
+        print(f'scenario B cofactor search did not close PO{order} = result[{target}] ({reason}). '
+              f'See {search_out}/status.json.',file=sys.stderr)
+        return 2
+    if cof_terminal!='screened':
+        status.update(external_terminal='unclosed')
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        reason=evidence.get('terminal_reason',cof_terminal)
+        print(f'scenario B cofactor search did not close PO{order} = result[{target}] ({reason}). '
+              f'See {search_out}/status.json.',file=sys.stderr)
+        return 2
+    # Certified: one transfer query then the composed conditional theorem.
+    proof=d/'proof-source'
+    command('prepare_lean_assumed.py',a.raw.resolve(),cof_dir/'cofactor.aig',search_out,proof,
+            '--assumption',cof_dir/'assumption.json','--solver',a.solver.resolve(),
+            '--checker',HERE/'screen_rup.py','--output-index',order,'--conflicts',a.conflicts,
+            *(['--module-prefix',P] if P else []))
+    m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
+    paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
+    result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
+            '--oleans',d/'oleans','--logs',d/'lean-audit','--audit',m['audit_theorem'],
+            '--jobs',jobs,'--cpus',(a.cpus or 0),'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
+    audit=d/'lean-audit/index.json'
+    if result.returncode not in (0,2) or not audit.is_file():
+        result.check_returncode()
+    v=json.loads(audit.read_text())
+    if not v['independently_audited']:
+        status.update(external_terminal='conditional_transfer_unproved',cert_mode='lrat',lean_end_to_end='failed')
+        (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+        print(f'Lean did not complete the conditional audit for PO{order}. See {audit}.',file=sys.stderr)
+        return 2
+    status.update(external_terminal='screened',cert_mode='lrat',lean_end_to_end='audited',
+                  audit_theorem=m['audit_theorem'],lean_audit=str(audit))
     (d/'status.json').write_text(json.dumps(status,indent=2)+'\n')
-    if cof_terminal=='screened':
-        print(f'no-cert: scenario B cofactor search closed for PO{order} = result[{target}] under good '
-              f'(the conditional transfer certificate lands in B-PR2).',file=sys.stderr)
-        return 0
-    reason=evidence.get('terminal_reason',cof_terminal)
-    print(f'scenario B cofactor search did not close PO{order} = result[{target}] ({reason}). '
-          f'See {search_out}/status.json.',file=sys.stderr)
-    return 2
+    print(f'audited: scenario B conditional theorem {m["audit_theorem"]} for PO{order} = result[{target}].',
+          file=sys.stderr)
+    return 0
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -296,7 +328,7 @@ def main():
     if not 0<=target<request.result_width:
         p.error(f'result bit must be in 0..{request.result_width-1}')
     if a.assume:
-        return run_assumed(a,p,raw_sha,request,d,search_out,jobs,order,
+        return run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,
                            (na,nb,nc,target),cw,n,raw_gates,outputs)
     if not a.resume_lean:
         d.mkdir(exist_ok=False,parents=True)
