@@ -2,6 +2,7 @@
 """Compose the typed bounds for a generated direct edge into a carry interface."""
 import argparse,json
 from pathlib import Path
+import module_prefix as mp
 
 def enc(x):
     return [(0,x['offset']),*map(tuple,x['terms'])]
@@ -11,28 +12,30 @@ def main():
     p.add_argument('folder',type=Path);p.add_argument('frontier',type=Path)
     p.add_argument('lo_module');p.add_argument('hi_module');p.add_argument('out',type=Path)
     p.add_argument('--frontier-module',default='FreshRawInput')
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     v=json.loads((a.folder/'receipt.json').read_text())
     src=v['source']; dst=v['dest']
     q0,q1=src['cut'],dst['cut']; d=q1-q0; D=1<<d
-    lo=f'AffinityEngine.{a.lo_module}';hi=f'AffinityEngine.{a.hi_module}'
+    lo=mp.namespace(a.lo_module,P);hi=mp.namespace(a.hi_module,P)
     name=a.out.stem
+    frontier=mp.module_name(a.frontier_module,P)
     W=json.loads(a.frontier.read_text())['after']
     first=[(j,k)for j,k,m in W if j<q0 for _ in range(m)]
     whole=[(j,k)for j,k,m in W if j<q1 for _ in range(m)]
     mid=[(j-q0,k)for j,k,m in W if q0<=j<q1 for _ in range(m)]
-    s=f'''import {a.frontier_module}
-import {a.lo_module}
-import {a.hi_module}
+    s=f'''import {frontier}
+import {mp.module_name(a.lo_module,P)}
+import {mp.module_name(a.hi_module,P)}
 import SearchArithmetic
 import LinearBinding
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.SearchArithmetic
 open AffinityEngine.LinearBinding AffinityEngine.LinearTrace
-namespace AffinityEngine.{name}
+namespace {mp.namespace(name,P)}
 set_option maxHeartbeats 700000
 set_option maxRecDepth 90000
-abbrev F := AffinityEngine.{a.frontier_module}.F
+abbrev F := AffinityEngine.{frontier}.F
 def srcTerms : List Term := {first}
 def dstTerms : List Term := {whole}
 def midTerms : List Term := {mid}
@@ -89,7 +92,7 @@ theorem follows (i : Nat → Bool) (H : lowerInput i) : upperResult i := by
     ({dst['width']}:Int) ({D}:Int) (by decide) H lo hi
 
 #print axioms follows
-end AffinityEngine.{name}
+end {mp.namespace(name,P)}
 '''
     a.out.write_text(s)
 

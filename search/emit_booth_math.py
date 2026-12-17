@@ -9,6 +9,7 @@ from booth_splice import make_rows
 from partial_product_model import MODELS, STRIDE, row_width
 from input_spec import (lean_input_word, operand_roles, legacy_unsigned,
                         operand_is_contiguous, load_input_spec)
+import module_prefix as mp
 
 def array(xs):
     return '#['+', '.join(map(str,xs))+']'
@@ -53,8 +54,10 @@ set_option maxRecDepth 40000
 set_option linter.unusedSimpArgs false
 '''
 
-def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model):
+def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model,prefix=''):
     na,nb=recoder_op.width,data_op.width
+    bm=mp.module_name(base_module,prefix)
+    fw=mp.namespace('FreshWord',prefix)
     recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
     W=row_width(model,nb)
     w1=[data_op.pu_literal(k) if k<nb else 0 for k in range(W)]
@@ -73,15 +76,15 @@ def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model):
         w3.append(s);carry=c
     assert carry==0 and len(b.gates)==len(G)
     words=list(zip(w1,w2,w3 if model=='radix8' else [0]*W,w4))
-    s=f'''import {base_module}
+    s=f'''import {bm}
 import FreshBoothBase
 import FiniteMux
 import LinearBinding
 '''+PRE+'''
 open AffinityEngine.LinearBinding
 open AffinityEngine.LinearTrace AffinityEngine.FiniteMux
-namespace AffinityEngine.FreshWord
-abbrev F := AffinityEngine.'''+base_module+'.'+base_field+'''
+namespace '''+fw+'''
+abbrev F := AffinityEngine.'''+bm+'.'+base_field+'''
 theorem inputCount : F.ninputs = '''+str(n)+''' := by native_decide
 
 theorem pi (i : Nat → Bool) (l : Nat) (even : l%2=0) (nn : l≠0) (b : l≤'''+str(2*n)+''') :
@@ -203,11 +206,11 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
 '''
-    s+='end AffinityEngine.FreshWord\n'
+    s+=f'end {fw}\n'
     (folder/'FreshWord.lean').write_text(s)
     return words
 
-def emit_row(j,n,G,recoder_op,words,out,row,math_sign,model):
+def emit_row(j,n,G,recoder_op,words,out,row,math_sign,model,prefix=''):
     J=f'FreshRow{j}'
     W=len(words)
     if model=='simple':
@@ -220,14 +223,14 @@ def emit_row(j,n,G,recoder_op,words,out,row,math_sign,model):
     extra_import=('import PartialProductModels\n' if model!='radix8' else
                   'import BoothMathSign\n' if math_sign else '')
     model_open='open AffinityEngine.PartialProductModels\n' if model!='radix8' else ''
-    s=f'''import FreshWord
-import FreshAlias{j}
+    s=f'''import {mp.module_name('FreshWord',prefix)}
+import {mp.module_name(f'FreshAlias{j}',prefix)}
 import FiniteMux
 import ListAlias
 {extra_import}{PRE}
-open AffinityEngine.FreshWord AffinityEngine.FiniteMux
+open {mp.namespace('FreshWord',prefix)} AffinityEngine.FiniteMux
 {model_open}
-namespace AffinityEngine.{J}
+namespace {mp.namespace(J,prefix)}
 def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
 def control (i : Nat → Bool) : Quad := ctlLit.read F i
 '''
@@ -245,7 +248,7 @@ def control (i : Nat → Bool) : Quad := ctlLit.read F i
     aliases=dict(row['aliases'])
     rep=[aliases.get(l,l) for l in orig]
     s+=f'def allBits : List Nat := {orig}\ndef aliases : List Nat := {rep}\ndef sign : Nat := {neg}\n'
-    nd=f'AffinityEngine.FreshAlias{j}'
+    nd=mp.namespace(f'FreshAlias{j}',prefix)
     phase='true' if math_sign else 'false'
     if model=='radix8':
         check='BoothMathSign.checkMathRow' if math_sign else 'checkRow'
@@ -339,7 +342,7 @@ theorem valSigned (i : Nat → Bool) :
     elif model=='radix8':
         names.append('overlap')
     s+=f'  norm_num [{",".join(names)}]\n'
-    s+=f'end AffinityEngine.{J}\n'
+    s+=f'end {mp.namespace(J,prefix)}\n'
     (out/f'{J}.lean').write_text(s)
 
 def main():
@@ -353,7 +356,9 @@ def main():
     p.add_argument('--swap-operands',action='store_true')
     p.add_argument('--math-sign-rows',nargs='*',type=int,default=[])
     p.add_argument('--model',choices=MODELS,default='radix8')
-    a=p.parse_args();n,G,_=read(a.prefix)
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
+    n,G,_=read(a.prefix)
     if a.input_spec:
         spec=load_input_spec(a.input_spec).validate(pi_count=n)
     else:
@@ -361,13 +366,13 @@ def main():
         spec=legacy_unsigned(a.a_width,a.b_width,0,0)
     b=gates_builder(n,G)
     recoder_op,data_op=operand_roles(spec,a.swap_operands)
-    words=emit_words(n,G,b,recoder_op,data_op,a.out,a.base_module,a.base_field,a.model)
+    words=emit_words(n,G,b,recoder_op,data_op,a.out,a.base_module,a.base_field,a.model,P)
     source=json.loads(a.rows.read_text())
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
     for j,row in enumerate(source):
-        emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model)
+        emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
 
 if __name__=='__main__':
     main()

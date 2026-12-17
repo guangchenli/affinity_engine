@@ -6,29 +6,31 @@ from tempfile import NamedTemporaryFile
 
 from aigio import read
 from emit_booth_math import array, ast
+import module_prefix as mp
 
 def leaf_name(folder):
     """Use the same receipt namespace regardless of the output directory."""
     parts = folder.resolve().relative_to('/tmp').parts
     return 'Run_'+'_'.join(re.sub('[^a-zA-Z0-9_]','_',part) for part in parts)
 
-def check_artifact(folder,out,raw):
+def check_artifact(folder,out,raw,prefix=''):
     r=json.loads((folder/'receipt.json').read_text())
     if r['status']!='rup_checked':return None
     if 'cofactor_split' in r:
-        return emit_cofactor_cover(folder, out, raw, r)
+        return emit_cofactor_cover(folder, out, raw, r, prefix)
     name=leaf_name(folder)
+    ns=mp.namespace(name,prefix)
     L=folder/'proof.lrat'
     if not L.exists():
         with L.open('wb') as f:
             subprocess.run(['zstd','-dc',str(folder/'proof.lrat.zst')],check=True,stdout=f)
     root=r.get('root',r.get('query',{}).get('root'))
     if root is None: raise ValueError(f'Missing root: {folder}')
-    src=out/f'{name}.lean'
+    src=mp.dest(out,name,prefix)
     src.write_text(f'''import TseitinLast
 import FreeCutTruth
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth AffinityEngine.Tseitin AffinityEngine.CertifiedLRAT
-namespace AffinityEngine.{name}
+namespace {ns}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque original : Aig := fromFile (include_str "{raw}") #[] #[]
@@ -44,13 +46,14 @@ theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false :=
       simpa [List.all_eq_true] using H)
     C (by native_decide) (exactCheck_sound _ P.toUTF8 (by native_decide)) i
 #print axioms rootFalse
-end AffinityEngine.{name}
+end {ns}
 ''')
     return src
 
-def emit_cofactor_cover(folder, out, raw, receipt):
+def emit_cofactor_cover(folder, out, raw, receipt, prefix=''):
     """Recover the usual rootFalse interface from three bound LRAT leaves."""
     name = leaf_name(folder)
+    ns = mp.namespace(name, prefix)
     root = receipt['query']['root']
     roots = receipt['cofactor_split']['roots']
     modules = {}
@@ -59,7 +62,7 @@ def emit_cofactor_cover(folder, out, raw, receipt):
         branch = json.loads((leaf / 'receipt.json').read_text())
         if branch['root'] != roots[label] or branch['status'] != 'rup_checked':
             raise ValueError(f'Missing checked {label} cofactor premise in {folder}')
-        modules[label] = check_artifact(leaf, out, raw).stem
+        modules[label] = check_artifact(leaf, out, raw, prefix).stem
     source = folder / 'cofactors' / 'cover' / 'graph.hex'
     with NamedTemporaryFile() as f:
         f.write(bytes.fromhex(source.read_text()))
@@ -67,33 +70,33 @@ def emit_cofactor_cover(folder, out, raw, receipt):
         n, gates, _ = read(Path(f.name))
     pins = sorted({lit for lit in (root, roots['zero'], roots['one']) if lit > 1})
     cover_expr, _ = ast(n, gates, pins, roots['cover'], budget=[64])
-    imports = '\n'.join(f'import {module}' for module in modules.values())
-    src = out / f'{name}.lean'
+    imports = '\n'.join('import '+mp.module_name(module,prefix) for module in modules.values())
+    src = mp.dest(out, name, prefix)
     src.write_text(f'''{imports}
 open PacSat AffinityEngine.Original AffinityEngine.FreeCutTruth
-namespace AffinityEngine.{name}
+namespace {ns}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque original : Aig := fromFile (include_str "{raw}") #[] #[]
 opaque graph : Aig := fromFile (include_str "{folder}/graph.hex") #[] #[]
-abbrev G := AffinityEngine.{modules['cover']}.graph
+abbrev G := AffinityEngine.{mp.module_name(modules['cover'],prefix)}.graph
 private def pins : Array Nat := {array(pins)}
 private def body : Expr := {cover_expr}
 theorem extendsRaw : prefixCheck original graph = true := by native_decide
 theorem rootFalse (i : Nat → Bool) : graph.denote i {root} = false := by
   rw [prefixDenote (show prefixCheck graph G = true by native_decide) i {root} (by native_decide)]
   have zeroFalse : G.denote i {roots['zero']} = false :=
-    (prefixDenote (show prefixCheck AffinityEngine.{modules['zero']}.graph G = true by native_decide)
-      i {roots['zero']} (by native_decide)).symm.trans (AffinityEngine.{modules['zero']}.rootFalse i)
+    (prefixDenote (show prefixCheck AffinityEngine.{mp.module_name(modules['zero'],prefix)}.graph G = true by native_decide)
+      i {roots['zero']} (by native_decide)).symm.trans (AffinityEngine.{mp.module_name(modules['zero'],prefix)}.rootFalse i)
   have oneFalse : G.denote i {roots['one']} = false :=
-    (prefixDenote (show prefixCheck AffinityEngine.{modules['one']}.graph G = true by native_decide)
-      i {roots['one']} (by native_decide)).symm.trans (AffinityEngine.{modules['one']}.rootFalse i)
+    (prefixDenote (show prefixCheck AffinityEngine.{mp.module_name(modules['one'],prefix)}.graph G = true by native_decide)
+      i {roots['one']} (by native_decide)).symm.trans (AffinityEngine.{mp.module_name(modules['one'],prefix)}.rootFalse i)
   have h := verifySound G pins i body {roots['cover']} (by native_decide)
-  rw [AffinityEngine.{modules['cover']}.rootFalse i] at h
+  rw [AffinityEngine.{mp.module_name(modules['cover'],prefix)}.rootFalse i] at h
   cases p : G.denote i {root} <;>
     simp_all [body, pins, Expr.eval, Aig.denote_zero, Aig.denote_one]
 #print axioms rootFalse
-end AffinityEngine.{name}
+end {ns}
 ''')
     return src
 

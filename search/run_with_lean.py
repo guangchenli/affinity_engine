@@ -12,6 +12,7 @@ from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, identity_matches,
                         load_input_spec, fixed_unsigned, InputSpec)
 import nocert
+import module_prefix as mp
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parent
 
@@ -79,7 +80,9 @@ def main():
     p.add_argument('--lean-memory-mib',type=int,default=4160)
     p.add_argument('--resume-lean',action='store_true',help='rebuild Lean in a fresh subdirectory from this run’s own completed search receipts')
     p.add_argument('--no-cert',action='store_true',help='speed-first: trust the SAT solver and skip LRAT proof emission/checking and the Lean certificate/kernel audit')
+    mp.add_argument(p)
     a=p.parse_args()
+    P=mp.validated(p,a.module_prefix)
     # CPU budget: pin this run's whole process tree and cap worker/module
     # concurrency so the search and the Lean build never exceed the budget.
     cpus=a.cpus or int(os.environ.get('AFFINITY_ENGINE_CPUS','0') or 0)
@@ -223,8 +226,9 @@ def main():
     else:
         replay=d
     proof=replay/'proof-source'
-    command('prepare_lean.py',raw,search_out,proof,'--solver',a.solver.resolve())
-    m=json.loads((proof/'build-manifest.json').read_text())
+    command('prepare_lean.py',raw,search_out,proof,'--solver',a.solver.resolve(),
+            *(['--module-prefix',P] if P else []))
+    m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
             '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],

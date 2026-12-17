@@ -14,6 +14,7 @@ from pathlib import Path
 from aigio import read
 from emit_booth_math import array,ast
 from partial_product_model import STRIDE
+import module_prefix as mp
 
 
 def supports(n, gates):
@@ -48,7 +49,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('original',type=Path);p.add_argument('frontier_dir',type=Path)
     p.add_argument('out',type=Path)
-    a=p.parse_args()
+    mp.add_argument(p)
+    a=p.parse_args();P=mp.validated(p,a.module_prefix)
     out=a.out.resolve();out.parent.mkdir(parents=True,exist_ok=True)
     d=a.frontier_dir.resolve()
     rawHex=out.parent/'fresh-source.hex';rawHex.write_text(a.original.read_bytes().hex())
@@ -90,12 +92,13 @@ def main():
         active[0:0]=[(b,s),(b+1,c)]
     frontier=[(j,l) for j,l,m in ws['after'] for _ in range(m)]
     name=out.stem
+    full=mp.namespace(name,P)
     s=f'''import ModularWeights
 import CarryArithmetic
 import AffineFrontier
 open PacSat AffinityEngine.FreeCutTruth AffinityEngine.Original AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.ModularWeights AffinityEngine.AffineFrontier
-namespace AffinityEngine.{name}
+namespace {full}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 opaque source : Aig := fromFile (include_str "{rawHex}") #[] #[]
@@ -116,7 +119,7 @@ theorem modulo (i : Nat → Bool) : total F i start % {1<<width} = total F i fro
   rw [exactMoves i]
   exact totalMod F i {1<<width} finish frontier (by native_decide)
 #print axioms modulo
-end AffinityEngine.{name}
+end {full}
 '''
     out.write_text(s)
 
