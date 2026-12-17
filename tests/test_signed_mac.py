@@ -194,5 +194,81 @@ class SignedAndUnsignedRegressionTest(unittest.TestCase):
                     self.assertEqual(observed, expected)
 
 
+import json
+import os
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+SEARCH = REPO / 'search'
+
+
+def _synthetic_aig(spec, model, swap, directory):
+    n = len(spec.pi_indices())
+    builder = Builder(n)
+    rows = make_rows(builder, spec, swap, (), model)
+    terms = signed_addend_terms(spec, spec.result_width)
+    outputs = reference(builder, spec, rows, spec.result_width, {}, model, swap,
+                        extra_terms=terms)
+    aig = Path(directory) / 'synthetic.aig'
+    aig.write_bytes(builder.encode([outputs[spec.result_bit]]))
+    specfile = Path(directory) / 'spec.json'
+    specfile.write_text(spec.canonical_json())
+    return aig, specfile
+
+
+class SignedMacSyntheticTest(unittest.TestCase):
+    """The pipeline accepts a synthetic signed MAC search (P2 capability)."""
+
+    def run_case(self, spec, model):
+        with TemporaryDirectory(dir='/tmp') as directory:
+            aig, specfile = _synthetic_aig(spec, model, False, directory)
+            out = str(Path(directory) / 'out')
+            proc = subprocess.run(
+                [sys.executable, str(SEARCH / 'run_with_lean.py'), str(aig),
+                 '--input-spec', str(specfile), '--model', model, '--no-cert',
+                 '--jobs', '1', '--solver-seconds', '20', '--out', out],
+                capture_output=True, text=True)
+            status = Path(out) / 'search' / 'status.json'
+            if not status.is_file():
+                raise AssertionError(f'rc={proc.returncode}\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}')
+            return json.loads(status.read_text())
+
+    def test_signed_mac_synthetic_searches_close(self):
+        cases = ((mac_signed(2, 2, 2, True, True, 4, 0, signed_c=True), 'simple'),
+                 (mac_signed(3, 2, 2, True, True, 4, 0, signed_c=True), 'radix4'),
+                 (mac_signed(3, 2, 2, False, False, 4, 0, signed_c=True), 'simple'))
+        for spec, model in cases:
+            with self.subTest(model=model, spec=spec.canonical_json()):
+                status = self.run_case(spec, model)
+                self.assertEqual(status['external_terminal'], 'screened')
+
+
+@unittest.skipUnless(os.environ.get('AE_SIGNED_MAC_AUDIT') == '1',
+                     'set AE_SIGNED_MAC_AUDIT=1 to run the signed MAC Lean audit')
+class SignedMacAuditTest(unittest.TestCase):
+    """Opt-in end-to-end LRAT + independent Lean audit for a signed MAC."""
+
+    def run_case(self, spec, model):
+        with TemporaryDirectory(dir='/tmp') as directory:
+            aig, specfile = _synthetic_aig(spec, model, False, directory)
+            out = str(Path(directory) / 'out')
+            proc = subprocess.run(
+                [sys.executable, str(SEARCH / 'run_with_lean.py'), str(aig),
+                 '--input-spec', str(specfile), '--model', model,
+                 '--jobs', '1', '--cpus', '1', '--solver-seconds', '20',
+                 '--lean-seconds', '300', '--out', out],
+                capture_output=True, text=True)
+            status = Path(out) / 'status.json'
+            if not status.is_file():
+                raise AssertionError(f'rc={proc.returncode}\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}')
+            return json.loads(status.read_text())
+
+    def test_both_signed_wide_mac_audits(self):
+        status = self.run_case(mac_signed(2, 2, 2, True, True, 4, 0, signed_c=True), 'simple')
+        self.assertEqual(status['lean_end_to_end'], 'audited')
+
+
 if __name__ == '__main__':
     unittest.main()

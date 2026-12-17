@@ -42,21 +42,12 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=Fal
     """
     if not (signed_a or signed_b or signed_c):
         return
-    if signed_c:
-        p.error('a signed addend C is unsupported: signed MAC (the cross term '
-                '2^(a_width+b_width) s_a s_b) stays out of scope')
-    if has_c:
-        p.error('signed MAC is unsupported: for result_width > a_width+b_width the '
-                'cross term 2^(a_width+b_width) s_a s_b does not vanish')
+    # Signed C and signed MAC (the cross term 2^(a+b) s_a s_b no longer vanishes
+    # for a wider result) are certified by the P2 signed Lean flow on contiguous
+    # operands; only the fixed/sparse layout boundary stays closed until P3.
     if sparse:
         p.error('signed fixed or sparse operand layouts are unsupported; use contiguous '
-                'operands (signed MAC and signed fixed layouts remain out of scope)')
-    # The signed Lean flow fixes the product width at a_width+b_width (no addend); a
-    # signed spec carrying another result_width would certify the wrong width.
-    if (signed_a or signed_b) and not has_c and None not in (a_width,b_width,result_width) \
-            and result_width != a_width + b_width:
-        p.error('a signed product (no addend) with result_width != a_width+b_width is '
-                'unsupported; the signed flow certifies the full product width only')
+                'operands (signed fixed layouts remain out of scope)')
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
@@ -227,6 +218,8 @@ def main():
                    help='interpret operand A as a two\'s-complement (signed) word')
     p.add_argument('--signed-b',action='store_true',
                    help='interpret operand B as a two\'s-complement (signed) word')
+    p.add_argument('--signed-c',action='store_true',
+                   help='interpret the addend C as a two\'s-complement (signed) word')
     p.add_argument('--layout',choices=('keep','compact'),default='keep',
                    help='primary-input layout for --fixed (default: keep the original PI numbering)')
     p.add_argument('--product-bit',type=int,metavar='N',help='product/result bit to prove (default: the top bit)')
@@ -277,7 +270,10 @@ def main():
                                   a_width=_early.a.width,b_width=_early.b.width,
                                   result_width=_early.result_width)
     else:
-        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed))
+        if a.signed_c and a.c_width is None:
+            p.error('--signed-c needs --c-width (a signed addend C must be present)')
+        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed),
+                                  signed_c=a.signed_c)
     if a.assume and (a.signed_a or a.signed_b):
         p.error('--assume cannot be combined with --signed-a/--signed-b '
                 '(signed x assumed stays out of scope)')
@@ -290,7 +286,9 @@ def main():
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     search_out=d/'search'
     def make_request(na,nb,nc,bit,order):
-        if a.signed_a or a.signed_b:
+        if a.signed_a or a.signed_b or a.signed_c:
+            if nc:
+                return mac_signed(na,nb,nc,a.signed_a,a.signed_b,bit,order,signed_c=a.signed_c)
             return signed_mult(na,nb,a.signed_a,a.signed_b,bit,order)
         return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
     if a.resume_lean and not a.assume:

@@ -441,13 +441,69 @@ theorem valSigned (i : Nat → Bool) :
 def emit_cross_row(j,n,G,out,prefix,spec,swap_operands,row,na,nb):
     """FreshRow module for the positive single-bit cross row ``q = s_a ∧ s_b``.
 
-    The AND semantics is bound by a row-local truth check (never by a Python
-    boolean), so ``emit_math_join`` can rewrite the row value to the canonical
-    ``2^(na+nb) * s_a * s_b``. The Lean proof content lands with P2; the
-    dispatch below is already kind-based.
+    The AND semantics of the cross gate is bound by a row-local truth check
+    (``rowSoundWith``/``muxCross``), never by a Python boolean, so
+    ``emit_math_join`` may rewrite the row value to the canonical
+    ``2^(na+nb) * bi s_a * bi s_b``.
     """
-    raise NotImplementedError(
-        'cross row Lean emission is delivered by P2 (signed MAC certificate)')
+    J=f'FreshRow{j}'
+    ns=mp.namespace(J,prefix)
+    fw=mp.namespace('FreshWord',prefix)
+    nd=mp.namespace(f'FreshAlias{j}',prefix)
+    recoder,data=operand_roles(spec,swap_operands)
+    sa=recoder.pu_literal(recoder.width-1)
+    sb=data.pu_literal(data.width-1)
+    pins0=[sa,sb,0,0]
+    qth=row['reference_bits'][0]
+    def local_receipt(d,r):
+        keys=list(dict.fromkeys(l for l in [*pins0,*d] if l>1))
+        e,_=ast(n,G,keys,r)
+        def q(ls):
+            return "⟨"+", ".join(ast(n,G,keys,l)[0] for l in ls)+"⟩"
+        return f"⟨{array(keys)}, {r}, {e}, {q(pins0)}, {q(d)}⟩"
+    cert=local_receipt([0,0,0,0],qth)
+    aliases=dict(row['aliases'])
+    orig=row['reference_bits']
+    rep=[aliases.get(l,l) for l in orig]
+    nl=chr(10)
+    s=f'''import {mp.module_name('FreshWord',prefix)}
+import {mp.module_name(f'FreshAlias{j}',prefix)}
+import FiniteMux
+import ListAlias
+import BoothMathSign
+import SignedArithmetic
+{PRE}
+open {fw} AffinityEngine.FiniteMux AffinityEngine.SignedArithmetic
+namespace {ns}
+def ctlLit : QuadLit := ⟨{sa}, {sb}, 0, 0⟩
+def control (i : Nat → Bool) : Quad := ctlLit.read F i
+def zeroBits : List QuadLit := [⟨0, 0, 0, 0⟩]
+def allBits : List Nat := {orig}
+def aliases : List Nat := {rep}
+def sign : Nat := 0
+
+private def localChecks : List Local := [{nl}  {cert}{nl}]
+
+private theorem aliasChecks : AffinityEngine.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+
+theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
+  have h := AffinityEngine.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  exact congrArg val h.symm
+
+private theorem crossLocalOK : BoothMathSign.checkRowWith SignedArithmetic.muxCross F ctlLit zeroBits allBits localChecks = true := by native_decide
+
+theorem bitsAnd (i : Nat → Bool) : wh F i allBits = vw (zeroBits.map (QuadLit.read F i)) (SignedArithmetic.muxCross (control i)) :=
+  congrArg val (BoothMathSign.rowSoundWith SignedArithmetic.muxCross F i ctlLit zeroBits allBits localChecks crossLocalOK)
+
+theorem valSigned (i : Nat → Bool) :
+  wh F i aliases = bi (F.denote i {sa}) * bi (F.denote i {sb}) := by
+  rw [aliasVal i, bitsAnd i]
+  simp only [zeroBits, List.map_cons, List.map_nil, vw, val, control, ctlLit, QuadLit.read,
+    SignedArithmetic.muxCross, mul_zero, add_zero]
+  rw [SignedArithmetic.andBi]
+end {ns}
+'''
+    (out/f'{J}.lean').write_text(s)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

@@ -16,6 +16,17 @@ theorem valNot (l : List Bool) : val (l.map (fun b => !b)) = 2^l.length - 1 - va
 def codeNeg (q : Quad) : Int := -bi q.p0
 def muxNeg (q t : Quad) : Bool := q.p0 && !t.p0
 
+/-- The positive single-bit cross row ``q = s_a ∧ s_b``: the row bit is the
+    AND of the two operand signs, read straight from the control quad. -/
+def muxCross (q t : Quad) : Bool := q.p0 && q.p1
+
+/-- ``bi`` of an AND is the product of the ``bi`` values (0/1 arithmetic). -/
+theorem andBi (a b : Bool) : bi (a && b) = bi a * bi b := by
+  cases a <;> cases b <;> decide
+
+/-- Canonical ``S_a S_b`` cross contribution, exposed to the emitters. -/
+def crossBi (a b : Bool) : Int := bi a * bi b
+
 theorem pickWordNeg (q : Quad) (ls : List Quad) :
     vw ls (muxNeg q) + bi q.p0 - (2:Int)^ls.length * bi q.p0 = codeNeg q * vw ls Quad.p0 := by
   rcases q with ⟨a,b,c,d⟩

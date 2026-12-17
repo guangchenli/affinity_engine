@@ -131,7 +131,7 @@ def main():
     # BoothMathSign / PartialProductModels are model support modules shared by
     # every prefix; keeping a single copy at the rows root avoids duplicate
     # AffinityEngine namespaces when several prefixed runs coexist.
-    signed=spec.a.signed or spec.b.signed
+    signed=spec.any_signed()
     if math_rows or model!='radix8' or signed:
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
