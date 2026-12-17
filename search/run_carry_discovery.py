@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 
+from partial_product_model import STRIDE
+
 HERE = Path(__file__).resolve().parent
 
 def read(p):
@@ -93,7 +95,20 @@ def main():
         # would otherwise traverse a long interval chain. This is width/data-
         # driven and never references benchmark names or gate identifiers.
         top=max(1,width-max(5,width//8))
-        priority = [k for k in range(top,width) if k not in known or k in unverified]
+        # Booth radix models advance one exact carry per digit stride, so promote
+        # the arithmetic continuation from the highest discovered exact cut ahead
+        # of the width-driven candidates: the missing high cut usually sits at the
+        # next digit boundary rather than at an arbitrary interior column.  This
+        # only reorders the retry list -- every cut below remains eligible and no
+        # even cut is hardcoded; the model supplies the stride.
+        stride=STRIDE.get(src.get('model','radix8'),1)
+        chain=[]
+        below=[k for k in known if k<width-1]
+        if below:
+            highest=max(below)
+            chain=[k for k in range(highest+stride,width-1,stride)
+                   if k not in known or k in unverified]
+        priority = [*chain, *[k for k in range(top,width) if k not in known or k in unverified]]
         priority += [k for k in sorted(unverified) if k not in known and k not in priority]
         for k in sorted(brackets):
             if k <= width*3//4 and not any(j in known for j in range(max(1,k-4),k+1)):
