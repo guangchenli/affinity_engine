@@ -98,6 +98,31 @@ class SignedMacReferenceTest(unittest.TestCase):
         for model in MODELS:
             self.assertNotIn('cross', row_kinds(model, spec, False))
 
+    def test_missing_cross_term_is_a_real_wide_counterexample(self):
+        # The identity without the cross row is U_a U_b - 2^na s_a U_b - 2^nb s_b U_a;
+        # for A=B=-1 (2x2), C=0 that is -15 ≡ 17 (bit 4 = 1) while the true result
+        # is 1 (bit 4 = 0). The omitted 2^(na+nb) s_a s_b really flips the wide bit.
+        spec = mac_signed(2, 2, 1, True, True, 4, 0, signed_c=False)
+        pis = spec.pi_indices()
+        assignment = {pis[0]: 1, pis[1]: 1, pis[2]: 1, pis[3]: 1, pis[4]: 0}
+        without_cross = 3 * 3 - (1 << 2) * 1 * 3 - (1 << 2) * 1 * 3
+        self.assertEqual((without_cross % (1 << 5)) >> 4 & 1, 1)
+        self.assertEqual((result_value(spec, assignment) >> 4) & 1, 0)
+
+    def test_missing_signed_c_negative_is_a_real_counterexample(self):
+        # A/B unsigned, C signed; dropping the -2^nc s_c term leaves the plain
+        # unsigned word (3 for C=-1 at 2 bits) instead of -1 ≡ 31 mod 32.
+        spec = mac_signed(3, 2, 2, False, False, 0, 0, signed_c=True)
+        pis = spec.pi_indices()
+        assignment = {i: 0 for i in pis}
+        # C = -1 at 2 bits is both bits set.
+        assignment[pis[5]] = 1
+        assignment[pis[6]] = 1
+        # A=B=0, C=-1 -> -1 ≡ 63 mod 2^6 (result_width 6).
+        self.assertEqual(result_value(spec, assignment), 63)
+        # The unsigned addend would give 3; above C's width the bits differ.
+        self.assertNotEqual((3 >> 2) & 1, (result_value(spec, assignment) >> 2) & 1)
+
     def test_c_only_signed_addend_all_output_bits(self):
         # A/B unsigned, C signed; the high result bits above nc must reflect the
         # signed addend, not a silent unsigned one.
