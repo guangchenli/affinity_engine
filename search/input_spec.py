@@ -208,6 +208,37 @@ def mac_unsigned(a_width, b_width, c_width, result_bit, output_index):
     return InputSpec(a, b, c, max(a_width + b_width, c_width) + 1, result_bit, output_index)
 
 
+def signed_mult(a_width, b_width, signed_a, signed_b, result_bit, output_index):
+    """Two's-complement ``A*B`` with the contiguous ``A | B`` LSB-first layout.
+
+    ``signed_a``/``signed_b`` select the operand interpretation; the data words
+    stay the plain two's-complement bit lists and the signed arithmetic is
+    reconstructed by the reference (decision A-1), never by the sampling layer.
+    """
+    if a_width <= 0 or b_width <= 0:
+        raise ValueError('operand widths must be positive')
+    a = Operand.contiguous(a_width, signed_a, 0)
+    b = Operand.contiguous(b_width, signed_b, a_width)
+    return InputSpec(a, b, None, a_width + b_width, result_bit, output_index)
+
+
+def mac_signed(a_width, b_width, c_width, signed_a, signed_b, result_bit, output_index,
+               signed_c=False):
+    """``R = A*B + C`` with signed operands (adapter; the CLI rejects this case).
+
+    ``result_width`` is the no-overflow width ``max(a+b, c) + 1``. A signed
+    addend wider than ``a+b`` keeps the cross term ``2^(a+b) s_a s_b`` alive, so
+    the signed MAC is deliberately not implemented by the search; this adapter
+    only exists so the rejection path can build the specification it refuses.
+    """
+    if a_width <= 0 or b_width <= 0 or c_width <= 0:
+        raise ValueError('operand widths must be positive')
+    a = Operand.contiguous(a_width, signed_a, 0)
+    b = Operand.contiguous(b_width, signed_b, a_width)
+    c = Operand.contiguous(c_width, signed_c, a_width + b_width)
+    return InputSpec(a, b, c, max(a_width + b_width, c_width) + 1, result_bit, output_index)
+
+
 def operand_literals(operand):
     """The AIG literals of an operand's bits, LSB-first (PI literal or 0/1)."""
     return [operand.pu_literal(k) for k in range(operand.width)]
@@ -230,6 +261,17 @@ def lean_operand_word(operand):
     if operand_is_contiguous(operand):
         return lean_input_word(operand.bits[0].index, operand.width)
     return 'wordOf i [' + ', '.join(str(l) for l in operand_literals(operand)) + ']'
+
+
+def lean_signed_operand_word(operand):
+    """Lean term for an operand's *data* word under signed semantics.
+
+    Per decision A-1 the data words stay zero-extended, so the signed reference
+    reuses the unsigned word term: contiguous primary inputs keep the
+    ``inputNat`` slice and any constant or sparse layout uses ``wordOf``. The
+    operand sign enters the arithmetic through the correction rows, not here.
+    """
+    return lean_operand_word(operand)
 
 
 _OPERAND_NAMES = ('a', 'b', 'c')

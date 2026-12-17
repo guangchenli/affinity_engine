@@ -9,7 +9,7 @@ from aigio import Builder, read
 from booth_candidates import samples, signed_eval
 from booth_splice import make_rows, parity_vector, solve_group
 from input_spec import legacy_unsigned, mac_unsigned, InputSpec
-from partial_product_model import STRIDE
+from partial_product_model import row_layout
 
 def main():
     p=argparse.ArgumentParser()
@@ -36,6 +36,7 @@ def main():
         spec=mac_unsigned(wa,wb,nc,0,0) if nc else legacy_unsigned(wa,wb,0,0)
     model=cfg.get('model','radix8')
     rows=make_rows(b,spec,cfg.get('swap_operands',False),cfg.get('math_sign_rows',[]),model)
+    shifts=row_layout(model,spec,cfg.get('swap_operands',False))
     P=samples(spec,640,0x9ea33577,n)+samples(spec,640,0x2373eb92,n)
     mask=(1<<len(P))-1
     v=signed_eval(n,b.gates,parity_vector(spec,P,n),mask)
@@ -54,7 +55,7 @@ def main():
         group=[]
         info=[]
         for k,w in enumerate(row):
-            if (j,k) in prior or STRIDE[model]*j+k>cfg['product_bit']:
+            if (j,k) in prior or shifts[j]+k>cfg['product_bit']:
                 continue
             target=v[w//2]^(mask if w&1 else 0)
             pairs=[]

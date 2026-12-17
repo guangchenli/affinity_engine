@@ -20,7 +20,7 @@ from booth_splice import make_rows, parity_vector, apply_repairs
 from peel_miter import verify_step
 import recover_compressors
 from sign_tail import modular_signature, normalize_weighted_frontier
-from partial_product_model import MODELS, STRIDE
+from partial_product_model import MODELS, STRIDE, row_layout
 from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, load_input_spec,
                         result_bit_value, sample_assignments)
 
@@ -71,10 +71,11 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
     width = target+1
     before = Counter()
     mat = []
+    shifts = row_layout(model,spec,splice['swap_operands'])
     for j,(neg,row) in enumerate(rows):
-        shift=STRIDE[model]*j
+        shift=shifts[j]
         if shift >= width:
-            break
+            continue
         sign=physical.get((j,-1),neg)
         if sign:
             before[shift,sign]+=1

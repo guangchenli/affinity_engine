@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parent
-CORPORA = ('unsigned_mult_partial_out', 'mac')
+CORPORA = ('unsigned_mult_partial_out', 'mac', 'signed_multipliers')
 
 
 def c_width_of(row):
@@ -80,9 +80,8 @@ def main():
     a_width, b_width, c_width = geometries.pop()
     if a_width <= 0 or b_width <= 0 or c_width < 0:
         parser.error(f'{name} has invalid operand widths in the corpus manifest')
-    if any(row['signed_a'].strip().lower() != 'false' or
-           row['signed_b'].strip().lower() != 'false' for row in outputs.values()):
-        parser.error(f'{name} is signed; only unsigned multipliers are supported')
+    signed_a = any(row['signed_a'].strip().lower() == 'true' for row in outputs.values())
+    signed_b = any(row['signed_b'].strip().lower() == 'true' for row in outputs.values())
     result_width = max(a_width + b_width, c_width) + 1 if c_width else a_width + b_width
     if args.product_bit is not None and not 0 <= args.product_bit < result_width:
         parser.error(f'product bit must be in 0..{result_width - 1} for {name}')
@@ -112,10 +111,12 @@ def main():
     fixed_args = [x for f in args.fixed for x in ('--fixed', f)]
     if args.fixed:
         fixed_args += ['--layout', args.layout]
+    signed_args = (['--signed-a'] if signed_a else []) + (['--signed-b'] if signed_b else [])
     os.execve(sys.executable, [sys.executable, str(runner), str(aig), '--out', str(out),
                               '--a-width', str(a_width), '--b-width', str(b_width),
                               *(['--c-width', str(c_width)] if c_width else []),
                               '--output-index', str(index), '--product-bit', bit, '--model', args.model,
+                              *signed_args,
                               '--jobs', str(args.jobs), '--solver-seconds', str(args.sat_seconds),
                               *fixed_args, *extra], env)
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from booth_splice import operand_layout, apply_repairs
 from input_spec import legacy_unsigned, mac_unsigned, InputSpec
 from aigio import Builder, read
-from partial_product_model import STRIDE, row_count, row_width
+from partial_product_model import STRIDE, row_count, row_width, row_geometry
 
 def orient(row):
     t=dict(row['row']); const=t.pop(-1,0)
@@ -66,8 +66,9 @@ def run():
         for (j,k),lit in apply_repairs(rb,R).items():
             selected.setdefault((j,k),lit)
     opaque=0
-    for j in range(row_count(model,na)):
-        shift=stride*j; kSign=shift+stride-1
+    geometry=row_geometry(model,spec,S.get('swap_operands',False))
+    for j,(shift,W) in enumerate(geometry):
+        kSign=shift+stride-1
         if shift>=bound:continue
         sign=S['signs'][j] if 'signs' in S else (recoder.pu_literal(kSign) if 0<=kSign<na else 0)
         if sign:tokens[shift,sign]+=1

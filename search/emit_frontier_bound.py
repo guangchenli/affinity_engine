@@ -58,14 +58,23 @@ def main():
     n,G,O=read(ar);nr,g0,p0=read(a.original)
     assert n==nr and G[:len(g0)]==g0
     m=json.loads((d/'summary.json').read_text()); width=m['product_bit']+1
-    stride=STRIDE[m.get('model','radix8')]
+    model=m.get('model','radix8')
+    if 'spec' in m:
+        from input_spec import InputSpec
+        spec=InputSpec.from_obj(m['spec'])
+    else:
+        from input_spec import legacy_unsigned, mac_unsigned
+        nw,nbw=m['input_widths'];ncw=m.get('c_width',0)
+        spec=mac_unsigned(nw,nbw,ncw,0,0) if ncw else legacy_unsigned(nw,nbw,0,0)
+    from partial_product_model import row_layout
+    shifts=row_layout(model,spec,m.get('swap_operands',False))
     rows=json.loads((d/'row-aliases.json').read_text());ints=json.loads((d/'compressors.json').read_text())
     ws=json.loads((d/'weighted-frontiers.json').read_text())
     sup=supports(n,G)
     orig=[]
     for j,row in enumerate(rows):
-        k=stride*j; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
-        if k>=width:break
+        k=shifts[j]; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
+        if k>=width:continue
         if sign:orig.append((k,sign))
         for col in range(k,width):
             d0=col-k
