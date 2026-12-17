@@ -434,6 +434,54 @@ def fixed_unsigned(a_width, b_width, fixed, c_width=None,
                      result_width, bit, int(output_index))
 
 
+def fixed_signed(a_width, b_width, fixed, signed_a, signed_b, c_width=None,
+                 signed_c=False, result_bit=None, output_index=0, layout='keep'):
+    """Signed ``A*B (+ C)`` with some operand bits tied to constants.
+
+    The signed counterpart of ``fixed_unsigned``: operand signedness is kept
+    (including ``C``), the result width is the no-overflow width and the layout
+    rules (``keep``/``compact``) are identical. The result of a tied operand bit
+    is a constant bit source, never a shortened operand.
+    """
+    if a_width <= 0 or b_width <= 0:
+        raise ValueError('operand widths must be positive')
+    if c_width is not None and c_width <= 0:
+        raise ValueError('addend width must be positive')
+    if layout not in ('keep', 'compact'):
+        raise ValueError(f'unknown layout {layout!r}')
+    widths = {'a': a_width, 'b': b_width}
+    if c_width is not None:
+        widths['c'] = c_width
+    picks = _fixed_picks(_coerce_fixed_items(fixed), widths)
+    result_width = (max(a_width + b_width, c_width) + 1) if c_width else a_width + b_width
+    bit = result_width - 1 if result_bit is None else int(result_bit)
+    if not 0 <= bit < result_width:
+        raise ValueError(f'result bit {bit} is outside result width {result_width}')
+    if output_index < 0:
+        raise ValueError('output_index must be nonnegative')
+    signs = {'a': bool(signed_a), 'b': bool(signed_b), 'c': bool(signed_c)}
+    operands = {}
+    if layout == 'keep':
+        starts = {'a': 0, 'b': a_width, 'c': a_width + b_width}
+        for name, width in widths.items():
+            operands[name] = Operand.contiguous(width, signs[name], starts[name])
+        spec = InputSpec(operands['a'], operands['b'], operands.get('c'),
+                         result_width, bit, int(output_index))
+        return _replace_fixed(spec, picks)
+    counter = 0
+    for name, width in widths.items():
+        bits = []
+        for k in range(width):
+            if (name, k) in picks:
+                bits.append(BitSource.const(picks[name, k]))
+            else:
+                bits.append(BitSource.pi(counter))
+                counter += 1
+        operands[name] = Operand(width, signs[name], tuple(bits))
+    return InputSpec(operands['a'], operands['b'], operands.get('c'),
+                     result_width, bit, int(output_index))
+
+
 def _reject_unknown(obj, allowed, what):
     if not isinstance(obj, dict):
         raise ValueError(f'{what} must be a JSON object')

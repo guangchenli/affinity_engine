@@ -80,15 +80,19 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
         if sign:
             before[shift,sign]+=1
         aliases = []
+        for k in range(len(row)):
+            dst=physical.get((j,k),repaired.get((j,k),row[k]))
+            if row[k]!=dst:
+                aliases.append([row[k],dst])
+        # Apply the (LRAT-checked) row aliases *positionally-globally* by raw
+        # literal, exactly as the Lean emitters reinterpret them through
+        # ``dict(aliases)``. A raw literal can recur at several slots with
+        # different conditions in fixed/sparse layouts (const-folded gates), so
+        # a per-slot substitution would disagree with the emitted start tokens.
+        amap=dict(aliases)
         for col in range(shift,width):
             k=col-shift
-            if k >= len(row):
-                lit=sign
-            else:
-                dst=physical.get((j,k),repaired.get((j,k),row[k]))
-                if row[k]!=dst:
-                    aliases.append([row[k],dst])
-                lit=dst
+            lit=sign if k >= len(row) else amap.get(row[k],row[k])
             if lit:
                 before[col,lit]+=1
         mat.append({'row':j,'sign':sign,'reference_sign':neg,'reference_bits':row,'aliases':aliases})
@@ -138,7 +142,7 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
     cases=samples(spec,900,287386,n)
     assignments=sample_assignments(reference_spec,900,287386,pi_count=n)
     mask=(1<<len(cases))-1
-    vals=signed_eval(n,b.gates,parity_vector(reference_spec,cases),mask)
+    vals=signed_eval(n,b.gates,parity_vector(reference_spec,cases,n),mask)
     predicted=vals[spliced//2]^(mask if spliced&1 else 0)
     expected=sum(result_bit_value(reference_spec,a)<<i for i,a in enumerate(assignments))
     if predicted!=expected:

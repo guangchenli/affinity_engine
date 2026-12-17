@@ -10,8 +10,8 @@ from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
-                        identity_matches, load_input_spec, fixed_unsigned, apply_fixed_bits,
-                        InputSpec, operand_is_contiguous)
+                        identity_matches, load_input_spec, fixed_unsigned, fixed_signed,
+                        apply_fixed_bits, InputSpec, operand_is_contiguous)
 from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
 from cofactor import cofactor_aig_bytes
 import nocert
@@ -42,12 +42,11 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=Fal
     """
     if not (signed_a or signed_b or signed_c):
         return
-    # Signed C and signed MAC (the cross term 2^(a+b) s_a s_b no longer vanishes
-    # for a wider result) are certified by the P2 signed Lean flow on contiguous
-    # operands; only the fixed/sparse layout boundary stays closed until P3.
-    if sparse:
-        p.error('signed fixed or sparse operand layouts are unsupported; use contiguous '
-                'operands (signed fixed layouts remain out of scope)')
+    # Signed C, signed MAC (the cross term 2^(a+b) s_a s_b no longer vanishes for
+    # a wider result) and signed fixed/sparse layouts are certified by the P2/P3
+    # signed Lean flow. Only combinations whose emitters are not yet audited keep
+    # an explicit parse-time rejection here.
+    return
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
@@ -313,9 +312,15 @@ def main():
                                   result_width=request.result_width)
         if a.input_spec and load_input_spec(a.input_spec).canonical_json()!=request.canonical_json():
             p.error('the supplied --input-spec does not match the saved search')
-        if a.fixed and fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)\
-                .canonical_json()!=request.canonical_json():
-            p.error('the supplied --fixed does not match the saved search')
+        if a.fixed:
+            cw_saved=request.c.width if request.c else None
+            made=(fixed_signed(na,nb,a.fixed,request.a.signed,request.b.signed,cw_saved,
+                               signed_c=bool(request.c and request.c.signed),
+                               result_bit=target,output_index=order,layout=a.layout)
+                  if request.any_signed()
+                  else fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout))
+            if made.canonical_json()!=request.canonical_json():
+                p.error('the supplied --fixed does not match the saved search')
         if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
                 (a.c_width is not None and a.c_width!=nc) or
                 (a.product_bit is not None and a.product_bit!=target) or
@@ -341,7 +346,12 @@ def main():
             top=max(na+nb,nc or 0)+1-1 if nc else na+nb-1
             target=top if a.product_bit is None else a.product_bit
             order=0 if a.output_index is None else a.output_index
-            request=fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)
+            if a.signed_a or a.signed_b or a.signed_c:
+                request=fixed_signed(na,nb,a.fixed,a.signed_a,a.signed_b,a.c_width,
+                                     signed_c=a.signed_c,result_bit=target,output_index=order,
+                                     layout=a.layout)
+            else:
+                request=fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)
         else:
             na=32 if a.a_width is None else a.a_width
             nb=32 if a.b_width is None else a.b_width

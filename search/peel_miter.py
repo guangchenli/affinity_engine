@@ -90,7 +90,7 @@ def run():
     sig=book['original_output']
     P=samples(spec,900,287386,n)
     mask=(1<<len(P))-1
-    vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
+    vv=signed_eval(n,b.gates,parity_vector(spec,P,n),mask)
     exp=sum((((a*b+(rest[0] if nc else 0))>>(bound-1))&1)<<i
             for i,(a,b,*rest) in enumerate(P))
     assert vv[r//2]^(mask if r&1 else 0)==exp, 'peeled reference failed an independent arithmetic cross-check'

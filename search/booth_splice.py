@@ -278,7 +278,7 @@ def run():
     # input (including C) so the netlist gates that consume C are evaluated.
     P=samples(spec,640,0x14B8ED,n)
     mask=(1<<len(P))-1
-    vv=signed_eval(n,b.gates,parity_vector(spec,P),mask)
+    vv=signed_eval(n,b.gates,parity_vector(spec,P,n),mask)
     exp=sum((((x*y)>>a.product_bit)&1)<<k for k,(x,y,*_) in enumerate(P))
     assert vv[ref//2]^(mask if ref&1 else 0)==exp, "spliced reference failed independent multiplication simulation"
     if nc:

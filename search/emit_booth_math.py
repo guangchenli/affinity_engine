@@ -6,7 +6,7 @@ from pathlib import Path
 from aigio import Builder,read
 from booth_candidates import control_pins
 from booth_splice import make_rows
-from partial_product_model import MODELS, STRIDE, row_width, row_kinds, cross_term_row
+from partial_product_model import MODELS, STRIDE, row_count, row_width, row_kinds, cross_term_row
 from input_spec import (lean_input_word, operand_roles, legacy_unsigned,
                         operand_is_contiguous, load_input_spec)
 import module_prefix as mp
@@ -19,7 +19,18 @@ def gates_builder(n,g):
     b=Builder(n)
     b.gates=g[:];b.canon={v:2*(n+i+1) for i,v in enumerate(g)}
     return b
-def ast(N,G,pins,l,budget=None):
+# A boolean ``Expr`` is a *tree*; expanding a shared AIG DAG unfolds it into a
+# (potentially) exponentially sized expression. This cap makes that failure loud
+# and memory-bounded instead of an unbounded RSS blow-up. Real multiplier rules
+# are far below it; budgeted callers keep their own node budget.
+AST_CHAR_CAP=250000
+
+def ast(N,G,pins,l,budget=None,_memo=None):
+    # Memoize the *unbudgeted* case (identical results, same emitted text) so a
+    # shared DAG is not recomputed, while keeping the budget decrement semantics
+    # of the budgeted callers (their byte-exact output is unchanged).
+    if budget is None and _memo is None:
+        _memo={}
     if budget is not None:
         budget[0]-=1
         if budget[0]<0:
@@ -31,14 +42,21 @@ def ast(N,G,pins,l,budget=None):
         j=pins.index(l^1)
         return f'(.invArg {j})',f'(!F.denote i {l^1})'
     if l&1:
-        e,b=ast(N,G,pins,l^1,budget)
+        e,b=ast(N,G,pins,l^1,budget,_memo)
         return f'(.neg {e})',f'(!{b})'
+    if _memo is not None and l in _memo:
+        return _memo[l]
     a,b=G[l//2-N-1] if l//2>N else (None,None)
     if a is None:
         raise ValueError(f'Incomplete local cut at {l} and pins {pins}')
-    x,f=ast(N,G,pins,a,budget)
-    y,h=ast(N,G,pins,b,budget)
-    return f'(.and {x} {y})',f'({f} && {h})'
+    x,f=ast(N,G,pins,a,budget,_memo)
+    y,h=ast(N,G,pins,b,budget,_memo)
+    r=(f'(.and {x} {y})',f'({f} && {h})')
+    if len(r[0])>AST_CHAR_CAP:
+        raise ValueError(f'Local expression at {l} exceeds the {AST_CHAR_CAP}-char size cap')
+    if _memo is not None:
+        _memo[l]=r
+    return r
 def mkAnd(p,q):return f'(.and {p} {q})'
 def mkNot(p):return f'(.neg {p})'
 def mkOr(p,q):return mkNot(mkAnd(mkNot(p),mkNot(q)))
@@ -165,6 +183,10 @@ def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
 '''
     else:
+        # The explicit recoder bit list keeps exactly ``na`` entries (the logical
+        # operand). The Booth ``aInput`` reads false above the operand through
+        # ``getD``, and the emitter pads the *word* when relating it to the Booth
+        # row width rather than equating ``stride*n`` with a raw list length.
         s+=f'''
 def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
 '''
@@ -367,12 +389,14 @@ theorem valSigned (i : Nat → Bool) :
     s+=f'end {mp.namespace(J,prefix)}\n'
     (out/f'{J}.lean').write_text(s)
 
-def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemma,mag_len,row,digit_target=None):
+def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemma,mag_len,row,digit_target=None,recoder_contiguous=True):
     """FreshRow module for a signed ``simple`` sign-correction row.
 
     The row bit is ``σ ∧ ¬m_k``: a ``muxNeg`` gate over the operand sign ``σ``
     and the magnitude word, proven by the shared ``checkRowWith``/``rowSoundWith``
-    machine and the ``SignedArithmetic.pickWordNeg`` algebra.
+    machine and the ``SignedArithmetic.pickWordNeg`` algebra. When the recoder is
+    a non-contiguous (fixed/sparse) layout the ``digitEq`` proof unfolds the
+    explicit ``recoderLits`` list instead of relying on a contiguous slice.
     """
     J=f'FreshRow{j}'
     ns=mp.namespace(J,prefix)
@@ -393,10 +417,16 @@ def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemm
     rep=[aliases.get(l,l) for l in orig]
     digit_block=''
     if digit_target is not None:
+        # The recoder sign literal may be a constant (fixed layout), so the
+        # ``pi`` lemma is only emitted for a real primary input; constants reduce
+        # through Aig.denote_zero/one.
+        biblemma=(f'  have b{sigma} := pi i {sigma} (by decide) (by decide) (by decide)\n' if sigma>1 else '')
+        bnames=(f',b{sigma}' if sigma>1 else '')
+        if not recoder_contiguous:
+            bnames+=',recoderLits'
         digit_block=f'''
 theorem digitEq (i : Nat → Bool) : SignedArithmetic.codeNeg (control i) = {digit_target} := by
-  have b{sigma} := pi i {sigma} (by decide) (by decide) (by decide)
-  norm_num [control,ctlLit,QuadLit.read,SignedArithmetic.codeNeg,bi,bval,aInput,bitN,Aig.denote_zero,Aig.denote_one,b{sigma}]
+{biblemma}  norm_num [control,ctlLit,QuadLit.read,SignedArithmetic.codeNeg,bi,bval,aInput,bitN,Aig.denote_zero,Aig.denote_one{bnames}]
 '''
     s=f'''import {mp.module_name('FreshWord',prefix)}
 import {mp.module_name(f'FreshAlias{j}',prefix)}
@@ -539,7 +569,8 @@ def main():
         if kind=='corr_recoder':
             # simple recoder sign: flips the data word at shift na.
             emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
-                          digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
+                          digit_target=f'- (bval (aInput i) {recoder_op.width-1})',
+                          recoder_contiguous=operand_is_contiguous(recoder_op))
         elif kind=='corr_data':
             # signed data sign: flips the (zero-extended) recoder word at shift nb.
             emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)

@@ -14,8 +14,9 @@ import unittest
 from aigio import Builder
 from booth_candidates import signed_eval
 from booth_splice import make_rows, parity_vector, reference
-from input_spec import (InputSpec, mac_signed, signed_mult, signed_addend_terms,
-                        signed_value, result_value, operand_roles, operand_value)
+from input_spec import (InputSpec, Operand, BitSource, mac_signed, signed_mult,
+                        signed_addend_terms, signed_value, result_value, operand_roles,
+                        operand_value, fixed_signed, apply_fixed_bits)
 from partial_product_model import (MODELS, STRIDE, row_count, row_width,
                                    row_layout, row_geometry, row_kinds)
 
@@ -27,9 +28,15 @@ def assignments_for(spec):
     return [dict(zip(indices, bitsv)) for bitsv in product((0, 1), repeat=len(indices))]
 
 
+def _physical_inputs(spec):
+    """The AIG input count that covers every named primary input."""
+    indices = spec.pi_indices()
+    return indices[-1] + 1 if indices else 0
+
+
 def reference_bits(spec, model, swapped, bound):
     """Reference AIG literals for every column of a (possibly MAC) spec."""
-    n = len(spec.pi_indices())
+    n = _physical_inputs(spec)
     builder = Builder(n)
     rows = make_rows(builder, spec, swapped, (), model)
     terms = signed_addend_terms(spec, bound)
@@ -41,7 +48,7 @@ def observed_bits(spec, model, swapped):
     bound = spec.result_width
     assignments = assignments_for(spec)
     points = [tuple(operand_value(op, a) for op in spec.operands()) for a in assignments]
-    n = len(spec.pi_indices())
+    n = _physical_inputs(spec)
     builder, outputs = reference_bits(spec, model, swapped, bound)
     mask = (1 << len(assignments)) - 1
     values = signed_eval(n, builder.gates, parity_vector(spec, points, n), mask)
@@ -205,7 +212,7 @@ SEARCH = REPO / 'search'
 
 
 def _synthetic_aig(spec, model, swap, directory):
-    n = len(spec.pi_indices())
+    n = _physical_inputs(spec)
     builder = Builder(n)
     rows = make_rows(builder, spec, swap, (), model)
     terms = signed_addend_terms(spec, spec.result_width)
@@ -216,6 +223,36 @@ def _synthetic_aig(spec, model, swap, directory):
     specfile = Path(directory) / 'spec.json'
     specfile.write_text(spec.canonical_json())
     return aig, specfile
+
+
+class SignedFixedReferenceTest(unittest.TestCase):
+    """P3: fixed/sparse signed references agree with the independent oracle."""
+
+    def test_fixed_and_sparse_signed_mac_reference(self):
+        base = mac_signed(3, 3, 2, True, True, 0, 0, signed_c=True)
+        specs = [
+            fixed_signed(3, 3, ['a:0=0', 'b:1=1'], True, True, c_width=2, signed_c=True,
+                         result_bit=base.result_width - 1, layout='keep'),
+            apply_fixed_bits(base, ['c:1=0', 'a:2=1']),
+        ]
+        for spec in specs:
+            with self.subTest(spec=spec.canonical_json()):
+                self.assertTrue(spec.any_signed())
+                for model in MODELS:
+                    observed, expected = observed_bits(spec, model, False)
+                    self.assertEqual(observed, expected)
+
+    def test_fixed_signed_compact_matches_keep(self):
+        keep = fixed_signed(3, 2, ['a:0=0'], True, False, c_width=2, signed_c=True,
+                            result_bit=5, layout='keep')
+        compact = fixed_signed(3, 2, ['a:0=0'], True, False, c_width=2, signed_c=True,
+                               result_bit=5, layout='compact')
+        # The logical value of the tied bit is 0 in both layouts: the references
+        # must enumerate the same wrapped result.
+        for model in MODELS:
+            ko, ke = observed_bits(keep, model, False)
+            co, ce = observed_bits(compact, model, False)
+            self.assertEqual(ke, ce)
 
 
 class SignedMacSyntheticTest(unittest.TestCase):
@@ -267,6 +304,14 @@ class SignedMacAuditTest(unittest.TestCase):
 
     def test_both_signed_wide_mac_audits(self):
         status = self.run_case(mac_signed(2, 2, 2, True, True, 4, 0, signed_c=True), 'simple')
+        self.assertEqual(status['lean_end_to_end'], 'audited')
+
+    def test_signed_sparse_mac_audits(self):
+        a = Operand(2, True, (BitSource.const(0), BitSource.pi(0)))
+        b = Operand(2, True, (BitSource.pi(1), BitSource.pi(2)))
+        c = Operand(2, True, (BitSource.pi(3), BitSource.pi(4)))
+        spec = InputSpec(a, b, c, 5, 4, 0)
+        status = self.run_case(spec, 'simple')
         self.assertEqual(status['lean_end_to_end'], 'audited')
 
 

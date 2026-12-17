@@ -167,9 +167,10 @@ abbrev productS (i : Nat → Bool) : Int := {recoder_term} * wh F i w1{data_term
         corr_rhs+=f' + (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))'
     padded=''
     if not recoder.signed:
+        rn=f'{overlap},aInput,bval'+('' if operand_is_contiguous(recoder) else ',recoderLits')
         padded=f'''
 private theorem padded (i : Nat → Bool) : {overlap} (aInput i) {n} = 0 := by
-  norm_num [{overlap},aInput,bval]
+  norm_num [{rn}]
 
 '''
     s+=f'''{padded}private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
@@ -409,12 +410,22 @@ abbrev M := ({1<<(target+1)}:Nat)
 abbrev product (i : Nat → Bool) := {product_words}
 '''
     if nc:
-        off=a.a_width+a.b_width
-        cw=lean_input_word(off,nc)
-        cnat='['+', '.join(str(2*(off+k+1)) for k in range(nc))+']'
-        hlines='\n'.join(f'  have h{k} := pi i {2*(off+k+1)} (by decide) (by decide) (by decide)'
-                         for k in range(nc))
-        hnames=','.join(f'h{k}' for k in range(nc))
+        # Read the addend bit sources from the specification (not a hardcoded
+        # contiguous ``a+b`` offset) so keep/compact/sparse layouts agree.
+        c_lits=[spec.c.pu_literal(k) for k in range(nc)]
+        c_contig=operand_is_contiguous(spec.c)
+        cw=lean_input_word(spec.c.bits[0].index,nc) if c_contig else 'wordOf i cNat'
+        cnat='['+', '.join(str(l) for l in c_lits)+']'
+        real=[(k,l) for k,l in enumerate(c_lits) if l>1]
+        hlines='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)'
+                         for k,l in real)
+        hnames=','.join(f'h{k}' for k,l in real)
+        if c_contig:
+            cwh=f'''  simp only [wh,cNat,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
+  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
+  norm_num [show bi false = 0 by decide] <;> ring'''
+        else:
+            cwh='  exact (wordOf_wh i cNat).symm'
         s+=f'''
 def cNat : List Nat := {cnat}
 def cLinear : Linear := wpLinear (cols cNat 0)
@@ -424,9 +435,7 @@ abbrev result (i : Nat → Bool) := product i + addend i
 
 private theorem cWh (i : Nat → Bool) : wh F i cNat = Int.ofNat ({cw}) := by
 {hlines}
-  simp only [wh,cNat,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
-  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
-  norm_num [show bi false = 0 by decide] <;> ring
+{cwh}
 
 private theorem cEval (i : Nat → Bool) : eval (valuation F i) cLinear = Int.ofNat ({cw}) := by
   rw [cLinear,wpSound,valTotal]
@@ -438,8 +447,9 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
 '''
     if overlap:
+        pad_names=f'{overlap},aInput,bval'+('' if operand_is_contiguous(recoder) else ',recoderLits')
         s+=f'''private theorem padded (i : Nat → Bool) : {overlap} (aInput i) {n} = 0 := by
-  norm_num [{overlap},aInput,bval]
+  norm_num [{pad_names}]
 
 '''
     xspec_contiguous=operand_is_contiguous(recoder)
@@ -478,11 +488,22 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNa
   cases i (2*({x_index})) <;> rfl
 '''
     else:
-        s+=f'''
-  unfold aInput
-  rw [show ({stride*n}:Nat) = recoderLits.length by decide]
-  exact wordFun_wordOf i recoderLits
+        # Sparse recoder: the Booth word is ``stride*n`` wide but the explicit
+        # recoder list is ``na`` wide and reads false above the operand, so pad
+        # the word by the extra zero slots before folding back to ``word`` and
+        # applying ``wordFun_wordOf`` (never equate ``stride*n`` with the raw
+        # recoderLits.length).
+        s+='''
+  unfold word
 '''
+        rpad=stride*n-recoder_width
+        if rpad:
+            s+=f'  rw [show ({stride*n}:Nat) = {recoder_width}'+ '+1'*rpad+' by decide'+ ',Finset.sum_range_succ'*rpad+']\n'
+            for k in range(rpad):
+                s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput,recoderLits]\n'
+            s+='  simp only ['+', '.join(f'X{k}' for k in range(rpad))+', zero_mul, add_zero]\n'
+        s+='  change word (aInput i) recoderLits.length = Int.ofNat (wordOf i recoderLits)\n'
+        s+='  exact wordFun_wordOf i recoderLits\n'
     s+=f'''
 
 private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =

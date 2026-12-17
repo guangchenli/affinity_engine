@@ -240,6 +240,7 @@ class SignedGuardTest(unittest.TestCase):
                 dict(signed_a=True, signed_b=True, has_c=False, signed_c=True),
                 dict(signed_a=True, signed_b=True, has_c=True),
                 dict(signed_a=False, signed_b=False, has_c=True, signed_c=True),
+                dict(signed_a=True, signed_b=False, has_c=False, sparse=True),
                 dict(signed_a=True, signed_b=False, has_c=False,
                      a_width=4, b_width=4, result_width=9)):
             with self.subTest(kwargs=kwargs):
@@ -249,13 +250,6 @@ class SignedGuardTest(unittest.TestCase):
         proc = self.run_runner('--signed-a', '--signed-b', '--model', 'radix4', '--no-cert')
         self.assertNotIn('signed Booth is not available', proc.stderr)
         self.assertNotIn('only with --model simple', proc.stderr)
-
-    def test_signed_sparse_is_still_rejected(self):
-        # The fixed/sparse layout boundary is the M2 certificate boundary and
-        # stays closed until P3.
-        self.assertTrue(any('fixed or sparse' in m
-                            for m in self.guard(signed_a=True, signed_b=True, has_c=False,
-                                                sparse=True)))
 
     def test_c_only_signed_is_detected_by_any_signed(self):
         spec = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
