@@ -5,6 +5,7 @@ search closing, so a stalled search can never mask a wrong signed arithmetic.
 The expected value is always derived through ``input_spec.result_value`` (the
 two's-complement interpretation) and never a hand-written formula.
 """
+import json
 import subprocess
 import sys
 from itertools import product
@@ -254,6 +255,39 @@ class SignedLeanTextTest(unittest.TestCase):
         self.assertNotIn('wordS', source)
         self.assertNotIn('productS', source)
         self.assertNotIn('Int.toNat', source)
+
+
+class SignedMixedSyntheticTest(unittest.TestCase):
+    """End-to-end mixed-signed / swap coverage on synthesized netlists."""
+
+    def run_case(self, a_width, b_width, signedness, model, swap):
+        bit = a_width + b_width - 1
+        spec = signed_mult(a_width, b_width, *signedness, bit, bit)
+        builder = Builder(a_width + b_width)
+        rows = make_rows(builder, spec, swap, (), model)
+        outputs = reference(builder, spec, rows, spec.result_width, {}, model, swap)
+        with TemporaryDirectory(dir='/tmp') as directory:
+            aig = Path(directory) / 'synthetic.aig'
+            aig.write_bytes(builder.encode(outputs))
+            specfile = Path(directory) / 'spec.json'
+            specfile.write_text(spec.canonical_json())
+            out = str(Path(directory) / 'out')
+            proc = subprocess.run(
+                [sys.executable, str(SEARCH / 'run_with_lean.py'), str(aig),
+                 '--input-spec', str(specfile), '--model', model, '--no-cert',
+                 '--jobs', '1', '--solver-seconds', '16', '--out', out],
+                capture_output=True, text=True)
+            result = Path(out) / 'search' / 'terminal' / 'result.json'
+            if not result.is_file():
+                raise AssertionError(f'rc={proc.returncode}\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}')
+            return json.loads(result.read_text())
+
+    def test_mixed_signedness_synthetic_netlists_close(self):
+        for signedness in ((True, True), (True, False), (False, True)):
+            for model in ('simple', 'radix4'):
+                with self.subTest(signedness=signedness, model=model):
+                    result = self.run_case(3, 2, signedness, model, False)
+                    self.assertTrue(result['closed_by_external_screen'])
 
 
 if __name__ == '__main__':

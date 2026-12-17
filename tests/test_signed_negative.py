@@ -46,5 +46,23 @@ class SignedNegativeTest(unittest.TestCase):
                         result.get('attempts'))
 
 
+class SignedResumeTest(unittest.TestCase):
+    def test_resume_rejects_a_signedness_mismatch(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            out = str(Path(d) / 'out')
+            first = subprocess.run(
+                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'), AIG, *CASE,
+                 '--signed-a', '--signed-b', '--model', 'simple', '--no-cert',
+                 '--jobs', '1', '--solver-seconds', '16', '--out', out],
+                cwd=str(REPO), capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            resume = subprocess.run(
+                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'), AIG, *CASE,
+                 '--model', 'simple', '--resume-lean', '--signed-a', '--out', out],
+                cwd=str(REPO), capture_output=True, text=True)
+            self.assertNotEqual(resume.returncode, 0)
+            self.assertIn('do not match the saved search specification', resume.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()
