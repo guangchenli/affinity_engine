@@ -61,6 +61,11 @@ def selectors(b,operand,row,stride=3):
     return s,w[-1]
 def mkref(b,spec,F,model='radix8',swap_operands=False):
     recoder,data=operand_roles(spec,swap_operands)
+    if F[0]=='row' and F[2]=='cross':
+        # Positive single-bit cross row q = a.MSB ∧ b.MSB (logical operands, so
+        # a swap is transparent). Whether it is a physical alias or a virtual
+        # term, the reference AIG always carries this gate.
+        return b.land(recoder.pu_literal(recoder.width-1),data.pu_literal(data.width-1))
     if model=='simple':
         _,j,_,k=F
         if j<recoder.width:
@@ -101,7 +106,7 @@ def mkref(b,spec,F,model='radix8',swap_operands=False):
         adjusted=b.ripple(zip(adjusted,[sign]+[0]*(W-1)))
     return adjusted[k]
 
-def signatures(P,na,nb,model='radix8',recoder_signed=False,data_signed=False):
+def signatures(P,na,nb,model='radix8',recoder_signed=False,data_signed=False,cross=None):
     W=row_width(model,nb)
     A=[p[0] for p in P]; B=[p[1] for p in P]
     if model=='simple':
@@ -124,6 +129,8 @@ def signatures(P,na,nb,model='radix8',recoder_signed=False,data_signed=False):
             for k in range(na):
                 a_word=[s & (1-((y>>k)&1)) for s,y in zip(sigma,A)]
                 yield ('row',row,'bit_inverted_control',k),bits(None,a_word,0)
+        if cross is not None:
+            yield from _cross_signature(cross,A,B,na,nb)
         return
     stride=STRIDE[model]
     limit=1<<(stride-1)
@@ -147,6 +154,14 @@ def signatures(P,na,nb,model='radix8',recoder_signed=False,data_signed=False):
         for k in range(W):
             for kind,word in [('bit_magnitude',mag),('bit_inverted_math',invM),('bit_inverted_control',invC),('bit_twos',twos)]:
                 yield ('row',j,kind,k),bits(None,word,k)
+    if cross is not None:
+        yield from _cross_signature(cross,A,B,na,nb)
+
+def _cross_signature(cross,A,B,na,nb):
+    """Signature of the positive single-bit cross term ``s_a ∧ s_b``."""
+    sigma_a=[(x>>(na-1))&1 for x in A]
+    sigma_b=[(y>>(nb-1))&1 for y in B]
+    yield ('row',cross,'cross',0),bits(None,[sa&sb for sa,sb in zip(sigma_a,sigma_b)],0)
 
 def cnf(n,g,r,path):
     live,_=fanin(g,n,r)
@@ -196,9 +211,9 @@ def main():
         if v[i] in (0,mask):continue
         lookup[v[i]].append(2*i)
         lookup[v[i]^mask].append(2*i+1)
-    def find_matches(assignments,recoder_width,data_width,model,recoder_signed=False,data_signed=False):
+    def find_matches(assignments,recoder_width,data_width,model,recoder_signed=False,data_signed=False,cross=None):
         matches=[]
-        for feature,sig in signatures(assignments,recoder_width,data_width,model,recoder_signed,data_signed):
+        for feature,sig in signatures(assignments,recoder_width,data_width,model,recoder_signed,data_signed,cross):
             if sig not in lookup:
                 continue
             hits=[]
@@ -215,7 +230,10 @@ def main():
     cov_target=min(args.product_bit if args.product_bit is not None else na+nb-1, na+nb-1)
     models={}
     for model in alternatives:
-        direct=find_matches(P,na,nb,model,spec.a.signed,spec.b.signed)
+        from partial_product_model import row_kinds
+        kinds=row_kinds(model,spec,False)
+        cross=kinds.index('cross') if 'cross' in kinds else None
+        direct=find_matches(P,na,nb,model,spec.a.signed,spec.b.signed,cross)
         swapped=find_matches(swapped_points,nb,na,model) if model!='simple' else []
         def coverage(matches,recoder,data):
             target=cov_target

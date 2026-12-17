@@ -82,10 +82,12 @@ def main():
             if l:orig.append((col,l))
     # The standalone addend joins the frontier after compression; mirror it in
     # the start/finish tokens so the compressor replay and the modular frontier
-    # stay consistent.
-    na,nb=m['input_widths']; nc=m.get('c_width',0)
-    for k in range(min(nc,width)):
-        orig.append((k,2*(na+nb+k+1)))
+    # stay consistent. Signed C reuses the same S_c = U_c - 2^nc s_c tokens the
+    # search frontier built, read from the operand bit sources (not a hardcoded
+    # contiguous literal), so the start list and the frontier agree exactly.
+    from input_spec import signed_addend_terms
+    for col,lit in signed_addend_terms(spec,width):
+        orig.append((col,lit))
     active=orig[:]
     skeleton=[];moves=[];row_source=[]
     for item in ints['steps']:

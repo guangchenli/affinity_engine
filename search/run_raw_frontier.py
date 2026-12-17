@@ -22,7 +22,7 @@ import recover_compressors
 from sign_tail import modular_signature, normalize_weighted_frontier
 from partial_product_model import MODELS, STRIDE, row_layout
 from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, load_input_spec,
-                        result_bit_value, sample_assignments)
+                        result_bit_value, sample_assignments, signed_addend_terms)
 
 HERE = Path(__file__).resolve().parent
 
@@ -108,12 +108,12 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
                 before[col+1,c]+=1
     before=+before
     # The standalone addend C joins the frontier after compression and before
-    # modular normalization, as one column term per C bit (weight 2**k).
-    if spec.c is not None:
-        for k in range(min(spec.c.width, width)):
-            lit=spec.c.pu_literal(k)
-            if lit:
-                before[k,lit]+=1
+    # modular normalization. Unsigned C is one column term per bit (weight 2**k);
+    # signed C is S_c = U_c - 2^nc s_c, whose negative sign weight is folded into
+    # a complemented literal token plus its constant offset by the shared helper
+    # (the same tokens the Lean start list consumes).
+    for col,lit in signed_addend_terms(spec, width):
+        before[col,lit]+=1
     after=normalize_weighted_frontier(before,width)
     if modular_signature(after,width)!=modular_signature(before,width):
         raise ValueError('Non-preserving modular rewrite')

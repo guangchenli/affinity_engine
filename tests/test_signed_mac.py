@@ -1,0 +1,198 @@
+"""Signed MAC reference construction: model-level exhaustive checks (line A / P1).
+
+These tests pin the *reference arithmetic* -- the unsigned partial-product rows
+plus the sign-correction rows, the positive cross row ``q = a.MSB ∧ b.MSB`` and
+the signed addend ``S_c = U_c - 2^nc s_c`` -- independently of any search closing.
+The expected value is always derived through ``input_spec.result_value`` (the
+two's-complement interpretation), never a hand-written formula or the same
+reference construction.
+"""
+from itertools import product
+from pathlib import Path
+import unittest
+
+from aigio import Builder
+from booth_candidates import signed_eval
+from booth_splice import make_rows, parity_vector, reference
+from input_spec import (InputSpec, mac_signed, signed_mult, signed_addend_terms,
+                        signed_value, result_value, operand_roles, operand_value)
+from partial_product_model import (MODELS, STRIDE, row_count, row_width,
+                                   row_layout, row_geometry, row_kinds)
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def assignments_for(spec):
+    indices = spec.pi_indices()
+    return [dict(zip(indices, bitsv)) for bitsv in product((0, 1), repeat=len(indices))]
+
+
+def reference_bits(spec, model, swapped, bound):
+    """Reference AIG literals for every column of a (possibly MAC) spec."""
+    n = len(spec.pi_indices())
+    builder = Builder(n)
+    rows = make_rows(builder, spec, swapped, (), model)
+    terms = signed_addend_terms(spec, bound)
+    outputs = reference(builder, spec, rows, bound, {}, model, swapped, extra_terms=terms)
+    return builder, outputs
+
+
+def observed_bits(spec, model, swapped):
+    bound = spec.result_width
+    assignments = assignments_for(spec)
+    points = [tuple(operand_value(op, a) for op in spec.operands()) for a in assignments]
+    n = len(spec.pi_indices())
+    builder, outputs = reference_bits(spec, model, swapped, bound)
+    mask = (1 << len(assignments)) - 1
+    values = signed_eval(n, builder.gates, parity_vector(spec, points, n), mask)
+    observed = [values[l // 2] ^ (mask if l & 1 else 0) for l in outputs]
+    expected = [sum(((result_value(spec, a) >> k) & 1) << s
+                    for s, a in enumerate(assignments)) for k in range(bound)]
+    return observed, expected
+
+
+class SignedMacReferenceTest(unittest.TestCase):
+    def test_signed_mac_all_models_signedness_and_swap(self):
+        for model in MODELS:
+            for (na, nb), nc in (((2, 2), 2), ((2, 3), 1), ((1, 2), 2), ((3, 3), 2)):
+                for signed_a, signed_b, signed_c in product((False, True), repeat=3):
+                    for swapped in (False, True):
+                        with self.subTest(model=model, widths=(na, nb, nc),
+                                          signedness=(signed_a, signed_b, signed_c),
+                                          swapped=swapped):
+                            spec = mac_signed(na, nb, nc, signed_a, signed_b, 0, 0,
+                                              signed_c=signed_c)
+                            observed, expected = observed_bits(spec, model, swapped)
+                            self.assertEqual(observed, expected)
+
+    def test_minus_one_squared_wide_cross_bit(self):
+        # 2x2 both-signed, A=B=11 (-1), C=0, W=5: the cross term 2^(na+nb) survives
+        # and the bit na+nb must be 0. Dropping the cross row would give -15 ≡ 17
+        # whose bit 4 is 1.
+        spec = mac_signed(2, 2, 1, True, True, 4, 0, signed_c=False)
+        pis = spec.pi_indices()
+        assignment = {pis[0]: 1, pis[1]: 1, pis[2]: 1, pis[3]: 1, pis[4]: 0}
+        for model in MODELS:
+            for swapped in (False, True):
+                with self.subTest(model=model, swapped=swapped):
+                    builder, outputs = reference_bits(spec, model, swapped, spec.result_width)
+                    vectors = parity_vector(spec, [tuple(operand_value(op, assignment)
+                                                         for op in spec.operands())],
+                                            len(pis))
+                    value = signed_eval(len(pis), builder.gates, vectors, 1)
+                    bit = value[outputs[4] // 2] ^ (1 if outputs[4] & 1 else 0)
+                    self.assertEqual(bit, (result_value(spec, assignment) >> 4) & 1)
+                    self.assertEqual(bit, 0)
+
+    def test_minus_one_squared_narrow_has_no_cross_row(self):
+        # The same both-signed operands without an addend keep result_width == na+nb,
+        # so the cross term is a multiple of 2^W and no cross row is generated.
+        spec = signed_mult(2, 2, True, True, 3, 0)
+        for model in MODELS:
+            self.assertNotIn('cross', row_kinds(model, spec, False))
+
+    def test_c_only_signed_addend_all_output_bits(self):
+        # A/B unsigned, C signed; the high result bits above nc must reflect the
+        # signed addend, not a silent unsigned one.
+        for model in MODELS:
+            spec = mac_signed(3, 2, 3, False, False, 4, 0, signed_c=True)
+            for swapped in (False, True):
+                with self.subTest(model=model, swapped=swapped):
+                    observed, expected = observed_bits(spec, model, swapped)
+                    self.assertEqual(observed, expected)
+
+
+class SignedMacLayoutTest(unittest.TestCase):
+    def test_row_kinds_align_with_geometry(self):
+        for model in MODELS:
+            for spec in (mac_signed(3, 2, 2, True, True, 0, 0),
+                         mac_signed(3, 2, 2, True, False, 0, 0),
+                         mac_signed(3, 2, 2, False, False, 0, 0, signed_c=True),
+                         mac_signed(3, 2, 2, False, False, 0, 0)):
+                for swapped in (False, True):
+                    self.assertEqual(len(row_kinds(model, spec, swapped)),
+                                     len(row_geometry(model, spec, swapped)))
+                    self.assertEqual(row_layout(model, spec, swapped),
+                                     [s for s, _ in row_geometry(model, spec, swapped)])
+
+    def test_cross_row_is_last_at_product_width(self):
+        for model in MODELS:
+            spec = mac_signed(3, 2, 2, True, True, 0, 0)
+            geometry = row_geometry(model, spec, False)
+            kinds = row_kinds(model, spec, False)
+            self.assertEqual(kinds[-1], 'cross')
+            self.assertEqual(geometry[-1], (5, 1))
+
+    def test_unsigned_geometry_is_unchanged_by_kinds(self):
+        from input_spec import legacy_unsigned
+        for model in MODELS:
+            for a_width, b_width in ((4, 3), (3, 4), (1, 1), (5, 7)):
+                for swapped in (False, True):
+                    spec = legacy_unsigned(a_width, b_width, 0, 0)
+                    recoder, data = operand_roles(spec, swapped)
+                    self.assertEqual(row_kinds(model, spec, swapped),
+                                     ['data'] * row_count(model, recoder.width))
+                    self.assertEqual(row_geometry(model, spec, swapped),
+                                     [(STRIDE[model] * j,
+                                      data.width if model == 'simple'
+                                      else row_width(model, data.width))
+                                      for j in range(row_count(model, recoder.width))])
+
+    def test_signed_narrow_geometry_matches_m3(self):
+        # 4x3 both-signed: the M3 correction-row layout must be untouched.
+        spec = signed_mult(4, 3, True, True, 0, 0)
+        self.assertEqual(row_layout('simple', spec, False), [0, 1, 2, 3, 4, 3])
+        self.assertEqual(row_layout('simple', spec, True), [0, 1, 2, 3, 4])
+
+
+def token_value(terms, bit_of):
+    """Independent modular value of a ``(column, literal)`` token list."""
+    total = 0
+    for col, lit in terms:
+        if lit == 0:
+            b = 0
+        elif lit == 1:
+            b = 1
+        elif lit % 2 == 1:
+            b = 1 - bit_of(lit ^ 1)
+        else:
+            b = bit_of(lit)
+        total += b << col
+    return total
+
+
+class SignedAddendTermsTest(unittest.TestCase):
+    def test_unsigned_terms_are_the_plain_bits(self):
+        spec = mac_signed(3, 2, 2, False, False, 0, 0)
+        width = spec.result_width
+        self.assertEqual(signed_addend_terms(spec, width),
+                         [(k, spec.c.pu_literal(k)) for k in range(min(spec.c.width, width))])
+
+    def test_signed_terms_represent_wordS_of_c(self):
+        spec = mac_signed(3, 2, 3, False, False, 0, 0, signed_c=True)
+        width = spec.result_width
+        c = spec.c
+        terms = signed_addend_terms(spec, width)
+        literal_to_bit = {c.pu_literal(k): k for k in range(c.width)}
+        for word in range(1 << c.width):
+            with self.subTest(word=word):
+                def bit_of(lit, w=word):
+                    k = literal_to_bit[lit]
+                    return (w >> k) & 1
+                got = token_value(terms, bit_of) % (1 << width)
+                want = signed_value(word, c.width) % (1 << width)
+                self.assertEqual(got, want)
+
+
+class SignedAndUnsignedRegressionTest(unittest.TestCase):
+    def test_signed_product_reference_is_unchanged(self):
+        spec = signed_mult(4, 3, True, True, 6, 0)
+        for model in MODELS:
+            for swapped in (False, True):
+                with self.subTest(model=model, swapped=swapped):
+                    observed, expected = observed_bits(spec, model, swapped)
+                    self.assertEqual(observed, expected)
+
+
+if __name__ == '__main__':
+    unittest.main()

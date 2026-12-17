@@ -6,7 +6,7 @@ from pathlib import Path
 from aigio import Builder,read
 from booth_candidates import control_pins
 from booth_splice import make_rows
-from partial_product_model import MODELS, STRIDE, row_width
+from partial_product_model import MODELS, STRIDE, row_width, row_kinds, cross_term_row
 from input_spec import (lean_input_word, operand_roles, legacy_unsigned,
                         operand_is_contiguous, load_input_spec)
 import module_prefix as mp
@@ -438,6 +438,17 @@ theorem valSigned (i : Nat → Bool) :
 '''
     (out/f'{J}.lean').write_text(s)
 
+def emit_cross_row(j,n,G,out,prefix,spec,swap_operands,row,na,nb):
+    """FreshRow module for the positive single-bit cross row ``q = s_a ∧ s_b``.
+
+    The AND semantics is bound by a row-local truth check (never by a Python
+    boolean), so ``emit_math_join`` can rewrite the row value to the canonical
+    ``2^(na+nb) * s_a * s_b``. The Lean proof content lands with P2; the
+    dispatch below is already kind-based.
+    """
+    raise NotImplementedError(
+        'cross row Lean emission is delivered by P2 (signed MAC certificate)')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
@@ -464,21 +475,21 @@ def main():
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
-    from partial_product_model import row_geometry
-    geometry=row_geometry(a.model,spec,a.swap_operands)
+    kinds=row_kinds(a.model,spec,a.swap_operands)
+    assert len(kinds)==len(source)
     rec_quads=[(recoder_op.pu_literal(k),0,0,0) for k in range(recoder_op.width)]
     for j,row in enumerate(source):
-        if a.model=='simple' and (recoder_op.signed or data_op.signed) and j>=recoder_op.width:
-            if recoder_op.signed and j==recoder_op.width:
-                emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
-                              digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
-            else:
-                emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
-        elif a.model!='simple' and data_op.signed and j==len(geometry)-1:
-            # Signed Booth: the data sign contributes a correction row whose
-            # magnitude is the zero-extended recoder word (the recoder sign is
-            # already carried by the MSB-extended controls).
+        kind=kinds[j]
+        if kind=='corr_recoder':
+            # simple recoder sign: flips the data word at shift na.
+            emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
+                          digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
+        elif kind=='corr_data':
+            # signed data sign: flips the (zero-extended) recoder word at shift nb.
             emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
+        elif kind=='cross':
+            emit_cross_row(j,n,G,a.out,P,spec,a.swap_operands,row,
+                           recoder_op.width,data_op.width)
         else:
             emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
 

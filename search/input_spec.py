@@ -253,6 +253,35 @@ def operand_literals(operand):
     return [operand.pu_literal(k) for k in range(operand.width)]
 
 
+def signed_addend_terms(spec, width):
+    """Linear ``(column, literal)`` tokens for the addend's contribution.
+
+    Unsigned ``C`` contributes its plain bit tokens (weight ``2^k``). Signed
+    ``C`` contributes ``S_c = U_c - 2^nc s_c``: the bit tokens of ``U_c`` plus,
+    once ``width`` reaches past the sign bit, the negative sign weight
+    ``-2^nc s_c`` materialized modulo ``2^width`` as the complemented sign
+    literal (a positive-weight token of ``s_c ^ 1``) together with the matching
+    constant offset ``2^width - 2^nc``. Below ``nc`` the negative term is a
+    multiple of ``2^width`` and disappears, while the sign bit's own positive
+    weight stays an ordinary column term.
+
+    Every token satisfies ``0 <= col < width`` with a nonnegative count, so the
+    list feeds ``normalize_weighted_frontier`` and the signed-row sign-extension
+    machinery unchanged. This is the single source shared by the search frontier
+    builder and the Lean ``start`` token list.
+    """
+    if spec.c is None:
+        return []
+    c = spec.c
+    terms = [(k, c.pu_literal(k)) for k in range(min(c.width, width)) if c.pu_literal(k)]
+    if c.signed and width > c.width:
+        sign_lit = c.pu_literal(c.width - 1)
+        margin = (1 << width) - (1 << c.width)
+        terms.append((c.width, sign_lit ^ 1))
+        terms.extend((col, 1) for col in range(width) if (margin >> col) & 1)
+    return terms
+
+
 def operand_is_contiguous(operand):
     """True when the operand's bits are consecutive primary inputs."""
     if any(bit.kind != 'pi' for bit in operand.bits):

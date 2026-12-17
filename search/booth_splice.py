@@ -4,9 +4,10 @@ from pathlib import Path
 from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import selectors,cnf,signed_eval,samples
-from partial_product_model import STRIDE, row_count, row_width, row_layout, row_geometry
+from partial_product_model import (STRIDE, row_count, row_width, row_layout, row_geometry,
+                                   cross_term_row)
 from input_spec import (legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs,
-                        load_input_spec, proof_identity)
+                        load_input_spec, proof_identity, signed_addend_terms)
 from solver_budget import budget_args, hang_seconds
 import nocert
 
@@ -59,6 +60,12 @@ def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
             sigma=data.pu_literal(nb-1)
             mag=[b.land(sigma,recoder.pu_literal(k)) for k in range(na)]
             rows.append((sigma,[b.lxor(l,sigma) for l in mag]))
+        if cross_term_row(spec):
+            # Positive single-bit cross row q = a.MSB ∧ b.MSB, appended after
+            # every legacy row. It restores 2^(na+nb) s_a s_b, which survives a
+            # result wider than na+nb. Its AND semantics is a fresh gate here,
+            # bound later by the row-local truth check (never by Python booleans).
+            rows.append((0,[b.land(recoder.pu_literal(na-1),data.pu_literal(nb-1))]))
         return rows
     stride=STRIDE[model]
     x2=[0]+x[:-1];x4=[0,0]+x[:-2]
@@ -84,9 +91,14 @@ def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
         sigma=data.pu_literal(nb-1)
         mag=[b.land(sigma,recoder.pu_literal(k)) for k in range(na)]
         rows.append((sigma,[b.lxor(l,sigma) for l in mag]))
+    if cross_term_row(spec):
+        # Booth does not auto-include the cross term: the MSB-extended controls
+        # only give ``S_recoder``; the data correction gives ``-2^nb s_b U_a``.
+        # The surviving ``2^(na+nb) s_recoder s_data`` is still needed here.
+        rows.append((0,[b.land(recoder.pu_literal(na-1),data.pu_literal(nb-1))]))
     return rows
 
-def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False):
+def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False,extra_terms=()):
     heap=[[]for _ in range(bound+1)]
     shifts=row_layout(model,spec,swap_operands)
     for j,(sign,bits) in enumerate(rows):
@@ -101,6 +113,11 @@ def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False):
         for k in range(bound-shift):
             l = alts.get((j,k),bits[k]) if k<W else sign
             if l:heap[shift+k].append(l)
+    # Standalone addend / extra linear tokens join the product reference; used by
+    # the signed-MAC diagnostic where the addend carries a signed weight.
+    for col,lit in extra_terms:
+        if lit and 0<=col<bound:
+            heap[col].append(lit)
     for j in range(bound):
         h=heap[j]
         while len(h)>2:
@@ -243,11 +260,18 @@ def run():
     # against A*B+C, not the A*B reference alone: add the C input word with a
     # ripple carry up to the retained column (product bits above A+B are zero).
     if nc:
-        carry=0; top=0
-        for k in range(a.product_bit+1):
-            s,k0=b.full_adder(pref[k], spec.c.pu_literal(k) if k<nc else 0, carry)
-            carry=k0; top=s
-        diagnostic_ref=top
+        if spec.c.signed:
+            # Signed C contributes S_c = U_c - 2^nc s_c through the shared token
+            # list, so the diagnostic reference is the true signed MAC, not a
+            # silent unsigned addend.
+            diagnostic_ref=reference(b,spec,rows,a.product_bit+1,accepted,model_name,swapped,
+                                     extra_terms=signed_addend_terms(spec,a.product_bit+1))[a.product_bit]
+        else:
+            carry=0; top=0
+            for k in range(a.product_bit+1):
+                s,k0=b.full_adder(pref[k], spec.c.pu_literal(k) if k<nc else 0, carry)
+                carry=k0; top=s
+            diagnostic_ref=top
     else:
         diagnostic_ref=ref
     # ``ref`` is the product reference; the simulation still drives every circuit
