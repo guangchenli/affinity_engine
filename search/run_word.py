@@ -15,12 +15,14 @@ import os
 import subprocess
 import sys
 import time
+from glob import glob
 from pathlib import Path
 
 from aigio import read as read_aig
 from word_spec import load_word_spec
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
 
 
 def _tool(name, env):
@@ -29,6 +31,43 @@ def _tool(name, env):
     import shutil
     found = shutil.which(name)
     return Path(found) if found else None
+
+
+def foundation_paths():
+    lake = Path(os.environ['PAC_SAT_LEAN_DIR']) if os.environ.get('PAC_SAT_LEAN_DIR') else REPO / 'toolchain'
+    core = lake / '.lake' / 'build' / 'lib' / 'lean'
+    return [REPO / 'lean-foundation', core] + sorted(
+        Path(x) for x in glob(str(lake / '.lake' / 'packages' / '*' / '.lake' / 'build' / 'lib' / 'lean')))
+
+
+def aggregate_word(a, out, aig, ok):
+    """Assemble the Word.End2End theorem and audit it with lean_build_graph."""
+    if a.no_cert:
+        return {'status': 'skipped_no_cert'}
+    if not ok:
+        return {'status': 'skipped_incomplete'}
+    lean = a.lean or _tool('lean', 'LEAN')
+    if lean is None:
+        return {'status': 'skipped_no_lean'}
+    aggdir = out / 'aggregate'
+    if subprocess.run([sys.executable, str(HERE / 'emit_word_aggregate.py'), str(aig),
+                       str(a.word_spec), '--runs', str(out), '--out', str(aggdir)]).returncode != 0:
+        return {'status': 'emit_failed'}
+    manifest = json.loads((aggdir / 'word-aggregate-manifest.json').read_text())
+    cmd = [sys.executable, str(HERE / 'lean_build_graph.py'), manifest['entry'],
+           '--roots', *manifest['roots'], '--lean', str(lean.absolute()),
+           '--oleans', str(out / 'aggregate-oleans'), '--logs', str(out / 'aggregate-logs'),
+           '--audit', manifest['aggregate_theorem'], '--jobs', '1', '--cpus', str(a.cpus)]
+    paths = [Path(p) for p in manifest['olean_dirs']] + list(a.lean_path) + foundation_paths()
+    for path in dict.fromkeys(map(str, paths)):
+        cmd += ['--lean-path', path]
+    proc = subprocess.run(cmd)
+    index = out / 'aggregate-logs' / 'index.json'
+    audited = index.is_file() and json.loads(index.read_text()).get('independently_audited', False)
+    return {'status': 'audited' if audited else 'failed',
+            'theorem': manifest['aggregate_theorem'], 'claim': manifest['claim'],
+            'manifest': str(aggdir / 'word-aggregate-manifest.json'),
+            'returncode': proc.returncode}
 
 
 def bit_report(out, entry, status, audit, seconds):
@@ -76,6 +115,8 @@ def main():
     p.add_argument('--no-cert', action='store_true')
     p.add_argument('--continue', dest='keep_going', action='store_true',
                    help='run every bit even after a failure (default: stop at the first)')
+    p.add_argument('--aggregate', action='store_true',
+                   help='assemble and independently audit the whole-word aggregate theorem')
     p.add_argument('--report', type=Path)
     a = p.parse_args()
 
@@ -149,6 +190,9 @@ def main():
     ok = all(b.get('status') in good for b in bits)
     summary = {s: sum(1 for b in bits if b.get('status') == s)
                for s in ('audited', 'screened', 'unclosed', 'failed', 'skipped')}
+    aggregate = None
+    if a.aggregate:
+        aggregate = aggregate_word(a, out, aig, ok)
     report = {
         'aig': str(aig), 'raw_sha256': raw_sha256, 'word_sha256': spec.word_sha256(),
         'claim': spec.claim(), 'full_word': spec.is_full_word(),
@@ -157,13 +201,14 @@ def main():
                    'lean_seconds': a.lean_seconds, 'conflicts': a.conflicts,
                    'recovery_rounds': a.recovery_rounds, 'cpus': a.cpus,
                    'cert_mode': 'none' if a.no_cert else 'lrat'},
-        'bits': bits, 'summary': summary, 'complete': ok,
+        'bits': bits, 'summary': summary, 'complete': ok, 'aggregate': aggregate,
     }
     report_path = a.report or (out / 'word-report.json')
     report_path.write_text(json.dumps(report, indent=2) + '\n')
-    print(json.dumps({'claim': report['claim'], 'complete': ok, 'summary': summary,
-                      'report': str(report_path)}, indent=2))
-    return 0 if ok else 2
+    audited = ok and (aggregate is None or aggregate.get('status') == 'audited')
+    print(json.dumps({'claim': report['claim'], 'complete': ok, 'aggregate': aggregate,
+                      'summary': summary, 'report': str(report_path)}, indent=2))
+    return 0 if audited else 2
 
 
 if __name__ == '__main__':

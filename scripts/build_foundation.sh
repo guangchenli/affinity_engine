@@ -8,6 +8,7 @@ modules=(
   OrTree FreeCutTruth WeightedTraceGeneric AffineFrontier LinearTrace LinearBinding
   ModularWeights CarryArithmetic FreshBoothBase FiniteMux FiniteThreshold
   PairCheck ListAlias AffineCertificate SearchArithmetic TseitinLast
+  WordAggregation
 )
 
 lake_dir=${PAC_SAT_LEAN_DIR:-$(pwd)/toolchain}

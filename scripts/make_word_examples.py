@@ -36,7 +36,9 @@ from word_spec import POEntry, WordSpec  # noqa: E402
 # (case, a_width, b_width, c_width) -- c_width 0 means a plain multiplier.
 CONFIGS = [
     ('word-u-2x3', 2, 3, 0),
-    ('word-u-2x2-c3', 2, 2, 3),
+    ('word-u-2x2-c3', 2, 2, 3),   # C narrower than A*B
+    ('word-u-2x2-c4', 2, 2, 4),   # C as wide as A*B
+    ('word-u-2x2-c5', 2, 2, 5),   # C wider than A*B (result width grows)
 ]
 
 
