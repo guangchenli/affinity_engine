@@ -28,11 +28,9 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,model,no_cert):
     """Parse-time guard for signed specifications that are not yet justifiable.
 
     A signed specification must never silently flow into the unsigned reference
-    construction (that would only prove the unsigned product). Until the signed
-    Lean certificate lands, the only sound option is the search-level
-    ``--no-cert`` path, and only the ``simple`` model is reconstructible: signed
-    Booth, signed MAC (the cross term ``2^(a+b) s_a s_b`` survives a wider result)
-    and signed fixed layouts stay rejected.
+    construction (that would only prove the unsigned product). Signed MAC (the
+    cross term ``2^(a+b) s_a s_b`` survives a wider result) and signed Booth are
+    still rejected; signed ``simple`` is certified by the signed Lean flow.
     """
     if not (signed_a or signed_b):
         return
@@ -42,9 +40,6 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,model,no_cert):
     if model != 'simple':
         p.error('signed multiplication is currently supported only with --model simple '
                 '(signed Booth is not available yet)')
-    if not no_cert:
-        p.error('signed multiplication is search-level only for now: pass --no-cert '
-                '(the signed Lean certificate is not available yet)')
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""

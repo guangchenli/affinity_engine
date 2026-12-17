@@ -21,6 +21,7 @@ from partial_product_model import MODELS, STRIDE, row_count, row_layout
 
 REPO = Path(__file__).resolve().parents[1]
 SIGNED_AIG = REPO / 'examples' / 'signed_multipliers' / 'signed-genmul_4x4_signed.aig'
+SEARCH = REPO / 'search'
 
 
 def assignments_for(spec):
@@ -180,10 +181,31 @@ class SignedGuardTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('only with --model simple', proc.stderr)
 
-    def test_signed_certificate_path_is_rejected(self):
-        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'simple')
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('search-level only', proc.stderr)
+
+class SignedLeanTextTest(unittest.TestCase):
+    def emit_inputspec(self, spec):
+        with TemporaryDirectory(dir='/tmp') as directory:
+            output = Path(directory) / 'InputSpec.lean'
+            specfile = Path(directory) / 'spec.json'
+            specfile.write_text(spec.canonical_json())
+            subprocess.run([sys.executable, str(SEARCH / 'emit_math_join.py'), str(output),
+                            '--input-spec', str(specfile), '--fresh-input-module', 'FreshRawInput',
+                            '--product-bit', str(spec.result_bit), '--model', 'simple'],
+                           check=True, capture_output=True, text=True)
+            return output.read_text()
+
+    def test_signed_simple_text_uses_wordS_productS_and_int_to_nat(self):
+        source = self.emit_inputspec(signed_mult(4, 4, True, True, 4, 4))
+        self.assertIn('wordS', source)
+        self.assertIn('productS', source)
+        self.assertIn('Int.toNat', source)
+        self.assertIn('resultNat', source)
+
+    def test_unsigned_simple_text_is_unchanged(self):
+        source = self.emit_inputspec(legacy_unsigned(4, 4, 4, 0))
+        self.assertNotIn('wordS', source)
+        self.assertNotIn('productS', source)
+        self.assertNotIn('Int.toNat', source)
 
 
 if __name__ == '__main__':

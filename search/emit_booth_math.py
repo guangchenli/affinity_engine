@@ -59,6 +59,7 @@ def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model,pref
     bm=mp.module_name(base_module,prefix)
     fw=mp.namespace('FreshWord',prefix)
     recoder=recoder_op.bits[0].index;data=data_op.bits[0].index
+    signed_simple=model=='simple' and (recoder_op.signed or data_op.signed)
     W=row_width(model,nb)
     w1=[data_op.pu_literal(k) if k<nb else 0 for k in range(W)]
     w2=[0]+w1[:-1]
@@ -80,7 +81,7 @@ def emit_words(n,G,b,recoder_op,data_op,folder,base_module,base_field,model,pref
 import FreshBoothBase
 import FiniteMux
 import LinearBinding
-'''+PRE+'''
+'''+('import SignedArithmetic\n' if signed_simple else '')+PRE+'''
 open AffinityEngine.LinearBinding
 open AffinityEngine.LinearTrace AffinityEngine.FiniteMux
 namespace '''+fw+'''
@@ -205,6 +206,15 @@ theorem m3 (i : Nat → Bool) : wh F i w3 = 3 * wh F i w1 := by
         s+=f'''
 theorem data{j+1} (i : Nat → Bool) : vw (data i) Quad.p{j} = wh F i w{j+1} := by
   simp only [vw,data,dataLits,QuadLit.read,wh,w{j+1},List.map_cons,List.map_nil]
+'''
+    if signed_simple:
+        rec_lits=[recoder_op.pu_literal(k) for k in range(na)]
+        rec_quads='['+', '.join(f'⟨{l}, 0, 0, 0⟩' for l in rec_lits)+']'
+        s+=f'''def wRec : List Nat := {rec_lits}
+def dataRecLits : List QuadLit := {rec_quads}
+def dataRec (i : Nat → Bool) : List Quad := dataRecLits.map (QuadLit.read F i)
+theorem dataRec1 (i : Nat → Bool) : vw (dataRec i) Quad.p0 = wh F i wRec := by
+  simp only [vw,dataRec,dataRecLits,QuadLit.read,wh,wRec,List.map_cons,List.map_nil]
 '''
     s+=f'end {fw}\n'
     (folder/'FreshWord.lean').write_text(s)
@@ -345,6 +355,77 @@ theorem valSigned (i : Nat → Bool) :
     s+=f'end {mp.namespace(J,prefix)}\n'
     (out/f'{J}.lean').write_text(s)
 
+def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemma,mag_len,row,digit_target=None):
+    """FreshRow module for a signed ``simple`` sign-correction row.
+
+    The row bit is ``σ ∧ ¬m_k``: a ``muxNeg`` gate over the operand sign ``σ``
+    and the magnitude word, proven by the shared ``checkRowWith``/``rowSoundWith``
+    machine and the ``SignedArithmetic.pickWordNeg`` algebra.
+    """
+    J=f'FreshRow{j}'
+    ns=mp.namespace(J,prefix)
+    fw=mp.namespace('FreshWord',prefix)
+    nd=mp.namespace(f'FreshAlias{j}',prefix)
+    sigma=row['sign']
+    pins0=[sigma,0,0,0]
+    def local_receipt(d,r):
+        keys=list(dict.fromkeys(l for l in [*pins0,*d] if l>1))
+        e,_=ast(n,G,keys,r)
+        def q(ls):
+            return "⟨"+", ".join(ast(n,G,keys,l)[0] for l in ls)+"⟩"
+        return f"⟨{array(keys)}, {r}, {e}, {q(pins0)}, {q(d)}⟩"
+    receipts=[local_receipt(d,r) for d,r in zip(mag_quads,row['reference_bits'])]
+    nl=chr(10)
+    orig=row['reference_bits']
+    aliases=dict(row['aliases'])
+    rep=[aliases.get(l,l) for l in orig]
+    digit_block=''
+    if digit_target is not None:
+        digit_block=f'''
+theorem digitEq (i : Nat → Bool) : SignedArithmetic.codeNeg (control i) = {digit_target} := by
+  have b{sigma} := pi i {sigma} (by decide) (by decide) (by decide)
+  norm_num [control,ctlLit,QuadLit.read,SignedArithmetic.codeNeg,bi,bval,aInput,bitN,Aig.denote_zero,Aig.denote_one,b{sigma}]
+'''
+    s=f'''import {mp.module_name('FreshWord',prefix)}
+import {mp.module_name(f'FreshAlias{j}',prefix)}
+import FiniteMux
+import ListAlias
+import PartialProductModels
+import SignedArithmetic
+{PRE}
+open {fw} AffinityEngine.FiniteMux AffinityEngine.SignedArithmetic
+namespace {ns}
+def ctlLit : QuadLit := ⟨{', '.join(map(str,pins0))}⟩
+def control (i : Nat → Bool) : Quad := ctlLit.read F i
+private def localChecks : List Local := [{nl}  {(","+nl+"  ").join(receipts)}{nl}]
+def allBits : List Nat := {orig}
+def aliases : List Nat := {rep}
+def sign : Nat := {sigma}
+
+private theorem aliasChecks : AffinityEngine.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+
+theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
+  have h := AffinityEngine.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  exact congrArg val h.symm
+
+private theorem localOK : BoothMathSign.checkRowWith SignedArithmetic.muxNeg F ctlLit {mag_lits} allBits localChecks = true := by native_decide
+
+theorem bitsVal (i : Nat → Bool) : wh F i allBits = vw ({mag_data} i) (SignedArithmetic.muxNeg (control i)) :=
+  congrArg val (BoothMathSign.rowSoundWith SignedArithmetic.muxNeg F i ctlLit {mag_lits} allBits localChecks localOK)
+
+theorem valSigned (i : Nat → Bool) :
+  wh F i aliases + bi (F.denote i sign) - {1<<mag_len} * bi (F.denote i sign) =
+  SignedArithmetic.codeNeg (control i) * wh F i {mag_word} := by
+  rw [aliasVal i, bitsVal i]
+  have H := SignedArithmetic.pickWordNeg (control i) ({mag_data} i)
+  have L : ({mag_data} i).length = {mag_len} := by unfold {mag_data}; rw [List.length_map]; decide
+  rw [L, {mag_data}1 i] at H
+  simp only [sign, control, ctlLit, QuadLit.read] at H ⊢
+  exact H
+{digit_block}end {ns}
+'''
+    (out/f'{J}.lean').write_text(s)
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
@@ -371,8 +452,17 @@ def main():
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
+    signed_simple=a.model=='simple' and (recoder_op.signed or data_op.signed)
+    rec_quads=[(recoder_op.pu_literal(k),0,0,0) for k in range(recoder_op.width)]
     for j,row in enumerate(source):
-        emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
+        if signed_simple and j>=recoder_op.width:
+            if recoder_op.signed and j==recoder_op.width:
+                emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
+                              digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
+            else:
+                emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
+        else:
+            emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
 
 if __name__=='__main__':
     main()
