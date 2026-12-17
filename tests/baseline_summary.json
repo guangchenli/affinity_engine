@@ -1,0 +1,656 @@
+{
+  "cases": {
+    "acc-next-u-4x4-a8:po0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 23.477,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 0.864,
+        "solver_seconds": 8
+      },
+      "tag": "acc-next-cert"
+    },
+    "assumed-simple-4x3-a0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 42.375,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 8
+      },
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-4x3-a0-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 37.463,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 8
+      },
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-4x3-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 35.402,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 8
+      },
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-8x8-a0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 15,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 281.019,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 16
+      },
+      "tag": "assumed-bits"
+    },
+    "bridge-radix8-area-high-b63": {
+      "closure": "closed",
+      "meta": {
+        "bit": 63,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "radix8",
+        "recovery_rounds": 4,
+        "search_seconds": 860.985,
+        "solver_seconds": 16
+      },
+      "tag": "unsigned-bridge"
+    },
+    "fixed-const-a-4x3-b5": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 33.442,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 1.462,
+        "solver_seconds": 8
+      },
+      "tag": "fixed-bits-const"
+    },
+    "fixed-constpo-zero-4x3-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 24.342,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 0.507,
+        "solver_seconds": 8
+      },
+      "tag": "fixed-constpo"
+    },
+    "fixed-simple-4x3-a0-b5": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 33.894,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 1.469,
+        "solver_seconds": 8
+      },
+      "tag": "fixed-bits"
+    },
+    "irr-and-16x16-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 1.695,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-and"
+    },
+    "irr-and-16x16-b31": {
+      "closure": "closed",
+      "meta": {
+        "bit": 31,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 65.668,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-and"
+    },
+    "irr-and-16x16-b8": {
+      "closure": "closed",
+      "meta": {
+        "bit": 8,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 3.501,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-and"
+    },
+    "irr-and-64x64-b127": {
+      "closure": "budget",
+      "meta": {
+        "bit": 127,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 212.68,
+        "solver_seconds": 16
+      },
+      "tag": "irregular-and-huge"
+    },
+    "irr-radix4-4x3-swapped-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 18.159,
+        "model": "radix4",
+        "recovery_rounds": 4,
+        "search_seconds": 0.558,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-radix4-swap"
+    },
+    "irr-radix4-4x3-swapped-b6": {
+      "closure": "closed",
+      "meta": {
+        "bit": 6,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "radix4",
+        "recovery_rounds": 4,
+        "search_seconds": 2.87,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-radix4-swap"
+    },
+    "irr-simple-1x1-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 13.16,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 0.476,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-simple"
+    },
+    "irr-simple-2x63-b0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 0.611,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-simple-rect"
+    },
+    "irr-simple-2x63-b64": {
+      "closure": "closed",
+      "meta": {
+        "bit": 64,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 3.473,
+        "solver_seconds": 8
+      },
+      "tag": "irregular-simple-rect"
+    },
+    "mac-neg-wrong-c-claim": {
+      "closure": "terminal",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 0.672,
+        "solver_seconds": 8
+      },
+      "tag": "mac-negative"
+    },
+    "mac-neg-wrong-c-width": {
+      "closure": "search",
+      "meta": {
+        "bit": 2,
+        "cert_mode": null,
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 8
+      },
+      "tag": "mac-negative"
+    },
+    "mac-neg-wrong-output-mapping": {
+      "closure": "terminal",
+      "meta": {
+        "bit": 1,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 1.455,
+        "solver_seconds": 8
+      },
+      "tag": "mac-negative"
+    },
+    "mac-u-2x3-c4:po0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 0,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 12.952,
+        "model": "radix8",
+        "recovery_rounds": 4,
+        "search_seconds": 0.758,
+        "solver_seconds": 8
+      },
+      "tag": "mac-small-cert"
+    },
+    "mac-u-2x3-c4:po5": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 2.161,
+        "solver_seconds": 8
+      },
+      "tag": "mac"
+    },
+    "mac-u-4x4-c8:po8": {
+      "closure": "closed",
+      "meta": {
+        "bit": 8,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 49.719,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 3.228,
+        "solver_seconds": 8
+      },
+      "tag": "mac-small-cert"
+    },
+    "mac-u-8x8-c16:po16": {
+      "closure": "closed",
+      "meta": {
+        "bit": 16,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 104.622,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 31.658,
+        "solver_seconds": 8
+      },
+      "tag": "mac"
+    },
+    "mac_unsigned_16x16_USP_DT_BK:po31": {
+      "closure": "closed",
+      "meta": {
+        "bit": 31,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 13.577,
+        "solver_seconds": 8
+      },
+      "tag": "mac-arithmicon"
+    },
+    "radix4-area-low:po0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 8,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "radix4",
+        "recovery_rounds": 4,
+        "search_seconds": 5.991,
+        "solver_seconds": 8
+      },
+      "tag": "corpus-radix4"
+    },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po16": {
+      "closure": "closed",
+      "meta": {
+        "bit": 16,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 226.689,
+        "model": "radix4",
+        "recovery_rounds": 4,
+        "search_seconds": 12.842,
+        "solver_seconds": 16
+      },
+      "tag": "signed-revsca-16bit"
+    },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
+      "closure": "terminal",
+      "meta": {
+        "bit": 31,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "radix4",
+        "recovery_rounds": 4,
+        "search_seconds": 818.076,
+        "solver_seconds": 16
+      },
+      "tag": "signed-revsca-budget"
+    },
+    "signed-genmul_4x4_signed:po4": {
+      "closure": "closed",
+      "meta": {
+        "bit": 4,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 36.157,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 2.522,
+        "solver_seconds": 8
+      },
+      "tag": "signed-4x4"
+    },
+    "signed-genmul_4x4_signed:po7": {
+      "closure": "closed",
+      "meta": {
+        "bit": 7,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 108.865,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 8.884,
+        "solver_seconds": 16
+      },
+      "tag": "signed-4x4"
+    },
+    "simple-area-p27:po0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 27,
+        "cert_mode": "none",
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 62.204,
+        "solver_seconds": 8
+      },
+      "tag": "corpus-simple"
+    },
+    "simple-area-p63:po0": {
+      "closure": "budget",
+      "meta": {
+        "bit": 63,
+        "cert_mode": null,
+        "conflicts": 5000000,
+        "lean_seconds": null,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": null,
+        "solver_seconds": 8
+      },
+      "tag": "corpus-simple-high"
+    },
+    "simple-area-p8:po0": {
+      "closure": "closed",
+      "meta": {
+        "bit": 8,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 235.494,
+        "model": "simple",
+        "recovery_rounds": 4,
+        "search_seconds": 7.896,
+        "solver_seconds": 16
+      },
+      "tag": "corpus-simple-golden"
+    },
+    "word-u-2x2-c3-full": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 217.342,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 16.471,
+        "solver_seconds": 16
+      },
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c3-order": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 198.05,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 19.602,
+        "solver_seconds": 16
+      },
+      "tag": "word-order"
+    },
+    "word-u-2x2-c3-partial": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 80.266,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 6.466,
+        "solver_seconds": 16
+      },
+      "tag": "word-partial"
+    },
+    "word-u-2x2-c4-full": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 109.315,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 9.036,
+        "solver_seconds": 16
+      },
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c4-order": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 93.706,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 6.957,
+        "solver_seconds": 16
+      },
+      "tag": "word-order"
+    },
+    "word-u-2x2-c4-partial": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 70.471,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 5.053,
+        "solver_seconds": 16
+      },
+      "tag": "word-partial"
+    },
+    "word-u-2x2-c5-full": {
+      "closure": "closed",
+      "meta": {
+        "bit": 6,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 140.075,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 12.754,
+        "solver_seconds": 16
+      },
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c5-order": {
+      "closure": "closed",
+      "meta": {
+        "bit": 6,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 147.995,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 10.474,
+        "solver_seconds": 16
+      },
+      "tag": "word-order"
+    },
+    "word-u-2x2-c5-partial": {
+      "closure": "closed",
+      "meta": {
+        "bit": 6,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 110.899,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 8.541,
+        "solver_seconds": 16
+      },
+      "tag": "word-partial"
+    },
+    "word-u-2x3-full": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 82.936,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 6.044,
+        "solver_seconds": 16
+      },
+      "tag": "word-full"
+    },
+    "word-u-2x3-order": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 82.209,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 5.873,
+        "solver_seconds": 16
+      },
+      "tag": "word-order"
+    },
+    "word-u-2x3-partial": {
+      "closure": "closed",
+      "meta": {
+        "bit": 5,
+        "cert_mode": "lrat",
+        "conflicts": 5000000,
+        "lean_seconds": 67.548,
+        "model": "auto",
+        "recovery_rounds": 4,
+        "search_seconds": 4.445,
+        "solver_seconds": 16
+      },
+      "tag": "word-partial"
+    }
+  },
+  "counts": {
+    "budget": 2,
+    "closed": 40,
+    "search": 1,
+    "terminal": 3
+  },
+  "generated": "2026-12-17T19:39:22",
+  "version": 1
+}

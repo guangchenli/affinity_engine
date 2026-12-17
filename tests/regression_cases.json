@@ -469,7 +469,7 @@
       "aig": "examples/word/word-u-2x3-full.aig",
       "word_spec": "examples/word/word-u-2x3-full.spec.json",
       "model": "auto",
-      "tiers": ["fast", "full"],
+      "tiers": ["full"],
       "l3": true,
       "expected": "pass",
       "tag": "word-full"
@@ -480,7 +480,7 @@
       "aig": "examples/word/word-u-2x2-c3-full.aig",
       "word_spec": "examples/word/word-u-2x2-c3-full.spec.json",
       "model": "auto",
-      "tiers": ["fast", "full"],
+      "tiers": ["full"],
       "l3": true,
       "expected": "pass",
       "tag": "word-mac"

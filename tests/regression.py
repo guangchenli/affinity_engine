@@ -31,6 +31,7 @@ REPO = HERE.parent
 SEARCH = REPO / 'search'
 CATALOG = HERE / 'regression_cases.json'
 BASELINE = HERE / 'baseline.json'
+SUMMARY = HERE / 'baseline_summary.json'
 LAYERS = ('l1', 'l2', 'l3')
 SUITE_DEFAULTS = {'fast': {'solver_seconds': 8, 'timeout': 180},
                   'hard': {'solver_seconds': 16, 'timeout': 1800},
@@ -153,6 +154,97 @@ def _status(out):
     except json.JSONDecodeError:
         return None
 
+def _search_seconds(status):
+    steps = (status or {}).get('steps') or {}
+    values = [v for v in steps.values() if isinstance(v, (int, float))]
+    return round(sum(values), 3) if values else None
+
+def _lean_seconds(status):
+    path = (status or {}).get('lean_audit')
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        index = json.loads(Path(path).read_text())
+    except json.JSONDecodeError:
+        return None
+    artifacts = index.get('proof_artifacts')
+    if not isinstance(artifacts, dict):
+        return None
+    values = [v.get('seconds', 0) for v in artifacts.values() if isinstance(v, dict)]
+    return round(sum(values), 3) if values else None
+
+def classify(result):
+    """Closure class for a run: closed / terminal / budget / search."""
+    if result.get('timeout'):
+        return 'budget'
+    if result.get('outcome') == 'pass':
+        return 'closed'
+    if result.get('kind', 'search') == 'word':
+        return 'search'
+    status = result.get('status') or {}
+    if status.get('external_terminal') == 'screened':
+        return 'closed'
+    if status.get('terminal_reason'):
+        return 'terminal'
+    attempts = status.get('attempts') or []
+    if any('counterexample' in str(a.get('status', '')) for a in attempts if isinstance(a, dict)):
+        return 'terminal'
+    return 'search'
+
+def case_meta(case, result, solver_seconds, conflicts, recovery_rounds):
+    """Deterministic budget metadata recorded alongside each baseline entry."""
+    status = result.get('status') or {}
+    bit, model = case.get('product_bit'), case.get('model')
+    cert_mode, search_seconds, lean_seconds = None, None, None
+    if result.get('kind') == 'word':
+        report = result.get('report') or {}
+        budget = report.get('budget') or {}
+        bit = report.get('result_width', bit)
+        model = budget.get('model', model)
+        cert_mode = budget.get('cert_mode', cert_mode)
+        search_seconds = _sum_seconds(report.get('bits'), 'search_seconds')
+        lean_seconds = _sum_seconds(report.get('bits'), 'lean_seconds')
+        conflicts = budget.get('conflicts', conflicts)
+        solver_seconds = budget.get('solver_seconds', solver_seconds)
+        recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
+    else:
+        model = status.get('model', model)
+        cert_mode = status.get('cert_mode', cert_mode)
+        search_seconds = _search_seconds(status)
+        lean_seconds = _lean_seconds(status)
+    return {'bit': bit, 'model': model, 'cert_mode': cert_mode, 'conflicts': conflicts,
+            'solver_seconds': solver_seconds, 'recovery_rounds': recovery_rounds,
+            'search_seconds': search_seconds, 'lean_seconds': lean_seconds}
+
+def _sum_seconds(bits, field):
+    values = [b.get(field) for b in (bits or []) if isinstance(b.get(field), (int, float))]
+    return round(sum(values), 3) if values else None
+
+def summarise(baseline):
+    classes = ('closed', 'terminal', 'budget', 'search')
+    by = {c: [] for c in classes}
+    for cid, rec in sorted(baseline.items()):
+        if cid == '__unit__':
+            continue
+        closure = rec.get('closure') or ('closed' if rec.get('l2') == 'pass' else 'search')
+        by.setdefault(closure, []).append(cid)
+    return by
+
+def print_summary():
+    if not BASELINE.is_file():
+        print('[baseline-summary] no baseline.json', flush=True)
+        return 1
+    doc = json.loads(BASELINE.read_text())
+    baseline = doc.get('cases', {})
+    by = summarise(baseline)
+    total = sum(len(v) for v in by.values())
+    print(f'[baseline-summary] {total} classified case(s); generated {doc.get("generated")}', flush=True)
+    for closure in ('closed', 'terminal', 'budget', 'search'):
+        cases = by.get(closure, [])
+        print(f'  {closure:9s} {len(cases):3d}: ' + ', '.join(cases), flush=True)
+    return 0
+
+
 def run_search_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
@@ -178,7 +270,7 @@ def run_search_case(case, base, certified, jobs, solver_seconds, timeout, confli
     rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
     (base / (safe_id(case['id']) + '.log')).write_text(tail)
     return {'id': case['id'], 'kind': 'search', 'rc': rc, 'timeout': timeout_hit,
-            'seconds': elapsed, 'status': _status(out)}
+            'seconds': elapsed, 'status': _status(out) or _status(out / 'search')}
 
 def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     """Line B: cofactor the assumed inputs and prove ``good -> PO = bit``."""
@@ -342,8 +434,11 @@ def main():
     p.add_argument('--l3-all', action='store_true', help='run the Lean flow for every selected case, not just l3-opted ones')
     p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
     p.add_argument('--list', action='store_true', help='list the selected cases and exit')
+    p.add_argument('--summary', action='store_true', help='print the closure classification summary from baseline.json and exit')
     p.add_argument('--keep', action='store_true', help='keep the per-run /tmp output tree')
     a = p.parse_args()
+    if a.summary:
+        return print_summary()
     layers = tuple(x.strip() for x in a.layers.split(',') if x.strip())
     bad = [x for x in layers if x not in LAYERS]
     if bad:
@@ -397,7 +492,11 @@ def main():
             expected = expected_for(case, a.mode)
             rec = {'expected': expected, 'l2': l2, 'l3': l3,
                    'seconds': result['seconds'], 'tag': case['tag'],
-                   'mode': 'l3' if use_l3 else 'l2'}
+                   'mode': 'l3' if use_l3 else 'l2',
+                   'closure': classify(result),
+                   'meta': case_meta(case, result, solver_seconds,
+                                     a.conflicts if a.conflicts is not None else 5000000,
+                                     case.get('recovery_rounds', 4))}
             records[case['id']] = rec
             bad = expected == 'pass' and (l2 != 'pass' or (use_l3 and l3 != 'pass'))
             if expected == 'fail' and (l2 == 'pass' or (use_l3 and l3 == 'pass')):
@@ -444,6 +543,16 @@ def main():
                'timeout': timeout, 'cases': baseline}
         BASELINE.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
         print(f'[baseline] wrote {BASELINE}')
+        by = summarise(baseline)
+        summary = {'version': 1, 'generated': doc['generated'],
+                   'counts': {closure: len(cases) for closure, cases in by.items()},
+                   'cases': {cid: {'closure': rec.get('closure'),
+                                   'tag': rec.get('tag'),
+                                   'meta': rec.get('meta')}
+                             for cid, rec in sorted(baseline.items()) if cid != '__unit__'}}
+        SUMMARY.write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
+        print(f'[baseline-summary] wrote {SUMMARY} '
+              + ' '.join(f'{c}={len(v)}' for c, v in by.items()))
     return 1 if failures else 0
 
 if __name__ == '__main__':

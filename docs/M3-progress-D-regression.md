@@ -85,3 +85,32 @@ signed×fixed / signed‑MAC rejection (`test_signed_products`, positive signedn
 control `test_signed_negative`).
 
 Full discovery after Task 3: **181 tests OK, skipped=6** (349 s).
+
+## Task 4 — baseline closure classification, budgets and summary
+
+`tests/regression.py` now classifies every recorded case as
+`closed`/`terminal`/`budget`/`search` and stores a `meta` budget record
+(`bit`, `model`, `cert_mode`, `conflicts`, `solver_seconds`, `recovery_rounds`,
+`search_seconds`, `lean_seconds`). Unclosed searches are read from
+`<out>/search/status.json` (the top-level `status.json` is only written on
+closure). `--summary` prints the classification; `--update-baseline` also writes
+`tests/baseline_summary.json`.
+
+Recorded (fast tier + full-tier M3 additions), 46 cases:
+
+| closure | count | examples |
+| --- | --- | --- |
+| closed | 40 | `signed-genmul_4x4` (`po4/po7`), `signed-…16bit:po16`, 12 `word-*`, 4 `assumed-*`, `bridge-radix8-area-high-b63` |
+| terminal | 3 | `signed-…16bit-BP-AR-BL:po31` (`no_exact_carry_in_terminal_window`), `mac-neg` counterexamples |
+| budget | 2 | `irr-and-64x64-b127`, `simple-area-p63:po0` |
+| search | 1 | `mac-neg-wrong-c-width` (spec-layer rejection) |
+
+Summary narrative: `docs/M3-D-baseline-report.md`. Notable budget-bound result:
+RevSCA-16bit **high bits** — the low bit (`po16`) closes and audits (radix4,
+Lean 227 s), the MSB (`po31`) exhausts the exact-carry terminal window in budget
+(818 s) and is classified `terminal`, exactly the "budget-unclosed" family the
+baseline preserves.
+
+Two word cases were moved from the fast tier to full-only: they need the full
+1800 s wall-clock budget and would time out under the fast 180 s default.
+
