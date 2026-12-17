@@ -11,7 +11,9 @@ right.  This is slow on one core and therefore opt-in:
 
 Covered: an unsigned whole word, MAC words with C narrower / equal / wider than
 A*B (including the top carry bit), the ``acc-next`` accumulation word
-(``next_acc = A*B + acc_current``) and a partial map (conjunction only).
+(``next_acc = A*B + acc_current``), a partial map (conjunction only), and a
+wrong result-bit mapping whose bit produces a counterexample and blocks the
+aggregate (the correct mapping above is the positive control).
 """
 import json
 import os
@@ -98,6 +100,22 @@ class WordEndToEndTest(unittest.TestCase):
         self.assertEqual(report['claim'], 'conjunction')
         self.assertFalse(report['full_word'])
         self.assert_aggregate(report, 'AffinityEngine.Word.End2End.conjunction')
+
+    def test_wrong_result_bit_mapping_blocks_the_aggregate(self):
+        from input_spec import legacy_unsigned
+        base = legacy_unsigned(2, 3, 0, 0)
+        # Output 2 holds result bit 2; claiming it is bit 3 is false, so the
+        # per-bit search must return a counterexample and the aggregate must be
+        # refused.  (test_unsigned_whole_word is the correct-mapping control.)
+        wrong = self.WordSpec(base, (self.POEntry(0, 0), self.POEntry(1, 1),
+                                     self.POEntry(2, 3), self.POEntry(3, 2), self.POEntry(4, 4)))
+        spec = self.base / 'wrong.spec.json'
+        spec.write_text(wrong.canonical_json() + '\n')
+        proc, report = self.run_word(WORD / 'word-u-2x3-full.aig', spec, 'wrong')
+        self.assertNotEqual(proc.returncode, 0, proc.stdout[-1500:])
+        self.assertNotEqual(report['aggregate']['status'], 'audited')
+        self.assertTrue(any(b['status'] in ('failed', 'unclosed', 'skipped') for b in report['bits']),
+                        report['bits'])
 
 
 if __name__ == '__main__':
