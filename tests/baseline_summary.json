@@ -393,18 +393,18 @@
       "tag": "signed-revsca-16bit"
     },
     "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
-      "closure": "terminal",
+      "closure": "closed",
       "meta": {
         "bit": 31,
-        "cert_mode": "none",
+        "cert_mode": "lrat",
         "conflicts": 5000000,
-        "lean_seconds": null,
+        "lean_seconds": 151.391,
         "model": "radix4",
         "recovery_rounds": 4,
-        "search_seconds": 818.076,
+        "search_seconds": 222.511,
         "solver_seconds": 16
       },
-      "tag": "signed-revsca-budget"
+      "tag": "signed-revsca-16bit"
     },
     "signed-genmul_4x4_signed:po4": {
       "closure": "closed",
@@ -647,10 +647,10 @@
   },
   "counts": {
     "budget": 2,
-    "closed": 40,
+    "closed": 41,
     "search": 1,
-    "terminal": 3
+    "terminal": 2
   },
-  "generated": "2026-12-17T19:39:22",
+  "generated": "2026-12-17T20:08:45",
   "version": 1
 }

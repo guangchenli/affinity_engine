@@ -992,9 +992,9 @@
     },
     "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
       "tiers": ["full"],
-      "l3": false,
-      "expected": "fail",
-      "tag": "signed-revsca-budget"
+      "l3": true,
+      "expected": "pass",
+      "tag": "signed-revsca-16bit"
     }
   }
 }

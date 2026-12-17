@@ -537,23 +537,23 @@
       "tag": "signed-revsca-16bit"
     },
     "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
-      "closure": "terminal",
-      "expected": "fail",
-      "l2": "fail",
-      "l3": null,
+      "closure": "closed",
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
       "meta": {
         "bit": 31,
-        "cert_mode": "none",
+        "cert_mode": "lrat",
         "conflicts": 5000000,
-        "lean_seconds": null,
+        "lean_seconds": 151.391,
         "model": "radix4",
         "recovery_rounds": 4,
-        "search_seconds": 818.076,
+        "search_seconds": 222.511,
         "solver_seconds": 16
       },
-      "mode": "l2",
-      "seconds": 820.1,
-      "tag": "signed-revsca-budget"
+      "mode": "l3",
+      "seconds": 376.1,
+      "tag": "signed-revsca-16bit"
     },
     "signed-genmul_4x4_signed:po4": {
       "closure": "closed",
@@ -879,10 +879,10 @@
       "tag": "word-partial"
     }
   },
-  "generated": "2026-12-17T19:39:22",
+  "generated": "2026-12-17T20:08:45",
   "last_expected": "all",
   "last_suite": "full",
   "solver_seconds": 16,
-  "timeout": 1800,
+  "timeout": 1200,
   "version": 1
 }
