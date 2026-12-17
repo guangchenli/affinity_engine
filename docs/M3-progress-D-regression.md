@@ -66,3 +66,22 @@ intact.
 `bridge-radix8-area-high-b63` (926 s), and the expected-fail
 `signed-…16bit:po31` (702 s, genuine `no_exact_carry_in_terminal_window`
 terminal — see Task 4).
+
+## Task 3 — differential / fault injection with positive controls
+
+New `tests/test_differential_faults.py` adds the two missing matched pairs (both
+Lean‑ and CADiCaL‑gated, cheap 1×1 fixtures, so they stay in the default suite):
+
+| fault injected | must be rejected | positive control |
+| --- | --- | --- |
+| claimed result bit edited in the generated Lean certificate (`/ 1` → `/ 2`) | audit fails (`rc≠0` / not `independently_audited`) | clean certificate audits |
+| one source AIG bit flipped before `--resume-lean` | resume refused (`different proof specification`) | pristine resume succeeds |
+
+The other requested pairs were already present after the merge and are
+referenced from the module docstring: wrong `result_bit` blocks the aggregate
+(`test_word_end_to_end`, opt-in `AE_WORD_E2E`), mismatched assumption refuted by
+the transfer query (`test_conditional_end_to_end`), signed swap correctness and
+signed×fixed / signed‑MAC rejection (`test_signed_products`, positive signedness
+control `test_signed_negative`).
+
+Full discovery after Task 3: **181 tests OK, skipped=6** (349 s).
