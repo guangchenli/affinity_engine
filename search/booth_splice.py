@@ -4,7 +4,7 @@ from pathlib import Path
 from collections import Counter,defaultdict
 from aigio import Builder,read
 from booth_candidates import selectors,cnf,signed_eval,samples
-from partial_product_model import STRIDE, row_count, row_width
+from partial_product_model import STRIDE, row_count, row_width, row_layout, row_geometry
 from input_spec import (legacy_unsigned, mac_unsigned, operand_roles, pack_operand_inputs,
                         load_input_spec, proof_identity)
 from solver_budget import budget_args, hang_seconds
@@ -43,7 +43,23 @@ def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
     W=row_width(model,nb)
     x=[data.pu_literal(i) if i<nb else 0 for i in range(W)]
     if model=='simple':
-        return [(0,[b.land(recoder.pu_literal(j),l) for l in x]) for j in range(na)]
+        rows=[(0,[b.land(recoder.pu_literal(j),l) for l in x]) for j in range(na)]
+        # Decision A-1: keep the unsigned AND rows and append the sign-correction
+        # rows. A correction row is a magnitude word gated by the operand sign
+        # (``σ ∧ m_k``) and then flipped by ``σ``; the row value is ``-σ M``, the
+        # exact ``bit_inverted_control`` algebra. The recoder sign corrects the
+        # data word at shift ``na`` and the data sign corrects the recoder word at
+        # shift ``nb`` (signedness follows the logical operand, not the physical
+        # recoder/data role, so a swap exchanges the two rows).
+        if recoder.signed:
+            sigma=recoder.pu_literal(na-1)
+            mag=[b.land(sigma,data.pu_literal(k)) for k in range(nb)]
+            rows.append((sigma,[b.lxor(l,sigma) for l in mag]))
+        if data.signed:
+            sigma=data.pu_literal(nb-1)
+            mag=[b.land(sigma,recoder.pu_literal(k)) for k in range(na)]
+            rows.append((sigma,[b.lxor(l,sigma) for l in mag]))
+        return rows
     stride=STRIDE[model]
     x2=[0]+x[:-1];x4=[0,0]+x[:-2]
     if stride==1: words=(x,)
@@ -65,13 +81,16 @@ def make_rows(b,spec,swap_operands=False,math_sign_rows=(),model='radix8'):
 
 def reference(b,spec,rows,bound,alts,model='radix8',swap_operands=False):
     heap=[[]for _ in range(bound+1)]
-    _,data=operand_roles(spec,swap_operands)
-    W=row_width(model,data.width)
+    shifts=row_layout(model,spec,swap_operands)
     for j,(sign,bits) in enumerate(rows):
-        shift=STRIDE[model]*j
+        shift=shifts[j]
         if shift>=bound:continue
         sign=alts.get((j,-1),sign)
         if sign:heap[shift].append(sign)
+        # Per-row magnitude width: signed ``simple`` correction rows are narrower
+        # or wider than the AND rows, so the sign extension starts at ``len(bits)``
+        # rather than a single global ``row_width``.
+        W=len(bits)
         for k in range(bound-shift):
             l = alts.get((j,k),bits[k]) if k<W else sign
             if l:heap[shift+k].append(l)
@@ -159,15 +178,16 @@ def run():
     for swapped,features in [(False,cand['candidates']),(True,cand.get('swapped_candidates',[]))]:
         recoder,_=operand_layout(spec,swapped)
         recoder_width=recoder.width
+        shifts=row_layout(model_name,spec,swapped)
         for math_sign in (False,True):
             models[swapped,math_sign]=make_rows(b,spec,swapped,
-                range(row_count(model_name,recoder_width)) if math_sign else (),model_name)
+                range(len(shifts)) if math_sign else (),model_name)
         for c in features:
             feature=c['feature']
             if feature[0]!='row':
                 continue
             _,j,kind,k=feature
-            if stride*j+max(k,0)>a.product_bit:
+            if shifts[j]+max(k,0)>a.product_bit:
                 continue
             lit=c['literal']
             if kind in ('bit_inverted_control','bit_inverted_math'):
@@ -201,7 +221,7 @@ def run():
         recoder,_=operand_layout(spec,swapped)
         recoder_width=recoder.width
         return [(swapped,j,(matches[swapped,j,True],any(e["status"]=="exact_RUP" for e in checked[swapped,j,True]))>(matches[swapped,j,False],False))
-                for j in range(row_count(model_name,recoder_width))]
+                for j in range(len(row_layout(model_name,spec,swapped)))]
 
     choices=[best_rows(swapped) for swapped in (False,True)]
     winning=max(choices,key=lambda ms:sum(matches[m] for m in ms))

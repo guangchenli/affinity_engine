@@ -10,14 +10,24 @@ from build_simple_examples import check_outputs
 from emit_edge_bound import finite_threshold_body
 from booth_candidates import signed_eval
 from booth_splice import make_rows, parity_vector, reference
-from input_spec import fixed_unsigned, legacy_unsigned, operand_value
-from partial_product_model import MODELS
+from input_spec import fixed_unsigned, legacy_unsigned, operand_value, operand_roles
+from partial_product_model import MODELS, STRIDE, row_count, row_layout, row_geometry
 
 
 SEARCH = Path(__file__).resolve().parents[1] / 'search'
 
 
 class PartialProductTest(unittest.TestCase):
+    def test_row_layout_is_exactly_the_legacy_stride_for_unsigned(self):
+        for model, (a_width, b_width), swapped in product(
+                MODELS, ((4, 3), (32, 32), (1, 1)), (False, True)):
+            with self.subTest(model=model, swapped=swapped):
+                spec = legacy_unsigned(a_width, b_width, 0, 0)
+                recoder, data = operand_roles(spec, swapped)
+                expected = [STRIDE[model] * j for j in range(row_count(model, recoder.width))]
+                self.assertEqual(row_layout(model, spec, swapped), expected)
+                self.assertEqual([s for s, _ in row_geometry(model, spec, swapped)], expected)
+
     def test_comparison_shortcut_requires_independent_pin_semantics(self):
         # A constant root can be valid on the actual circuit even though
         # it does not implement the inequality on arbitrary pin values.

@@ -38,6 +38,14 @@ class IdentityDistinctionTest(unittest.TestCase):
         self.assertEqual(proof_identity(RAW, legacy_unsigned(8, 5, 11, 2)),
                          proof_identity(RAW, legacy_unsigned(8, 5, 11, 2)))
 
+    def test_signedness_changes_the_identity_and_blocks_resume(self):
+        from input_spec import signed_mult
+        unsigned = legacy_unsigned(8, 5, 12, 0)
+        signed = signed_mult(8, 5, True, True, 12, 0)
+        saved = proof_identity(RAW, unsigned)
+        self.assertNotEqual(saved['spec_sha256'], proof_identity(RAW, signed)['spec_sha256'])
+        self.assertFalse(identity_matches(saved, RAW, signed))
+
 
 class ResumeRejectionTest(unittest.TestCase):
     def test_matching_identity_is_accepted(self):

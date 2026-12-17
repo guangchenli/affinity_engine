@@ -56,7 +56,15 @@ def mkref(b,spec,F,model='radix8',swap_operands=False):
     recoder,data=operand_roles(spec,swap_operands)
     if model=='simple':
         _,j,_,k=F
-        return b.land(recoder.pu_literal(j),data.pu_literal(k))
+        if j<recoder.width:
+            return b.land(recoder.pu_literal(j),data.pu_literal(k))
+        # Signed correction rows (decision A-1): the row bit is the magnitude
+        # gated by the operand sign and flipped by it, ``σ ∧ ¬m_k``.
+        if recoder.signed and j==recoder.width:
+            sigma=recoder.pu_literal(recoder.width-1)
+            return b.lxor(b.land(sigma,data.pu_literal(k)),sigma)
+        sigma=data.pu_literal(data.width-1)
+        return b.lxor(b.land(sigma,recoder.pu_literal(k)),sigma)
     stride=STRIDE[model]
     W=row_width(model,data.width)
     A=[data.pu_literal(i) if i<data.width else 0 for i in range(W)]
@@ -86,7 +94,7 @@ def mkref(b,spec,F,model='radix8',swap_operands=False):
         adjusted=b.ripple(zip(adjusted,[sign]+[0]*(W-1)))
     return adjusted[k]
 
-def signatures(P,na,nb,model='radix8'):
+def signatures(P,na,nb,model='radix8',recoder_signed=False,data_signed=False):
     W=row_width(model,nb)
     A=[p[0] for p in P]; B=[p[1] for p in P]
     if model=='simple':
@@ -95,6 +103,20 @@ def signatures(P,na,nb,model='radix8'):
         for j,a_word in enumerate(a_words):
             for k,b_word in enumerate(b_words):
                 yield ('row',j,'bit_inverted_control',k),a_word & b_word
+        # Signed simple correction rows reuse the bit_inverted_control family:
+        # the recoder sign flips the data word (row ``na``) and the data sign
+        # flips the recoder word (row ``na + [recoder signed]``).
+        if recoder_signed:
+            sigma=[(x>>(na-1))&1 for x in A]
+            for k in range(nb):
+                b_word=[s & (1-((y>>k)&1)) for s,y in zip(sigma,B)]
+                yield ('row',na,'bit_inverted_control',k),bits(None,b_word,0)
+        if data_signed:
+            sigma=[(x>>(nb-1))&1 for x in B]
+            row=na+(1 if recoder_signed else 0)
+            for k in range(na):
+                a_word=[s & (1-((y>>k)&1)) for s,y in zip(sigma,A)]
+                yield ('row',row,'bit_inverted_control',k),bits(None,a_word,0)
         return
     stride=STRIDE[model]
     limit=1<<(stride-1)
@@ -167,9 +189,9 @@ def main():
         if v[i] in (0,mask):continue
         lookup[v[i]].append(2*i)
         lookup[v[i]^mask].append(2*i+1)
-    def find_matches(assignments,recoder_width,data_width,model):
+    def find_matches(assignments,recoder_width,data_width,model,recoder_signed=False,data_signed=False):
         matches=[]
-        for feature,sig in signatures(assignments,recoder_width,data_width,model):
+        for feature,sig in signatures(assignments,recoder_width,data_width,model,recoder_signed,data_signed):
             if sig not in lookup:
                 continue
             hits=[]
@@ -186,7 +208,7 @@ def main():
     cov_target=min(args.product_bit if args.product_bit is not None else na+nb-1, na+nb-1)
     models={}
     for model in alternatives:
-        direct=find_matches(P,na,nb,model)
+        direct=find_matches(P,na,nb,model,spec.a.signed,spec.b.signed)
         swapped=find_matches(swapped_points,nb,na,model) if model!='simple' else []
         def coverage(matches,recoder,data):
             target=cov_target

@@ -4,9 +4,9 @@ from collections import Counter
 from pathlib import Path
 from aigio import Builder,read
 from booth_splice import make_rows,parity_vector
-from partial_product_model import STRIDE
+from partial_product_model import row_layout
 from booth_candidates import samples,signed_eval,cnf
-from input_spec import legacy_unsigned,mac_unsigned
+from input_spec import legacy_unsigned,mac_unsigned,InputSpec
 
 def table(n,g,stop,lit):
     mem={0:0}; L=len(stop);mask=(1<<(1<<L))-1
@@ -39,18 +39,24 @@ def run():
     n,G,O=read(q.aig); book=json.loads(q.splice_summary.read_text())
     assert book['original_sha256']==hashlib.sha256(q.aig.read_bytes()).hexdigest()
     na,nb=book['input_widths'];nc=book.get('c_width',0);assert na+nb+nc==n
-    spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
+    if 'spec' in book:
+        spec=InputSpec.from_obj(book['spec']).validate(pi_count=n)
+    else:
+        spec=mac_unsigned(na,nb,nc,0,0) if nc else legacy_unsigned(na,nb,0,0)
     h=json.loads(q.peel.read_text());m=[json.loads(x)for x in q.affine.read_text().splitlines()if x.strip()]
     bound=book['product_bit']+1
     b=Builder(n);b.gates=G[:];b.canon={x:2*(n+j+1) for j,x in enumerate(G)}
     model=book.get('model','radix8')
-    rows=make_rows(b,spec,book.get('swap_operands',False),book.get('math_sign_rows',[]),model); fixed={}
+    swapped=book.get('swap_operands',False)
+    rows=make_rows(b,spec,swapped,book.get('math_sign_rows',[]),model)
+    shifts=row_layout(model,spec,swapped)
+    fixed={}
     for group in book['group_records']:
         if group['status']=='exact_RUP':
             for j,k,l,_ in group['group']:fixed[j,k]=l
     vals=Counter();unmatched=0
     for j,(neg,ds) in enumerate(rows):
-        shift=STRIDE[model]*j
+        shift=shifts[j]
         if shift>=bound:continue
         neg=fixed.get((j,-1),neg)
         if neg:vals[shift,neg]+=1
