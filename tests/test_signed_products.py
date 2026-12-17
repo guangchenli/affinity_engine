@@ -230,6 +230,45 @@ class SignedGuardTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('signed fixed or sparse', proc.stderr)
 
+    def test_c_only_signed_addend_is_rejected(self):
+        # P0: a signed addend C with unsigned A/B must be rejected at parse time,
+        # not silently treated as an unsigned MAC.
+        spec = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
+        with TemporaryDirectory(dir='/tmp') as directory:
+            specfile = Path(directory) / 'spec.json'
+            specfile.write_text(spec.canonical_json())
+            out = str(Path(directory) / 'result')
+            proc = subprocess.run(
+                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
+                 str(SIGNED_AIG), '--out', out, '--input-spec', str(specfile),
+                 '--model', 'simple', '--no-cert'],
+                cwd=str(REPO), capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('signed addend C is unsupported', proc.stderr)
+
+    def test_c_only_signed_is_detected_by_any_signed(self):
+        spec = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
+        self.assertTrue(spec.any_signed())
+        self.assertFalse(mac_signed(4, 4, 4, False, False, 0, 0).any_signed())
+
+    def test_signed_wide_result_without_addend_is_rejected(self):
+        # P0: the signed flow certifies the full product width only; a signed spec
+        # (no addend) with another result_width must not slip through.
+        from input_spec import InputSpec
+        base = signed_mult(4, 4, True, True, 0, 0)
+        wide = InputSpec(base.a, base.b, base.c, 9, 0, 0)
+        with TemporaryDirectory(dir='/tmp') as directory:
+            specfile = Path(directory) / 'spec.json'
+            specfile.write_text(wide.canonical_json())
+            out = str(Path(directory) / 'result')
+            proc = subprocess.run(
+                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
+                 str(SIGNED_AIG), '--out', out, '--input-spec', str(specfile),
+                 '--model', 'simple', '--no-cert'],
+                cwd=str(REPO), capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('result_width != a_width+b_width', proc.stderr)
+
 
 class SignedLeanTextTest(unittest.TestCase):
     def emit_inputspec(self, spec):

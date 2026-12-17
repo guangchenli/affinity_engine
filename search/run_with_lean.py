@@ -27,23 +27,36 @@ def _tool(name,env):
     w=shutil.which(name)
     return Path(w) if w else None
 
-def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=False):
+def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=False,signed_c=False,
+                              a_width=None,b_width=None,result_width=None):
     """Parse-time guard for signed specifications that are not yet justifiable.
 
     A signed specification must never silently flow into the unsigned reference
-    construction (that would only prove the unsigned product). Signed MAC (the
-    cross term ``2^(a+b) s_a s_b`` survives a wider result) and signed sparse/fixed
-    layouts (the Booth/fixed M2 boundary) stay rejected; signed simple and signed
-    Booth are certified by the signed Lean flow.
+    construction (that would only prove the unsigned product). Signedness is
+    detected across every operand, including the addend ``C`` (which has its own
+    ``signed`` flag and no CLI operand-edge flag), so a C-only signed spec is
+    rejected instead of being treated as unsigned. Signed MAC (the cross term
+    ``2^(a+b) s_a s_b`` survives a wider result) and signed sparse/fixed layouts
+    (the Booth/fixed M2 boundary) stay rejected; signed simple and signed Booth
+    are certified by the signed Lean flow.
     """
-    if not (signed_a or signed_b):
+    if not (signed_a or signed_b or signed_c):
         return
+    if signed_c:
+        p.error('a signed addend C is unsupported: signed MAC (the cross term '
+                '2^(a_width+b_width) s_a s_b) stays out of scope')
     if has_c:
         p.error('signed MAC is unsupported: for result_width > a_width+b_width the '
                 'cross term 2^(a_width+b_width) s_a s_b does not vanish')
     if sparse:
         p.error('signed fixed or sparse operand layouts are unsupported; use contiguous '
                 'operands (signed MAC and signed fixed layouts remain out of scope)')
+    # The signed Lean flow fixes the product width at a_width+b_width (no addend); a
+    # signed spec carrying another result_width would certify the wrong width.
+    if (signed_a or signed_b) and not has_c and None not in (a_width,b_width,result_width) \
+            and result_width != a_width + b_width:
+        p.error('a signed product (no addend) with result_width != a_width+b_width is '
+                'unsupported; the signed flow certifies the full product width only')
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
@@ -83,7 +96,7 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
     ``multAssuming`` theorem are produced by ``prepare_lean_assumed.py``.
     """
     na,nb,nc,target=geometry
-    if request.a.signed or request.b.signed:
+    if request.any_signed():
         p.error('--assume cannot be combined with a signed specification')
     if not a.no_cert:
         if nc:
@@ -259,7 +272,10 @@ def main():
         except ValueError as exc:
             p.error(f'malformed --input-spec: {exc}')
         reject_unsupported_signed(p,_early.a.signed,_early.b.signed,_early.c is not None,
-                                  any(not operand_is_contiguous(op) for op in _early.operands()))
+                                  any(not operand_is_contiguous(op) for op in _early.operands()),
+                                  signed_c=bool(_early.c and _early.c.signed),
+                                  a_width=_early.a.width,b_width=_early.b.width,
+                                  result_width=_early.result_width)
     else:
         reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed))
     if a.assume and (a.signed_a or a.signed_b):
@@ -293,7 +309,10 @@ def main():
         if (a.signed_a or a.signed_b) and (request.a.signed!=a.signed_a or request.b.signed!=a.signed_b):
             p.error('the --signed-a/--signed-b flags do not match the saved search specification')
         reject_unsupported_signed(p,request.a.signed,request.b.signed,request.c is not None,
-                                  any(not operand_is_contiguous(op) for op in request.operands()))
+                                  any(not operand_is_contiguous(op) for op in request.operands()),
+                                  signed_c=bool(request.c and request.c.signed),
+                                  a_width=request.a.width,b_width=request.b.width,
+                                  result_width=request.result_width)
         if a.input_spec and load_input_spec(a.input_spec).canonical_json()!=request.canonical_json():
             p.error('the supplied --input-spec does not match the saved search')
         if a.fixed and fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)\

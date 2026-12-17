@@ -136,6 +136,15 @@ class InputSpec:
     def operands(self):
         return (self.a, self.b) if self.c is None else (self.a, self.b, self.c)
 
+    def any_signed(self):
+        """True when any operand (A, B or the addend C) is signed.
+
+        The addend C carries its own ``signed`` flag and no CLI operand-edge
+        flag, so signedness detection must consider it explicitly; a C-only
+        signed specification must never be treated as an unsigned one.
+        """
+        return any(operand.signed for operand in self.operands())
+
     def pi_indices(self):
         return sorted({bit.index for operand in self.operands()
                        for bit in operand.bits if bit.kind == 'pi'})
