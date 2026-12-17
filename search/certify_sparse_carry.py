@@ -88,7 +88,11 @@ def main():
   if r['cut']<=o.after or r.get('errors')!=0:continue
   cut=r['cut'];bias=sum(-c for _,c in r['terms'] if c<0)-r['offset']
   if bias<0: continue
-  assert all(0<=l<2*(n0+len(g0)+1) and l%2==0 for l,_ in r['terms'])
+  # Carry terms may reference the augmented frontier's correction signals, not
+  # only the original gate prefix: this builder and the CNF below both evaluate
+  # on the augmented graph, whose literal range is 2*(n+len(g)+1).  The
+  # original graph is still required to be a prefix (checked above).
+  assert all(0<=l<2*(n+len(g)+1) and l%2==0 for l,_ in r['terms'])
   A=[(k,l) for k,l,w in front if k<cut for _ in range(w)]
   L=A+[(cut+k,1) for k in range(bias.bit_length()) if (bias>>k)&1]
   R=[(0,l^(c<0)) for l,c in r['terms'] for _ in range(abs(c))]
