@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Regression case catalog. 'expected' is the currently reproducible outcome at the tier's default budget: a string applies to every tier a case belongs to, an object maps tier -> outcome ('pass' closes, 'fail' does not within budget). Only 'pass' cases run by default; use --expected fail/all to exercise the rest. 'tiers' selects the suite a case belongs to; 'l3' opts a case into the full LRAT+Lean audit layer. 'corpora' sets per-corpus defaults (the signed corpus is expected to fail outright: signed A/B is not implemented, and it only samples product bits N..2N-1, which have no unsigned equivalent).",
+  "note": "Regression case catalog. 'expected' is the currently reproducible outcome at the tier's default budget: a string applies to every tier a case belongs to, an object maps tier -> outcome ('pass' closes, 'fail' does not within budget). Only 'pass' cases run by default; use --expected fail/all to exercise the rest. 'tiers' selects the suite a case belongs to; 'l3' opts a case into the full LRAT+Lean audit layer. 'corpora' sets per-corpus defaults (the signed corpus is expected to fail outright: signed A/B is not implemented, and it only samples product bits N..2N-1, which have no unsigned equivalent). M3 additions: 'kind' selects the runner ('search' default, plus 'word' for run_word aggregate, 'assumed' for the line-B conditional theorem, and 'bridge' for the prefixed guard/edge naming audit); signed overrides under corpus_overrides opt specific line-A 'signed-*' cases into the pass set (the unsigned-only signed-corpus default still applies to the rest).",
   "irregular": [
     {
       "id": "irr-simple-1x1-b0",
@@ -462,6 +462,214 @@
       "l3": false,
       "expected": "fail",
       "tag": "mac-negative"
+    },
+    {
+      "id": "word-u-2x3-full",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x3-full.aig",
+      "word_spec": "examples/word/word-u-2x3-full.spec.json",
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-full"
+    },
+    {
+      "id": "word-u-2x2-c3-full",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c3-full.aig",
+      "word_spec": "examples/word/word-u-2x2-c3-full.spec.json",
+      "model": "auto",
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-mac"
+    },
+    {
+      "id": "word-u-2x3-order",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x3-order.aig",
+      "word_spec": "examples/word/word-u-2x3-order.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-order"
+    },
+    {
+      "id": "word-u-2x3-partial",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x3-partial.aig",
+      "word_spec": "examples/word/word-u-2x3-partial.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-partial"
+    },
+    {
+      "id": "word-u-2x2-c3-order",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c3-order.aig",
+      "word_spec": "examples/word/word-u-2x2-c3-order.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-order"
+    },
+    {
+      "id": "word-u-2x2-c3-partial",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c3-partial.aig",
+      "word_spec": "examples/word/word-u-2x2-c3-partial.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-partial"
+    },
+    {
+      "id": "word-u-2x2-c4-full",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c4-full.aig",
+      "word_spec": "examples/word/word-u-2x2-c4-full.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-mac"
+    },
+    {
+      "id": "word-u-2x2-c4-order",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c4-order.aig",
+      "word_spec": "examples/word/word-u-2x2-c4-order.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-order"
+    },
+    {
+      "id": "word-u-2x2-c4-partial",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c4-partial.aig",
+      "word_spec": "examples/word/word-u-2x2-c4-partial.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-partial"
+    },
+    {
+      "id": "word-u-2x2-c5-full",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c5-full.aig",
+      "word_spec": "examples/word/word-u-2x2-c5-full.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-mac"
+    },
+    {
+      "id": "word-u-2x2-c5-order",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c5-order.aig",
+      "word_spec": "examples/word/word-u-2x2-c5-order.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-order"
+    },
+    {
+      "id": "word-u-2x2-c5-partial",
+      "kind": "word",
+      "aig": "examples/word/word-u-2x2-c5-partial.aig",
+      "word_spec": "examples/word/word-u-2x2-c5-partial.spec.json",
+      "model": "auto",
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "word-partial"
+    },
+    {
+      "id": "assumed-simple-4x3-a0",
+      "kind": "assumed",
+      "aig": "examples/assumed_bits/assumed-simple-4x3-a0.aig",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 5,
+      "model": "simple",
+      "assume": ["a:0=0"],
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "assumed-bits"
+    },
+    {
+      "id": "assumed-simple-4x3-b0",
+      "kind": "assumed",
+      "aig": "examples/assumed_bits/assumed-simple-4x3-b0.aig",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 5,
+      "model": "simple",
+      "assume": ["b:0=0"],
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "assumed-bits"
+    },
+    {
+      "id": "assumed-simple-4x3-a0-b0",
+      "kind": "assumed",
+      "aig": "examples/assumed_bits/assumed-simple-4x3-a0-b0.aig",
+      "a_width": 4,
+      "b_width": 3,
+      "output_index": 0,
+      "product_bit": 5,
+      "model": "simple",
+      "assume": ["a:0=0", "b:0=1"],
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "assumed-bits"
+    },
+    {
+      "id": "assumed-simple-8x8-a0",
+      "kind": "assumed",
+      "aig": "examples/assumed_bits/assumed-simple-8x8-a0.aig",
+      "a_width": 8,
+      "b_width": 8,
+      "output_index": 0,
+      "product_bit": 15,
+      "model": "simple",
+      "assume": ["a:0=0"],
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "assumed-bits"
+    },
+    {
+      "id": "bridge-radix8-area-high-b63",
+      "kind": "bridge",
+      "aig": "examples/unsigned_mult_partial_out/radix8-area-high.aig",
+      "a_width": 32,
+      "b_width": 32,
+      "output_index": 0,
+      "product_bit": 63,
+      "model": "auto",
+      "module_prefix": "Bit0",
+      "search_seconds": 60,
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "unsigned-bridge"
     }
   ],
   "corpus_fast": [
@@ -763,6 +971,30 @@
     "radix8_mux-area-high:po0": {
       "expected": "fail",
       "tag": "unsigned"
+    },
+    "signed-genmul_4x4_signed:po4": {
+      "tiers": ["fast", "full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "signed-4x4"
+    },
+    "signed-genmul_4x4_signed:po7": {
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "signed-4x4"
+    },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po16": {
+      "tiers": ["full"],
+      "l3": true,
+      "expected": "pass",
+      "tag": "signed-revsca-16bit"
+    },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
+      "tiers": ["full"],
+      "l3": false,
+      "expected": "fail",
+      "tag": "signed-revsca-budget"
     }
   }
 }

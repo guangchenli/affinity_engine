@@ -126,7 +126,34 @@ def _text(value):
         return value.decode(errors='replace')
     return value
 
-def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None, cpus=0):
+def _tools():
+    cadical = os.environ.get('CADICAL') or shutil.which('cadical')
+    extractor = REPO / 'affine-extract'
+    if not extractor.exists() and (REPO / 'scripts' / 'build_affine.sh').exists():
+        subprocess.run([str(REPO / 'scripts' / 'build_affine.sh')], cwd=str(REPO), check=True)
+    return cadical, extractor
+
+def _exec(cmd, timeout):
+    start = time.monotonic()
+    timeout_hit = False
+    try:
+        proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=timeout)
+        rc, tail = proc.returncode, proc.stdout + proc.stderr
+    except subprocess.TimeoutExpired as exc:
+        timeout_hit, rc = True, None
+        tail = _text(exc.stdout) + _text(exc.stderr)
+    return rc, timeout_hit, round(time.monotonic() - start, 1), tail
+
+def _status(out):
+    status_path = out / 'status.json'
+    if not status_path.is_file():
+        return None
+    try:
+        return json.loads(status_path.read_text())
+    except json.JSONDecodeError:
+        return None
+
+def run_search_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     out = base / safe_id(case['id'])
     cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
            '--out', str(out), '--model', case['model'],
@@ -138,40 +165,149 @@ def run_case(case, base, no_cert, jobs, solver_seconds, timeout, conflicts=None,
                 '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit'])]
     if case.get('c_width') and not case.get('input_spec'):
         cmd += ['--c-width', str(case['c_width'])]
+    if case.get('signed_a'):
+        cmd.append('--signed-a')
+    if case.get('signed_b'):
+        cmd.append('--signed-b')
     if cpus:
         cmd += ['--cpus', str(cpus)]
     if conflicts is not None:
         cmd += ['--conflicts', str(conflicts)]
-    if no_cert:
+    if not certified:
         cmd.append('--no-cert')
-    start = time.monotonic()
-    timeout_hit = False
-    try:
-        proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=timeout)
-        rc = proc.returncode
-        tail = proc.stdout + proc.stderr
-    except subprocess.TimeoutExpired as exc:
-        timeout_hit, rc = True, None
-        tail = _text(exc.stdout) + _text(exc.stderr)
-    elapsed = round(time.monotonic() - start, 1)
+    rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
     (base / (safe_id(case['id']) + '.log')).write_text(tail)
-    payload = None
-    status_path = out / 'status.json'
-    if status_path.is_file():
+    return {'id': case['id'], 'kind': 'search', 'rc': rc, 'timeout': timeout_hit,
+            'seconds': elapsed, 'status': _status(out)}
+
+def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
+    """Line B: cofactor the assumed inputs and prove ``good -> PO = bit``."""
+    out = base / safe_id(case['id'])
+    cmd = [sys.executable, str(SEARCH / 'run_with_lean.py'), str(REPO / case['aig']),
+           '--out', str(out), '--model', case['model'],
+           '--jobs', str(jobs), '--solver-seconds', str(solver_seconds),
+           '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
+           '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit'])]
+    if case.get('c_width'):
+        cmd += ['--c-width', str(case['c_width'])]
+    for assume in case.get('assume', []):
+        cmd += ['--assume', assume]
+    if cpus:
+        cmd += ['--cpus', str(cpus)]
+    if conflicts is not None:
+        cmd += ['--conflicts', str(conflicts)]
+    if not certified:
+        cmd.append('--no-cert')
+    rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
+    (base / (safe_id(case['id']) + '.log')).write_text(tail)
+    status = _status(out)
+    if certified:
+        ok = rc == 0 and (status or {}).get('lean_end_to_end') == 'audited' \
+            and (status or {}).get('scenario') == 'B'
+    else:
+        ok = rc == 0 and (status or {}).get('external_terminal') == 'screened'
+    return {'id': case['id'], 'kind': 'assumed', 'rc': rc, 'timeout': timeout_hit,
+            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail'}
+
+def run_word_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
+    """Line C: prove every result bit of a multi-output word and aggregate."""
+    out = base / safe_id(case['id'])
+    cmd = [sys.executable, str(SEARCH / 'run_word.py'), str(REPO / case['aig']),
+           str(REPO / case['word_spec']), '--out', str(out),
+           '--model', case.get('model', 'auto'), '--jobs', str(jobs),
+           '--solver-seconds', str(solver_seconds)]
+    if cpus:
+        cmd += ['--cpus', str(cpus)]
+    if conflicts is not None:
+        cmd += ['--conflicts', str(conflicts)]
+    if not certified:
+        cmd.append('--no-cert')
+    else:
+        cmd.append('--aggregate')
+    rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
+    (base / (safe_id(case['id']) + '.log')).write_text(tail)
+    report = None
+    report_path = out / 'word-report.json'
+    if report_path.is_file():
         try:
-            payload = json.loads(status_path.read_text())
+            report = json.loads(report_path.read_text())
         except json.JSONDecodeError:
-            payload = None
-    return {'id': case['id'], 'rc': rc, 'timeout': timeout_hit, 'seconds': elapsed, 'status': payload}
+            report = None
+    if report is None:
+        ok = False
+    elif certified:
+        ok = bool(report.get('complete')) and (report.get('aggregate') or {}).get('status') == 'audited'
+    else:
+        ok = bool(report.get('complete'))
+    payload = {'word_report': report}
+    return {'id': case['id'], 'kind': 'word', 'rc': rc, 'timeout': timeout_hit,
+            'seconds': elapsed, 'status': payload, 'report': report,
+            'outcome': 'pass' if ok else 'fail'}
+
+def run_bridge_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
+    """Line C bridge: close a guard/edge route and audit the prefixed modules."""
+    cadical, extractor = _tools()
+    out = base / safe_id(case['id'])
+    search_out, root = out / 'search', out / 'root'
+    cmd = [sys.executable, str(SEARCH / 'run_search.py'), str(REPO / case['aig']),
+           '--a-width', str(case['a_width']), '--b-width', str(case['b_width']),
+           '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit']),
+           '--solver', str(cadical), '--affine-extractor', str(extractor),
+           '--model', case.get('model', 'auto'), '--jobs', str(jobs),
+           '--seconds', str(case.get('search_seconds', solver_seconds)), '--recovery-rounds', str(case.get('recovery_rounds', 4)),
+           '--refine-attempts', str(case.get('refine_attempts', 1)), '--external-only',
+           '--out', str(search_out)]
+    if conflicts is not None:
+        cmd += ['--conflicts', str(conflicts)]
+    rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
+    log = tail
+    status = _status(search_out)
+    screened = rc == 0 and (status or {}).get('external_terminal') == 'screened'
+    named = False
+    if screened:
+        prefix = case.get('module_prefix', 'Bit0')
+        prep = [sys.executable, str(SEARCH / 'prepare_lean.py'), str(REPO / case['aig']),
+                str(search_out), str(root), '--solver', str(cadical), '--module-prefix', prefix]
+        rc2, to2, sec2, tail2 = _exec(prep, timeout)
+        elapsed += sec2
+        timeout_hit = timeout_hit or to2
+        log += tail2
+        leaks = ('mp.namespace', 'mp.module_name', 'PFX', 'namespace {', 'AffinityEngine.{')
+        required = ('GuardBridge_*.lean', 'Select_*.lean', 'Bound_*.lean', 'CheckedEdge_*.lean')
+        named = rc2 == 0 and all(list((root / prefix).glob(p)) for p in required)
+        if named:
+            for path in (root / prefix).glob('*.lean'):
+                text = path.read_text()
+                if any(tok in text for tok in leaks) or f'AffinityEngine.{prefix}.' not in text:
+                    named = False
+                    break
+    (base / (safe_id(case['id']) + '.log')).write_text(log)
+    ok = screened and named
+    return {'id': case['id'], 'kind': 'bridge', 'rc': rc, 'timeout': timeout_hit,
+            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail'}
+
+def run_case(case, base, certified, jobs, solver_seconds, timeout, conflicts=None, cpus=0):
+    kind = case.get('kind', 'search')
+    if kind == 'word':
+        return run_word_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus)
+    if kind == 'assumed':
+        return run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus)
+    if kind == 'bridge':
+        return run_bridge_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus)
+    return run_search_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus)
 
 def l2_outcome(result):
     if result['timeout']:
         return 'timeout'
+    if 'outcome' in result:
+        return result['outcome']
     return 'pass' if (result['status'] or {}).get('external_terminal') == 'screened' else 'fail'
 
 def l3_outcome(result):
     if result['timeout']:
         return 'timeout'
+    if 'outcome' in result:
+        return result['outcome']
     return 'pass' if (result['status'] or {}).get('lean_end_to_end') == 'audited' else 'fail'
 
 def fmt(observed, expected):
@@ -253,7 +389,7 @@ def main():
             use_l3 = 'l3' in layers and (a.l3_all or case['l3']) and lean_ok
             if not ('l2' in layers or use_l3):
                 continue
-            result = run_case(case, base, no_cert=not use_l3, jobs=a.jobs,
+            result = run_case(case, base, certified=use_l3, jobs=a.jobs,
                               solver_seconds=solver_seconds, timeout=timeout, conflicts=a.conflicts,
                               cpus=a.cpus)
             l2 = l2_outcome(result)

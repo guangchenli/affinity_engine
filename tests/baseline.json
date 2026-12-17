@@ -4,6 +4,46 @@
       "expected": "pass",
       "l1": "pass"
     },
+    "assumed-simple-4x3-a0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 33.3,
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-4x3-a0-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 34.7,
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-4x3-b0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 37.1,
+      "tag": "assumed-bits"
+    },
+    "assumed-simple-8x8-a0": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 118.1,
+      "tag": "assumed-bits"
+    },
+    "bridge-radix8-area-high-b63": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 925.6999999999999,
+      "tag": "unsigned-bridge"
+    },
     "irr-and-16x16-b0": {
       "expected": "pass",
       "l2": "pass",
@@ -84,6 +124,38 @@
       "seconds": 10.2,
       "tag": "corpus-radix4"
     },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po16": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 99.5,
+      "tag": "signed-revsca-16bit"
+    },
+    "signed-bms_signed_multipliers_16bit-BP-AR-BL:po31": {
+      "expected": "fail",
+      "l2": "fail",
+      "l3": null,
+      "mode": "l2",
+      "seconds": 702.2,
+      "tag": "signed-revsca-budget"
+    },
+    "signed-genmul_4x4_signed:po4": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 38.3,
+      "tag": "signed-4x4"
+    },
+    "signed-genmul_4x4_signed:po7": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 52.9,
+      "tag": "signed-4x4"
+    },
     "simple-area-p27:po0": {
       "expected": "pass",
       "l2": "pass",
@@ -107,12 +179,108 @@
       "mode": "l3",
       "seconds": 92.4,
       "tag": "corpus-simple-golden"
+    },
+    "word-u-2x2-c3-full": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 108.1,
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c3-order": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 102.6,
+      "tag": "word-order"
+    },
+    "word-u-2x2-c3-partial": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 74.7,
+      "tag": "word-partial"
+    },
+    "word-u-2x2-c4-full": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 112.6,
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c4-order": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 108.1,
+      "tag": "word-order"
+    },
+    "word-u-2x2-c4-partial": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 75.9,
+      "tag": "word-partial"
+    },
+    "word-u-2x2-c5-full": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 145.0,
+      "tag": "word-mac"
+    },
+    "word-u-2x2-c5-order": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 153.2,
+      "tag": "word-order"
+    },
+    "word-u-2x2-c5-partial": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 113.1,
+      "tag": "word-partial"
+    },
+    "word-u-2x3-full": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 92.7,
+      "tag": "word-full"
+    },
+    "word-u-2x3-order": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 93.0,
+      "tag": "word-order"
+    },
+    "word-u-2x3-partial": {
+      "expected": "pass",
+      "l2": "pass",
+      "l3": "pass",
+      "mode": "l3",
+      "seconds": 67.2,
+      "tag": "word-partial"
     }
   },
-  "generated": "2026-12-10T15:00:27",
+  "generated": "2026-12-17T17:19:28",
   "last_expected": "fail",
-  "last_suite": "fast",
-  "solver_seconds": 8,
-  "timeout": 180,
+  "last_suite": "full",
+  "solver_seconds": 16,
+  "timeout": 1500,
   "version": 1
 }

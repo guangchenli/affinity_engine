@@ -43,3 +43,26 @@ Opt-in / line-scoped suites, each under `taskset -c 3`, `AFFINITY_ENGINE_CPUS=1`
 accumulation word, partial map (conjunction), and the wrong result-bit mapping
 (negative control). All green — no integration regression after the three-line
 merge.
+
+## Task 2 — regression catalog carries the three-line corpora
+
+`tests/regression.py` gains a `kind` field (default `search`, unchanged legacy
+behaviour). New runners: `word` (`run_word.py --aggregate`), `assumed` (line-B
+`run_with_lean.py --assume`, requires `scenario=B` + `lean_end_to_end=audited`),
+and `bridge` (line-C guard/edge route: `run_search.py --external-only` then
+`prepare_lean.py --module-prefix`, asserting the prefixed
+`GuardBridge/Select/Bound/CheckedEdge` modules exist with no leaked template
+tokens). Signed cases now pass `--signed-a/--signed-b` through the search runner.
+
+`tests/regression_cases.json` append-only additions: 12 `word` cases (fast:
+`word-u-2x3-full`, `word-u-2x2-c3-full`; full: the reordered/partial/MAC variants),
+4 `assumed` cases, 1 `bridge` case, and signed overrides
+(`signed-genmul_4x4_signed:po4|po7`, `signed-…16bit-BP-AR-BL:po16`; `po31` stays
+the expected-fail budget case). The unsigned-only signed-corpus default is left
+intact.
+
+`tests/baseline.json` now records: 6 fast additions, 10 full word cases,
+`assumed-simple-8x8-a0`, `signed-genmul_4x4:po7`, `signed-…16bit:po16`,
+`bridge-radix8-area-high-b63` (926 s), and the expected-fail
+`signed-…16bit:po31` (702 s, genuine `no_exact_carry_in_terminal_window`
+terminal — see Task 4).
