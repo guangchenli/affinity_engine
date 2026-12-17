@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Regression case catalog. 'expected' is the currently reproducible outcome at the tier's default budget: a string applies to every tier a case belongs to, an object maps tier -> outcome ('pass' closes, 'fail' does not within budget). Only 'pass' cases run by default; use --expected fail/all to exercise the rest. 'tiers' selects the suite a case belongs to; 'l3' opts a case into the full LRAT+Lean audit layer. 'corpora' sets per-corpus defaults (the signed corpus is expected to fail outright: signed A/B is not implemented, and it only samples product bits N..2N-1, which have no unsigned equivalent). M3 additions: 'kind' selects the runner ('search' default, plus 'word' for run_word aggregate, 'assumed' for the line-B conditional theorem, and 'bridge' for the prefixed guard/edge naming audit); signed overrides under corpus_overrides opt specific line-A 'signed-*' cases into the pass set (the unsigned-only signed-corpus default still applies to the rest).",
+  "note": "Regression case catalog. 'expected' is the currently reproducible outcome at the tier's default budget: a string applies to every tier a case belongs to, an object maps tier -> outcome ('pass' closes, 'fail' does not within budget). Only 'pass' cases run by default; use --expected fail/all to exercise the rest. 'tiers' selects the suite a case belongs to; 'l3' opts a case into the full LRAT+Lean audit layer. 'corpora' sets per-corpus defaults (signed A/B itself is implemented; the signed_multipliers corpus default stays 'fail' because its cases sample product bits N..2N-1 with no per-case override, while the corpus_overrides below opt the audited signed cases into the pass set). M3 additions: 'kind' selects the runner ('search' default, plus 'word' for run_word aggregate, 'assumed' for the line-B conditional theorem, and 'bridge' for the prefixed guard/edge naming audit); signed overrides under corpus_overrides opt specific line-A 'signed-*' cases into the pass set. M4 additions: 'm4_partitions' registers the necessary signed-MAC / signed fixed-sparse / conditional-signed / integer-signed partitions; each entry is included only when its AIG exists (the three implementation lines land new corpora through this section) and its 'flip_when' names the PR that turns the expectation to pass. regression.py records 'closure' for compatibility plus the independent search_outcome / proof_outcome / failure_stage / failure_reason dimensions and the budget metadata (conflicts, solver-seconds, cpus, environment).",
   "irregular": [
     {
       "id": "irr-simple-1x1-b0",
@@ -996,5 +996,72 @@
       "expected": "pass",
       "tag": "signed-revsca-16bit"
     }
-  }
+  },
+  "m4_partitions": [
+    {
+      "id": "signed-mac-4x4-c8:po8",
+      "kind": "search",
+      "aig": "examples/signed_mac/signed-mac-4x4-c8.aig",
+      "a_width": 4, "b_width": 4, "c_width": 8, "output_index": 8, "product_bit": 8,
+      "model": "simple", "tiers": ["fast", "full"], "l3": true,
+      "expected": "fail", "requires": "signed_addend_C", "flip_when": "P2",
+      "tag": "m4-signed-mac",
+      "note": "signed A/B with a signed/unsigned addend C: needs the cross term 2^(na+nb) s_a s_b and the wide-result semantic bridge."
+    },
+    {
+      "id": "signed-mac-wide-radix4-4x4-c4:po8",
+      "kind": "search",
+      "aig": "examples/signed_mac/signed-mac-wide-radix4-4x4-c4.aig",
+      "a_width": 4, "b_width": 4, "c_width": 4, "output_index": 8, "product_bit": 8,
+      "model": "radix4", "tiers": ["full"], "l3": true,
+      "expected": "fail", "requires": "signed_addend_C", "flip_when": "P2",
+      "tag": "m4-signed-mac-booth",
+      "note": "Booth route for the signed MAC cross term; c_width < na+nb keeps the sign extension."
+    },
+    {
+      "id": "fixed-signed-mac-8x8-a0-c8:po16",
+      "kind": "search",
+      "aig": "examples/signed_fixed/fixed-signed-mac-8x8-a0-c8.aig",
+      "input_spec": "examples/signed_fixed/spec-fixed-signed-mac-8x8-a0-c8.json",
+      "model": "simple", "tiers": ["full"], "l3": true,
+      "expected": "fail", "requires": "signed_fixed_sparse", "flip_when": "P3",
+      "tag": "m4-signed-fixed",
+      "note": "fixed/sparse operand layout under signed MAC; requires the layout guard removal plus a per-model audit (not a bare guard delete)."
+    },
+    {
+      "id": "assumed-signed-4x3-a0",
+      "kind": "assumed",
+      "aig": "examples/assumed_bits/assumed-signed-4x3-a0.aig",
+      "a_width": 4, "b_width": 3, "output_index": 0, "product_bit": 5,
+      "model": "simple", "assume": ["a:0=0"],
+      "tiers": ["full"], "l3": true,
+      "expected": "fail", "requires": "signed_assume", "flip_when": "P4",
+      "tag": "m4-signed-assumed",
+      "note": "conditional signed theorem: the transfer RHS must read the original signed A/B/C semantics, with a good-outer counterexample."
+    },
+    {
+      "id": "word-signed-2x3-full",
+      "kind": "word",
+      "aig": "examples/word_signed/word-signed-2x3-full.aig",
+      "word_spec": "examples/word_signed/word-signed-2x3-full.spec.json",
+      "model": "auto", "tiers": ["full"], "l3": true,
+      "expected": "fail", "requires": "signed_word", "flip_when": "P5",
+      "tag": "m4-signed-word",
+      "note": "whole-word signed product aggregation via resultNat; partial maps stay conjunction only."
+    },
+    {
+      "id": "word-signed-mac-2x2-c4-full",
+      "kind": "word",
+      "aig": "examples/word_signed/word-signed-mac-2x2-c4-full.aig",
+      "word_spec": "examples/word_signed/word-signed-mac-2x2-c4-full.spec.json",
+      "model": "auto", "tiers": ["full"], "l3": true,
+      "expected": "fail", "requires": "signed_word", "flip_when": "P5",
+      "tag": "m4-signed-word-mac",
+      "note": "signed whole-word MAC/acc: next_acc = A*B + acc_current with no temporal quantifier."
+    }
+  ],
+  "exclusions": [
+    {"scope": "conditional word (multi-PO under assume)", "reason": "deferred in M4; must be rejected at the entry point, never downgraded to an unconditional aggregate"},
+    {"scope": "radix4_mux/radix8_mux *-high", "reason": "expected fail in M3 (mux models out of scope for the retained-output certificate)"}
+  ]
 }

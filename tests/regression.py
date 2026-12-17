@@ -85,6 +85,23 @@ def build_cases(mode):
     for cid in catalog.get('corpus_hard', []):
         if cid in cases:
             cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'hard'})
+    # M4 necessary-combination partitions: registered here, but a case is only
+    # materialised once the three implementation lines have landed its corpus
+    # (the AIG, and any word spec, must exist). Until then it is excluded, not
+    # silently dropped, and its expected value stays 'fail'.
+    for entry in catalog.get('m4_partitions', []):
+        if entry['id'] in cases:
+            continue
+        aig = REPO / entry.get('aig', '')
+        if not entry.get('aig') or not aig.is_file():
+            continue
+        word_spec = entry.get('word_spec')
+        if word_spec and not (REPO / word_spec).is_file():
+            continue
+        input_spec = entry.get('input_spec')
+        if input_spec and not (REPO / input_spec).is_file():
+            continue
+        cases[entry['id']] = dict(entry)
     return [c for c in cases.values() if mode in c['tiers']]
 
 def expected_for(case, mode):
@@ -174,24 +191,119 @@ def _lean_seconds(status):
     return round(sum(values), 3) if values else None
 
 def classify(result):
-    """Closure class for a run: closed / terminal / budget / search."""
+    """Closure class for a run: closed / terminal / budget / search (compat)."""
+    return classify_full(None, result, result.get('mode') == 'l3')['closure']
+
+
+SEARCH_OUTCOMES = ('screened', 'unclosed', 'timeout', 'unsupported', 'tool_error', 'not_run')
+PROOF_OUTCOMES = ('audited', 'audit_failed', 'solver_only', 'none', 'timeout', 'tool_error')
+
+
+def _tail(result):
+    return result.get('tail') or ''
+
+
+def search_outcome(result):
+    """Search-layer outcome: screened / unclosed / timeout / unsupported / tool_error."""
     if result.get('timeout'):
-        return 'budget'
-    if result.get('outcome') == 'pass':
-        return 'closed'
-    if result.get('kind', 'search') == 'word':
-        return 'search'
+        return 'timeout'
+    kind = result.get('kind', 'search')
     status = result.get('status') or {}
-    if status.get('external_terminal') == 'screened':
-        return 'closed'
+    if kind == 'word':
+        report = result.get('report') or {}
+        return 'screened' if report.get('complete') else 'unclosed'
+    if kind == 'assumed':
+        if result.get('outcome') == 'pass' or status.get('external_terminal') == 'screened':
+            return 'screened'
+        if status.get('external_terminal') == 'conditional_frontend_only':
+            return 'screened' if status.get('cofactor_terminal') == 'screened' else 'unclosed'
+        return 'unclosed'
+    if kind == 'bridge':
+        return 'screened' if result.get('outcome') == 'pass' else 'unclosed'
+    external = status.get('external_terminal')
+    if external == 'screened':
+        return 'screened'
+    if external == 'error':
+        return 'tool_error'
+    if external in ('unclosed', 'no_certified_exact_terminal_carry', 'no_exact_carry_in_terminal_window'):
+        return 'unclosed'
+    if not status and result.get('rc') not in (None, 0):
+        low = _tail(result).lower()
+        if any(token in low for token in ('unsupported', 'does not support', 'expected', 'cannot be combined')):
+            return 'unsupported'
+        return 'tool_error'
+    return 'unclosed'
+
+
+def proof_outcome(result, use_l3):
+    """Proof-layer outcome, kept separate from the search screen."""
+    if result.get('timeout'):
+        return 'timeout'
+    kind = result.get('kind', 'search')
+    status = result.get('status') or {}
+    if kind == 'word':
+        report = result.get('report') or {}
+        aggregate = report.get('aggregate') or {}
+        if not report.get('complete'):
+            return 'none'
+        if not use_l3:
+            return 'solver_only'
+        return 'audited' if aggregate.get('status') == 'audited' else 'audit_failed'
+    if not use_l3:
+        return 'solver_only' if search_outcome(result) == 'screened' else 'none'
+    lean = status.get('lean_end_to_end')
+    if lean == 'audited':
+        return 'audited'
+    if lean == 'failed':
+        return 'audit_failed'
+    return 'none'
+
+
+def failure_info(result, search, proof):
+    """(stage, reason) for a run that did not reach an independent audit."""
+    status = result.get('status') or {}
+    if search == 'screened' and proof in ('audited', 'solver_only'):
+        return None, None
+    if search == 'unsupported':
+        return 'spec', 'rejected at the specification layer'
+    if result.get('timeout') or search == 'timeout':
+        return 'search', 'wall-clock timeout'
     if status.get('terminal_reason'):
-        return 'terminal'
+        return 'terminal', str(status['terminal_reason'])
     attempts = status.get('attempts') or []
     if any('counterexample' in str(a.get('status', '')) for a in attempts if isinstance(a, dict)):
-        return 'terminal'
-    return 'search'
+        return 'terminal', 'counterexample'
+    if result.get('kind') == 'word':
+        report = result.get('report') or {}
+        aggregate = report.get('aggregate') or {}
+        if aggregate.get('status') in ('failed', 'emit_failed'):
+            return 'aggregate', str(aggregate.get('status'))
+    if proof == 'audit_failed':
+        return 'lean', 'the independent Lean audit did not close'
+    if search == 'unclosed':
+        return 'search', 'no closed search within budget'
+    if search == 'tool_error':
+        return 'certify', 'tool error during the run'
+    return None, None
 
-def case_meta(case, result, solver_seconds, conflicts, recovery_rounds):
+
+def classify_full(case, result, use_l3):
+    """All closure dimensions: compat ``closure`` plus the independent outcomes."""
+    search = search_outcome(result)
+    proof = proof_outcome(result, use_l3)
+    stage, reason = failure_info(result, search, proof)
+    if search == 'screened':
+        closure = 'closed'
+    elif search == 'timeout':
+        closure = 'budget'
+    elif search == 'unclosed':
+        closure = 'terminal' if stage == 'terminal' else 'search'
+    else:
+        closure = 'search'
+    return {'closure': closure, 'search_outcome': search, 'proof_outcome': proof,
+            'failure_stage': stage, 'failure_reason': reason}
+
+def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=None, jobs=None):
     """Deterministic budget metadata recorded alongside each baseline entry."""
     status = result.get('status') or {}
     bit, model = case.get('product_bit'), case.get('model')
@@ -207,6 +319,7 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds):
         conflicts = budget.get('conflicts', conflicts)
         solver_seconds = budget.get('solver_seconds', solver_seconds)
         recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
+        cpus = budget.get('cpus', cpus)
     else:
         model = status.get('model', model)
         cert_mode = status.get('cert_mode', cert_mode)
@@ -214,11 +327,45 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds):
         lean_seconds = _lean_seconds(status)
     return {'bit': bit, 'model': model, 'cert_mode': cert_mode, 'conflicts': conflicts,
             'solver_seconds': solver_seconds, 'recovery_rounds': recovery_rounds,
+            'jobs': jobs, 'cpus': cpus,
             'search_seconds': search_seconds, 'lean_seconds': lean_seconds}
 
 def _sum_seconds(bits, field):
     values = [b.get(field) for b in (bits or []) if isinstance(b.get(field), (int, float))]
     return round(sum(values), 3) if values else None
+
+def environment_info():
+    """Reproducible machine/toolchain record written with a baseline snapshot.
+
+    The budgets are the ones the coordinator froze for the Python baseline; the
+    versions are captured so a later run can tell a semantics change from a
+    toolchain change.
+    """
+    import platform
+    info = {'python': sys.version.split()[0],
+            'platform': platform.platform(),
+            'machine': platform.machine(),
+            'os': platform.system(),
+            'cpu_count': os.cpu_count(),
+            'cadical': os.environ.get('CADICAL') or shutil.which('cadical'),
+            'lean': os.environ.get('LEAN') or shutil.which('lean'),
+            'pythonpath': os.environ.get('PYTHONPATH'),
+            'pac_sat_lean_dir': os.environ.get('PAC_SAT_LEAN_DIR'),
+            'affinity_engine_cpus': os.environ.get('AFFINITY_ENGINE_CPUS'),
+            'threads': {k: os.environ.get(k) for k in
+                        ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS')}}
+    try:
+        proc = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=str(REPO),
+                              capture_output=True, text=True)
+        info['source_sha'] = proc.stdout.strip() or None
+    except Exception:
+        info['source_sha'] = None
+    try:
+        info['ram_kib'] = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') // 1024
+    except (ValueError, OSError, AttributeError):
+        info['ram_kib'] = None
+    return info
+
 
 def summarise(baseline):
     classes = ('closed', 'terminal', 'budget', 'search')
@@ -229,6 +376,15 @@ def summarise(baseline):
         closure = rec.get('closure') or ('closed' if rec.get('l2') == 'pass' else 'search')
         by.setdefault(closure, []).append(cid)
     return by
+
+def _dim_counts(baseline, dim):
+    counts = {}
+    for cid, rec in baseline.items() if isinstance(baseline, dict) else []:
+        if cid == '__unit__':
+            continue
+        counts[rec.get(dim) or 'unknown'] = counts.get(rec.get(dim) or 'unknown', 0) + 1
+    return counts
+
 
 def print_summary():
     if not BASELINE.is_file():
@@ -241,7 +397,14 @@ def print_summary():
     print(f'[baseline-summary] {total} classified case(s); generated {doc.get("generated")}', flush=True)
     for closure in ('closed', 'terminal', 'budget', 'search'):
         cases = by.get(closure, [])
-        print(f'  {closure:9s} {len(cases):3d}: ' + ', '.join(cases), flush=True)
+        print(f'  closure {closure:9s} {len(cases):3d}: ' + ', '.join(cases), flush=True)
+    for dim in ('search_outcome', 'proof_outcome', 'failure_stage'):
+        counts = _dim_counts(baseline, dim)
+        print(f'  {dim:13s} ' + ' '.join(f'{k}={v}' for k, v in sorted(counts.items())), flush=True)
+    env = doc.get('environment') or {}
+    if env:
+        print(f'  env source_sha={env.get("source_sha")} python={env.get("python")} '
+              f'cadical={env.get("cadical")}', flush=True)
     return 0
 
 
@@ -270,7 +433,7 @@ def run_search_case(case, base, certified, jobs, solver_seconds, timeout, confli
     rc, timeout_hit, elapsed, tail = _exec(cmd, timeout)
     (base / (safe_id(case['id']) + '.log')).write_text(tail)
     return {'id': case['id'], 'kind': 'search', 'rc': rc, 'timeout': timeout_hit,
-            'seconds': elapsed, 'status': _status(out) or _status(out / 'search')}
+            'seconds': elapsed, 'status': _status(out) or _status(out / 'search'), 'tail': tail}
 
 def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     """Line B: cofactor the assumed inputs and prove ``good -> PO = bit``."""
@@ -299,7 +462,7 @@ def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, confl
     else:
         ok = rc == 0 and (status or {}).get('external_terminal') == 'screened'
     return {'id': case['id'], 'kind': 'assumed', 'rc': rc, 'timeout': timeout_hit,
-            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail'}
+            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail', 'tail': tail}
 
 def run_word_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     """Line C: prove every result bit of a multi-output word and aggregate."""
@@ -334,7 +497,7 @@ def run_word_case(case, base, certified, jobs, solver_seconds, timeout, conflict
     payload = {'word_report': report}
     return {'id': case['id'], 'kind': 'word', 'rc': rc, 'timeout': timeout_hit,
             'seconds': elapsed, 'status': payload, 'report': report,
-            'outcome': 'pass' if ok else 'fail'}
+            'outcome': 'pass' if ok else 'fail', 'tail': tail}
 
 def run_bridge_case(case, base, certified, jobs, solver_seconds, timeout, conflicts, cpus):
     """Line C bridge: close a guard/edge route and audit the prefixed modules."""
@@ -376,7 +539,7 @@ def run_bridge_case(case, base, certified, jobs, solver_seconds, timeout, confli
     (base / (safe_id(case['id']) + '.log')).write_text(log)
     ok = screened and named
     return {'id': case['id'], 'kind': 'bridge', 'rc': rc, 'timeout': timeout_hit,
-            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail'}
+            'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail', 'tail': log}
 
 def run_case(case, base, certified, jobs, solver_seconds, timeout, conflicts=None, cpus=0):
     kind = case.get('kind', 'search')
@@ -493,10 +656,11 @@ def main():
             rec = {'expected': expected, 'l2': l2, 'l3': l3,
                    'seconds': result['seconds'], 'tag': case['tag'],
                    'mode': 'l3' if use_l3 else 'l2',
-                   'closure': classify(result),
+                   **classify_full(case, result, use_l3),
                    'meta': case_meta(case, result, solver_seconds,
                                      a.conflicts if a.conflicts is not None else 5000000,
-                                     case.get('recovery_rounds', 4))}
+                                     case.get('recovery_rounds', 4),
+                                     cpus=a.cpus or None, jobs=a.jobs)}
             records[case['id']] = rec
             bad = expected == 'pass' and (l2 != 'pass' or (use_l3 and l3 != 'pass'))
             if expected == 'fail' and (l2 == 'pass' or (use_l3 and l3 == 'pass')):
@@ -540,13 +704,22 @@ def main():
         baseline.update({cid: rec for cid, rec in records.items()})
         doc = {'version': 1, 'generated': datetime.now().isoformat(timespec='seconds'),
                'last_suite': a.mode, 'last_expected': a.expected, 'solver_seconds': solver_seconds,
-               'timeout': timeout, 'cases': baseline}
+               'timeout': timeout, 'conflicts': a.conflicts, 'cpus': a.cpus, 'jobs': a.jobs,
+               'environment': environment_info(), 'cases': baseline}
         BASELINE.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
         print(f'[baseline] wrote {BASELINE}')
         by = summarise(baseline)
         summary = {'version': 1, 'generated': doc['generated'],
                    'counts': {closure: len(cases) for closure, cases in by.items()},
+                   'search_outcome': _dim_counts(baseline, 'search_outcome'),
+                   'proof_outcome': _dim_counts(baseline, 'proof_outcome'),
+                   'failure_stage': _dim_counts(baseline, 'failure_stage'),
+                   'environment': doc['environment'],
                    'cases': {cid: {'closure': rec.get('closure'),
+                                   'search_outcome': rec.get('search_outcome'),
+                                   'proof_outcome': rec.get('proof_outcome'),
+                                   'failure_stage': rec.get('failure_stage'),
+                                   'failure_reason': rec.get('failure_reason'),
                                    'tag': rec.get('tag'),
                                    'meta': rec.get('meta')}
                              for cid, rec in sorted(baseline.items()) if cid != '__unit__'}}

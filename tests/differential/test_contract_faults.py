@@ -232,5 +232,64 @@ class SyntheticFaults(_FaultMixin):
         self.assert_rejected('word-aggregate-manifest', bad, 'per-bit identity', word_spec=ws)
 
 
+class SemanticFaultMatrixTest(_FaultMixin):
+    """Identity-level faults from plan section 10.2 (each with a positive control).
+
+    These are the semantic mutations that a structural schema alone cannot catch:
+    a wrong signedness, a flipped fixed bit, a moved addend PI, a changed
+    assumption/cofactor hash, or a mixed resume specification must all be
+    distinguishable from the clean artifact.
+    """
+
+    def test_wrong_signedness_changes_identity(self):
+        from input_spec import mac_signed, mac_unsigned
+        unsigned = mac_unsigned(4, 4, 8, 0, 0)
+        self.assert_accepted('input-spec', unsigned.obj(), 'clean')
+        signed = mac_signed(4, 4, 8, True, True, 0, 0)
+        self.assertNotEqual(unsigned.spec_sha256(), signed.spec_sha256())
+        V.validate_assumed_spec  # noqa: B018 - keep the validator import exercised
+
+    def test_fixed_bit_flip_changes_identity(self):
+        from input_spec import fixed_unsigned
+        a = fixed_unsigned(4, 3, ['a:0=0'], None, 5, 5, 'keep')
+        b = fixed_unsigned(4, 3, ['a:0=1'], None, 5, 5, 'keep')
+        self.assert_accepted('input-spec', a.obj(), 'clean')
+        self.assertNotEqual(a.spec_sha256(), b.spec_sha256())
+
+    def test_addend_pi_move_changes_identity(self):
+        from input_spec import BitSource, InputSpec, Operand
+        a = Operand.contiguous(2, False, 0)
+        b = Operand.contiguous(2, False, 2)
+        c1 = Operand(2, False, (BitSource.pi(4), BitSource.pi(5)))
+        c2 = Operand(2, False, (BitSource.pi(4), BitSource.pi(6)))
+        self.assertNotEqual(InputSpec(a, b, c1, 4, 0, 0).spec_sha256(),
+                            InputSpec(a, b, c2, 4, 0, 0).spec_sha256())
+
+    def test_assumption_and_cofactor_hash_tamper(self):
+        from input_spec import legacy_unsigned
+        base = legacy_unsigned(4, 3, 5, 0)
+        clean = {'base': base.obj(), 'picks': [['a', 0, 0]],
+                 'raw_sha256': 'a' * 64, 'cofactor_sha256': 'b' * 64}
+        self.assert_accepted('assumed-spec', clean, 'clean')
+        for field in ('raw_sha256', 'cofactor_sha256'):
+            bad = copy.deepcopy(clean)
+            bad[field] = 'z' * 64
+            with self.assertRaises(V.ContractError):
+                V.validate_document('assumed-spec', bad)
+
+    def test_resume_spec_mixing_is_rejected(self):
+        from input_spec import identity_matches, legacy_unsigned, proof_identity
+        raw = 'a' * 64
+        saved = proof_identity(raw, legacy_unsigned(16, 16, 30, 0))
+        self.assertTrue(identity_matches(saved, raw, legacy_unsigned(16, 16, 30, 0)))
+        self.assertFalse(identity_matches(saved, raw, legacy_unsigned(16, 16, 29, 0)))
+        self.assertFalse(identity_matches(saved, 'b' * 64, legacy_unsigned(16, 16, 30, 0)))
+
+    def test_prefix_mixing_is_distinguishable(self):
+        import module_prefix as mp
+        self.assertEqual(mp.module_name('End2End', 'Bit3'), 'Bit3.End2End')
+        self.assertNotEqual(mp.namespace('End2End', 'Bit3'), mp.namespace('End2End', 'Bit4'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -46,6 +46,19 @@ class IdentityDistinctionTest(unittest.TestCase):
         self.assertNotEqual(saved['spec_sha256'], proof_identity(RAW, signed)['spec_sha256'])
         self.assertFalse(identity_matches(saved, RAW, signed))
 
+    def test_signed_addend_and_signed_mac_change_the_identity(self):
+        # M4 P7: a signed addend C (C-only signed) and a signed MAC must never
+        # compare equal to the unsigned MAC of the same widths.
+        from input_spec import mac_signed, mac_unsigned
+        unsigned = mac_unsigned(4, 4, 4, 0, 0)
+        c_signed = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
+        signed_mac = mac_signed(4, 4, 4, True, True, 0, 0)
+        hashes = {s.spec_sha256() for s in (unsigned, c_signed, signed_mac)}
+        self.assertEqual(len(hashes), 3)
+        saved = proof_identity(RAW, unsigned)
+        self.assertFalse(identity_matches(saved, RAW, c_signed))
+        self.assertFalse(identity_matches(saved, RAW, signed_mac))
+
 
 class ResumeRejectionTest(unittest.TestCase):
     def test_matching_identity_is_accepted(self):
