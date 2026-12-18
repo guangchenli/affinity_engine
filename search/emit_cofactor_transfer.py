@@ -253,6 +253,7 @@ def _addend_wordof(inp, name, cof, _prefix):
     nc = c.width
     cnat = f'{inp}.cNat'
     csign = c.pu_literal(nc - 1) if c.signed else None
+    const_sign = bool(c.signed) and c.bits[nc - 1].kind == 'const'
     rhs = (f'(wordOf i {cnat} : Int) - (2:Int)^{nc} * bi (F.denote i {csign})'
            if c.signed else f'(wordOf i {cnat} : Int)')
     lines = [f'private theorem {name} (i : Nat → Bool) :',
@@ -268,6 +269,10 @@ def _addend_wordof(inp, name, cof, _prefix):
                  f'(wordOf_wh i {cnat}).symm]')
     if c.signed:
         lines.append('  simp only [eval, valuation, bi, pow_zero, one_mul, Int.ofNat_eq_natCast]')
+        if const_sign:
+            # A constant C sign literal (0/1) is folded into ``cLinear`` (line A3);
+            # reduce the constant ``bi (F.denote i {0,1})`` to 0/1 here.
+            lines.append('  simp only [Aig.denote_zero, Aig.denote_one, bitN]')
         lines.append('  try (norm_num <;> ring)')
     else:
         lines.append('  try (simp only [Int.ofNat_eq_natCast])')

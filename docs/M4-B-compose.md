@@ -64,10 +64,8 @@ mixing, non-empty prefix, and the signed×assume refusal.
 ## Deferred (precise refusals, not sampling)
 
 - **signed × assume × MAC** conditional top: **delivered** for signed mult/mac,
-  sign-bit assume, mixed signedness and C ordinary-bit assume; a C **sign** bit
-  fixed to a constant is blocked by a line-A `signed_addend_terms`/`cLinear`
-  normal-form gap (see the P4 delivered section); operand-role `swap=True` was
-  not selected by any signed search so it is unexercised.
+  sign-bit assume, mixed signedness, C ordinary/sign bit assume, and signed
+  `swap=True` (see the P4 delivered section).  Nothing here is deferred.
 - **fixed/sparse original layouts** under `--assume` (`--fixed` + `--assume`):
   refused (contiguity guard kept).
 - **cross-model signed** aggregation: refused by `emit_word_aggregate` (uniform
@@ -130,29 +128,26 @@ conditional in `emit_cofactor_transfer.py::_signed_top`:
   --signed-a/--signed-b` guard are removed (coordination-marked lines).
 
 **Audited (G4):** signed `multAssuming` (both-signed, A-signed-only, B-signed-only),
-sign-bit assume `a:1=0`/`a:1=1`, signed `macAssuming` (signed C), and a MAC C ordinary
-bit assume (`c:0`), each `independently_audited` (no `sorryAx`; axioms are the
-established `native_decide` set plus propext/Classical.choice/Quot.sound).  Negative:
-signed wrong assumption stays unclosed; signing an unsigned netlist is not silently
-proven.  Opt-in `AE_SIGNED_ASSUME=1`
-(`tests/test_conditional_end_to_end.py::test_signed_*`).
+sign-bit assume `a:1=0`/`a:1=1`, signed `macAssuming` (signed C), a MAC C ordinary bit
+assume (`c:0=0`/`c:0=1`), a MAC C **sign** bit assume (`c:1=0`/`c:1=1`), and a signed
+**swap=True** conditional (A wide / B narrow, `--model radix4`), each
+`independently_audited` (no `sorryAx`; axioms are the established `native_decide` set
+plus propext/Classical.choice/Quot.sound).  Negative: signed wrong assumption stays
+unclosed; signing an unsigned netlist is not silently proven.  Opt-in
+`AE_SIGNED_ASSUME=1` (`tests/test_conditional_end_to_end.py::test_signed_*`).
 
-**Remaining line-A gap (reported, not fixed here):** a C **sign bit fixed to a
-constant** (`--assume c:1=0` / `c:1=1`) fails the cofactor's own unconditional
-`InputSpec.spliceMod` (`native_decide` says `canonicalModulo (2^4) (wpLinear start) =
-canonicalModulo (2^4) full` is false): the search frontier's C tokenization
-(`input_spec.signed_addend_terms`, which encodes the sign via `sign_lit ^ 1` and a
-margin) and `emit_math_join`'s `cLinear` (`(csign, −2^nc)`) are value-equal mod `2^W`
-but not the same *normal form* when the sign literal is a constant.  Minimal repro:
-signed `mac_signed(2,2,2,True,True,3,0,signed_c=True)` poisoned with `a:0`,
-`--assume a:0=0 --assume c:1=1`.  (For a PI sign literal — plain `--assume a:0=0` —
-the two token lists do agree, which is why the unaudited-C-sign case passes.)
+**Constant C sign (closed):** after line A3 (`bcfc795`) folds a constant C sign into
+`cLinear` (`(0, -2^nc)` for a constant 1, `(0,0)` for a constant 0, aligning with
+`signed_addend_terms`), line B's `_addend_wordof` reduces the constant `bi (F.denote i
+{0,1})` (guarded on the C sign **BitSource kind** `== 'const'`, not on `csign in (0,1)`);
+the non-const sign path is byte-identical.  `--assume a:0=0 --assume c:1=0` and
+`c:1=1` both `independently_audited`.
 
-**Not demonstrated:** operand-role `swap=True`.  The search picks
-`swap_operands=False` for every signed probe tried (`simple`/`radix2/4/8`, several
-widths), so no swap=True signed conditional exists to audit; the emitter handles swap
-via `operand_roles(base, swap)`/`operand_roles(cof, swap)` and is exercised only on
-the `swap=False` path.  Coordinator to decide whether a forced-swap case is needed.
+**Signed swap (audited):** line A3's signed-swap search fix lets a signed Booth search
+select `swap_operands=True` (`signed_mult(4,1,…)` with `--model radix4`).  The
+conditional top transports the exchanged recoder/data roles via
+`operand_roles(base, swap)`/`operand_roles(cof, swap)`; the test asserts
+`summary['swap_operands']` is true and the top is `independently_audited`.
 
 Reused as-is (line A, not modified): `SignedArithmetic`, `BoothArithmetic`,
 `emit_booth_math.py`, `emit_math_join.py`, `input_spec.py`, `prepare_lean.py`, `booth_*`.
@@ -206,6 +201,8 @@ All full-word cases are exercised by
   `propext/Classical.choice/Quot.sound`); prefixed conditional audits.
 - Signed conditional audits (`AE_SIGNED_ASSUME=1`): signed `multAssuming`
   (both-signed / A-only / B-only), sign-bit `a:1=0`/`a:1=1`, signed
-  `macAssuming`, MAC `c:0` assume; negative signed assumption unclosed.
-- Fast suite green (293 OK, skipped=21; the opt-in signed audits and word
+  `macAssuming`, MAC `c:0=0`/`c:0=1` and C sign `c:1=0`/`c:1=1` assumes,
+  signed `swap=True` (`multAssuming`, `summary['swap_operands']=true`); negative
+  signed assumption unclosed.
+- Fast suite green (294 OK, skipped=22; the opt-in signed audits and word
   E2E/bridge tests are the skipped set).

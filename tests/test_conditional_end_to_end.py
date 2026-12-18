@@ -138,6 +138,18 @@ def scenario_b_signed_mac_raw(folder, poison=pi_literal(0)):
     return path
 
 
+def scenario_b_signed_swap_raw(folder):
+    """A signed ``A*B`` (A wide, B narrow) whose Booth search selects ``swap=True``."""
+    from input_spec import signed_mult
+    spec = signed_mult(4, 1, True, True, 4, 0)
+    b = Builder(5)
+    rows = make_rows(b, spec, False, (), 'simple')
+    outputs = reference(b, spec, rows, spec.result_width, {}, 'simple', False)
+    path = Path(folder) / 'scenario-b-signed-swap.aig'
+    path.write_bytes(b.encode([b.lxor(outputs[4], pi_literal(0))]))
+    return path
+
+
 def cofactor_of(raw, values):
     n, gates, outputs = read(raw)
     return cofactor.cofactor_aig_bytes(n, gates, outputs, values)
@@ -387,19 +399,41 @@ class ConditionalEndToEndTest(unittest.TestCase):
     @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
                          'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
     def test_signed_mac_c_bit_assuming_audits(self):
+        for cbit in ('c:0=0', 'c:0=1', 'c:1=0', 'c:1=1'):
+            with self.subTest(c=cbit):
+                with TemporaryDirectory(dir='/tmp') as d:
+                    aig = scenario_b_signed_mac_raw(d)
+                    out = Path(d) / 'out'
+                    p = run_cli([aig, '--a-width', '2', '--b-width', '2', '--c-width', '2',
+                                 '--product-bit', str(SIGNED_MAC_BIT), '--output-index', '0',
+                                 '--model', 'simple', '--recovery-rounds', '0',
+                                 '--jobs', '1', '--cpus', '1',
+                                 '--signed-a', '--signed-b', '--signed-c',
+                                 '--assume', 'a:0=0', '--assume', cbit, '--out', out],
+                                env=LEAN_PATHS)
+                    self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+                    status = json.loads((out / 'status.json').read_text())
+                    self.assertEqual(status['lean_end_to_end'], 'audited')
+                    self.assertTrue(status['audit_theorem'].endswith('macAssuming'))
+
+    @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
+                         'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
+    def test_signed_conditional_swap_audits(self):
+        # A wide, B narrow: the signed Booth search selects swap=True; the
+        # conditional top must transport the exchanged recoder/data roles.
         with TemporaryDirectory(dir='/tmp') as d:
-            aig = scenario_b_signed_mac_raw(d)
+            aig = scenario_b_signed_swap_raw(d)
             out = Path(d) / 'out'
-            p = run_cli([aig, '--a-width', '2', '--b-width', '2', '--c-width', '2',
-                         '--product-bit', str(SIGNED_MAC_BIT), '--output-index', '0',
-                         '--model', 'simple', '--recovery-rounds', '0',
-                         '--jobs', '1', '--cpus', '1',
-                         '--signed-a', '--signed-b', '--signed-c',
-                         '--assume', 'a:0=0', '--assume', 'c:0=0', '--out', out], env=LEAN_PATHS)
+            p = run_cli([aig, '--a-width', '4', '--b-width', '1', '--product-bit', '4',
+                         '--output-index', '0', '--model', 'radix4', '--recovery-rounds', '0',
+                         '--jobs', '1', '--cpus', '1', '--signed-a', '--signed-b',
+                         '--assume', 'a:0=0', '--out', out], env=LEAN_PATHS)
             self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            summary = json.loads((out / 'search' / 'frontier' / 'summary.json').read_text())
+            self.assertTrue(summary['swap_operands'], 'the signed search must select swap=True')
             status = json.loads((out / 'status.json').read_text())
             self.assertEqual(status['lean_end_to_end'], 'audited')
-            self.assertTrue(status['audit_theorem'].endswith('macAssuming'))
+            self.assertTrue(status['audit_theorem'].endswith('multAssuming'))
 
     def test_signed_wrong_assumption_is_rejected(self):
         with TemporaryDirectory(dir='/tmp') as d:
