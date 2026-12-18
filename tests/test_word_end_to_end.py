@@ -57,11 +57,13 @@ class WordEndToEndTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(getattr(cls, 'base', ''), ignore_errors=True)
 
-    def run_word(self, aig, spec, name, aggregate=True, timeout=3600):
+    def run_word(self, aig, spec, name, aggregate=True, timeout=3600, model=None):
         out = self.base / name
         cmd = [sys.executable, str(SEARCH / 'run_word.py'), str(aig), str(spec),
                '--out', str(out), '--solver-seconds', '16', '--lean-seconds', '225',
                '--jobs', '1', '--cpus', str(cpus())]
+        if model:
+            cmd += ['--model', model]
         if aggregate:
             cmd.append('--aggregate')
         proc = subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True, timeout=timeout)
@@ -96,6 +98,32 @@ class WordEndToEndTest(unittest.TestCase):
 
     def test_partial_map_is_a_conjunction(self):
         proc, report = self.run_word(WORD / 'word-u-2x3-partial.aig', WORD / 'word-u-2x3-partial.spec.json', 'u-partial')
+        self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
+        self.assertEqual(report['claim'], 'conjunction')
+        self.assertFalse(report['full_word'])
+        self.assert_aggregate(report, 'AffinityEngine.Word.End2End.conjunction')
+
+    def test_signed_whole_words_and_mac(self):
+        # Signed / mixed signedness, with and without an addend.  The signed
+        # aggregate picks the canonical resultNat RHS and proves it equal across
+        # the independently generated per-bit modules; a uniform search model is
+        # required for that transport.
+        cases = (('word-s-2x2', 'AffinityEngine.Word.End2End.word'),
+                 ('word-s-2x3', 'AffinityEngine.Word.End2End.word'),
+                 ('word-s-2x2-c2', 'AffinityEngine.Word.End2End.wordMac'),
+                 ('word-s-2x3-c2', 'AffinityEngine.Word.End2End.wordMac'))
+        for name, theorem in cases:
+            with self.subTest(case=name):
+                proc, report = self.run_word(WORD / f'{name}-full.aig',
+                                             WORD / f'{name}-full.spec.json', name, model='simple')
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
+                self.assertEqual(report['summary']['audited'], report['bit_count'])
+                self.assert_aggregate(report, theorem)
+
+    def test_signed_partial_is_a_conjunction(self):
+        proc, report = self.run_word(WORD / 'word-s-2x2-c2-full.aig',
+                                     WORD / 'word-s-2x2-c2-partial.spec.json', 's-partial',
+                                     model='simple')
         self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
         self.assertEqual(report['claim'], 'conjunction')
         self.assertFalse(report['full_word'])

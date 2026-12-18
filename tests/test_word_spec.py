@@ -98,5 +98,35 @@ class WordSpecTest(unittest.TestCase):
             self.assertEqual(spec.claim(), 'word')
 
 
+class SignedWordSpecTest(unittest.TestCase):
+    """Signed WordSpec bases keep signedness and expose the canonical RHS."""
+
+    def test_signed_base_keeps_signedness_across_per_bits(self):
+        from input_spec import signed_mult, mac_signed
+        for base in (signed_mult(2, 2, True, True, 0, 0),
+                     mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)):
+            with self.subTest(base=base.canonical_json()):
+                spec = WordSpec(base, tuple(POEntry(i, i) for i in range(base.result_width)))
+                self.assertTrue(spec.base.any_signed())
+                spec.validate(require_full=True)
+                self.assertEqual(spec.claim(), 'word')
+                for b in spec.result_bits():
+                    single = spec.per_bit(b)
+                    self.assertTrue(single.any_signed())
+                    self.assertEqual(single.a, spec.base.a)
+                    self.assertEqual(single.c, spec.base.c)
+
+    def test_signed_full_word_and_mac_claim(self):
+        from input_spec import signed_mult, mac_signed
+        plain = WordSpec(signed_mult(2, 3, True, False, 0, 0),
+                         tuple(POEntry(i, i) for i in range(5)))
+        mac = WordSpec(mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True),
+                       tuple(POEntry(i, i) for i in range(5)))
+        self.assertEqual(plain.claim(), 'word')
+        self.assertEqual(mac.claim(), 'word')
+        self.assertIsNone(plain.base.c)
+        self.assertIsNotNone(mac.base.c)
+
+
 if __name__ == '__main__':
     unittest.main()

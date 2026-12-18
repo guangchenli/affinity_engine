@@ -20,6 +20,8 @@ import json
 from pathlib import Path
 
 from aigio import read
+from input_spec import operand_literals, operand_roles, operand_is_contiguous
+from partial_product_model import row_kinds
 import module_prefix as mp
 from word_spec import load_word_spec
 
@@ -42,19 +44,114 @@ def operand_signature(spec_obj):
     return {k: v for k, v in spec_obj.items() if k not in ('result_bit', 'output_index')}
 
 
-def ref_equality(prefix, ref, top_ref):
+def bit_meta(run_dir):
+    """The search's ``(model, swap, math_sign_rows)`` for one proven bit."""
+    path = run_dir / 'search' / 'frontier' / 'summary.json'
+    if not path.is_file():
+        return ('radix8', False, ())
+    summary = json.loads(path.read_text())
+    return (summary.get('model', 'radix8'), bool(summary.get('swap_operands', False)),
+            tuple(summary.get('math_sign_rows', [])))
+
+
+def ref_equality(prefix, ref, top_ref, spec):
+    """Unsigned per-bit reference equality (``InputSpec.{product,result}``).
+
+    Contiguous operands unfold to ``inputNat`` reads; a sparse/fixed operand
+    unfolds ``wordOf`` and rewrites each ``F.denote i l`` back to ``i l`` (the
+    operand bits are primary inputs or 0/1 constants).
+    """
     names = ['product'] + (['addend'] if top_ref == 'result' else [])
     unfold = [f'AffinityEngine.{prefix}.InputSpec.{top_ref}',
               f'AffinityEngine.{ref}.InputSpec.{top_ref}']
     for n in names:
         unfold.append(f'AffinityEngine.{prefix}.InputSpec.{n}')
         unfold.append(f'AffinityEngine.{ref}.InputSpec.{n}')
-    unfold.append(f'AffinityEngine.{prefix}.FreshWord.inputNat')
-    unfold.append(f'AffinityEngine.{ref}.FreshWord.inputNat')
+    sparse = any(bit.kind == 'const' for op in spec.operands() for bit in op.bits) \
+        or any(not operand_is_contiguous(op) for op in spec.operands())
+    if not sparse:
+        unfold.append(f'AffinityEngine.{prefix}.FreshWord.inputNat')
+        unfold.append(f'AffinityEngine.{ref}.FreshWord.inputNat')
+        return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
+                f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
+                f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
+                f'  simp only [{", ".join(unfold)}]\n')
+    lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
+    for p in (prefix, ref):
+        unfold += [f'AffinityEngine.{p}.FreshWord.wordOf',
+                   f'AffinityEngine.{p}.FreshWord.inputNat',
+                   f'AffinityEngine.{p}.InputSpec.cNat']
+    shared = ['AffinityEngine.FreshBoothBase.wh', 'AffinityEngine.FreshBoothBase.val',
+              'Aig.denote_zero', 'Aig.denote_one', 'List.map_cons', 'List.map_nil']
+    pi = [f'AffinityEngine.{p}.FreshWord.pi i {l} (by decide) (by decide) (by decide)'
+          for p in (prefix, ref) for l in lits]
+    body = ',\n    '.join(unfold + shared + pi)
     return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
             f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
-            f'  simp only [{", ".join(unfold)}]\n')
+            f'  simp only [\n    {body}]\n'
+            f'  ring\n')
+
+
+def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='resultNat'):
+    """``resultNat`` is definitionally equal across the per-bit modules.
+
+    The per-bit modules are generated from the same AIG with the same spec
+    (only ``result_bit`` differs, which never enters ``resultNat``), so the
+    model-specific right-hand sides differ only in their module prefix.  This
+    unfolds the whole signed chain down to the operand primary-input reads and
+    rewrites every ``F.denote i l`` back to the input assignment ``i l`` (the
+    row-level lits are operand bits or 0/1), leaving two syntactically
+    identical expressions.  ``aInput`` reads ``i`` directly and is unfolded
+    explicitly; the signed addend's ``eval``/``wpLinear`` linear form is left
+    for ``wpSound``/``valTotal`` to reduce.
+    """
+    recoder, data = operand_roles(spec, swap)
+    kinds = row_kinds(model, spec, swap)
+    corr_data = kinds.index('corr_data') if 'corr_data' in kinds else None
+    ab_signed = spec.a.signed or spec.b.signed
+    lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
+    opens, unfolds, pi = [], [], []
+    for p in (prefix, ref):
+        opens += [f'AffinityEngine.{p}.InputSpec.{top_ref}',
+                  f'AffinityEngine.{p}.InputSpec.resultS',
+                  f'AffinityEngine.{p}.InputSpec.productS',
+                  f'AffinityEngine.{p}.FreshWord.w1']
+        if ab_signed:
+            opens.append(f'AffinityEngine.{p}.FreshWord.wRec')
+        if corr_data is not None:
+            opens += [f'AffinityEngine.{p}.FreshRow{corr_data}.control',
+                      f'AffinityEngine.{p}.FreshRow{corr_data}.ctlLit']
+        if with_addend:
+            opens += [f'AffinityEngine.{p}.InputSpec.addendS',
+                      f'AffinityEngine.{p}.InputSpec.cLinear',
+                      f'AffinityEngine.{p}.InputSpec.cNat']
+        unfolds.append(f'AffinityEngine.{p}.FreshWord.aInput')
+        for l in lits:
+            pi.append(f'AffinityEngine.{p}.FreshWord.pi i {l} '
+                      '(by decide) (by decide) (by decide)')
+    shared = ['AffinityEngine.FiniteMux.QuadLit.read',
+              'AffinityEngine.SignedArithmetic.codeNeg',
+              'AffinityEngine.FreshBoothBase.wh',
+              'AffinityEngine.FreshBoothBase.val',
+              'AffinityEngine.FreshBoothBase.bi',
+              'Aig.denote_zero', 'Aig.denote_one',
+              'List.map_cons', 'List.map_nil']
+    if with_addend:
+        shared += ['AffinityEngine.LinearTrace.valuation',
+                   'AffinityEngine.LinearTrace.eval',
+                   'AffinityEngine.LinearTrace.wpSound',
+                   'AffinityEngine.LinearTrace.evalAppend',
+                   'AffinityEngine.FreshBoothBase.cols',
+                   'AffinityEngine.WeightedTraceGeneric.total',
+                   'AffinityEngine.WeightedTraceGeneric.weightAt']
+    body = ',\n    '.join(opens + shared + pi)
+    return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
+            f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
+            f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
+            f'  simp only [\n    {body}]\n'
+            f'  unfold {" ".join(unfolds)}\n'
+            f'  ring\n')
 
 
 def bit_theorem(prefix, ref, k, order, literal, top_name, top_ref):
@@ -103,6 +200,7 @@ def main():
 
     bits = []
     signature = None
+    metas = []
     for e in entries:
         prefix = f'Bit{e.result_bit}'
         run_dir = a.runs / prefix
@@ -113,11 +211,17 @@ def main():
             raise SystemExit(f'{prefix}: raw_sha256 disagrees with the aggregate AIG')
         if status['spec_sha256'] != spec.per_bit(e.result_bit).spec_sha256():
             raise SystemExit(f'{prefix}: spec_sha256 disagrees with the word spec')
+        if status['spec_version'] != spec.per_bit(e.result_bit).spec_version:
+            raise SystemExit(f'{prefix}: spec_version disagrees with the word spec')
+        if not (run_dir / 'oleans' / f'Bit{e.result_bit}').is_dir():
+            raise SystemExit(f'{prefix}: the per-bit oleans are missing')
         sig = operand_signature(status['spec'])
         if signature is None:
             signature = sig
         elif sig != signature:
             raise SystemExit(f'{prefix}: operand specification differs from the reference bit')
+        here = bit_meta(run_dir)
+        metas.append(here)
         manifest_path, manifest = find_manifest(run_dir, prefix)
         bits.append({'result_bit': e.result_bit, 'output_index': e.output_index,
                      'module_prefix': prefix, 'literal': outputs[e.output_index],
@@ -126,16 +230,32 @@ def main():
                      **{f: status.get(f) for f in IDENTITY}})
 
     with_addend = spec.base.c is not None
+    signed = spec.base.any_signed()
+    if signed:
+        if any(m != metas[0] for m in metas):
+            raise SystemExit('signed whole-word aggregation needs one search model/swap for '
+                             'every bit (pass an explicit --model); cross-model aggregation is '
+                             'not audited yet')
+        if not operand_is_contiguous(operand_roles(spec.base, metas[0][1])[0]):
+            raise SystemExit('signed whole-word aggregation currently needs a contiguous '
+                             'recoder operand; fixed/sparse signed word aggregation is not '
+                             'audited yet')
+    model, swap, _math_sign = metas[0]
     top_name = 'mac' if with_addend else 'mult'
-    top_ref = 'result' if with_addend else 'product'
+    top_ref = 'resultNat' if signed else ('result' if with_addend else 'product')
     width = spec.base.result_width
     full = spec.is_full_word()
     theorem = 'wordMac' if (full and with_addend) else ('word' if full else 'conjunction')
 
     imports = '\n'.join(f'import {b["module_prefix"]}.End2End' for b in bits)
     plits = ', '.join(str(b['literal']) for b in bits)
-    refeqs = '\n'.join(ref_equality(b['module_prefix'], ref, top_ref)
-                       for b in bits if b['module_prefix'] != ref)
+    if signed:
+        refeqs = '\n'.join(signed_ref_equality(b['module_prefix'], ref, spec.base, model, swap,
+                                               with_addend, top_ref)
+                           for b in bits if b['module_prefix'] != ref)
+    else:
+        refeqs = '\n'.join(ref_equality(b['module_prefix'], ref, top_ref, spec.base)
+                           for b in bits if b['module_prefix'] != ref)
     bittheorems = '\n'.join(bit_theorem(b['module_prefix'], ref, b['result_bit'],
                                         b['output_index'], b['literal'], top_name, top_ref)
                             for b in bits)
