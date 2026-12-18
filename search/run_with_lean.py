@@ -86,8 +86,6 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
     ``multAssuming`` theorem are produced by ``prepare_lean_assumed.py``.
     """
     na,nb,nc,target=geometry
-    if request.any_signed():
-        p.error('--assume cannot be combined with a signed specification')
     if not a.no_cert:
         if not all(operand_is_contiguous(op) for op in request.operands()):
             p.error('the scenario B certificate needs contiguous base operand layouts; rerun with --no-cert')
@@ -268,9 +266,6 @@ def main():
             p.error('--signed-c needs --c-width (a signed addend C must be present)')
         reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed),
                                   signed_c=a.signed_c)
-    if a.assume and (a.signed_a or a.signed_b):
-        p.error('--assume cannot be combined with --signed-a/--signed-b '
-                '(signed x assumed stays out of scope)')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)

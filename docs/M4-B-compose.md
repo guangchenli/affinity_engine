@@ -38,7 +38,7 @@ Tests: `tests/test_word_spec.py::SignedWordSpecTest`; opt-in
 `tests/test_word_end_to_end.py::test_signed_whole_words_and_mac` /
 `test_signed_partial_is_a_conjunction`.
 
-## P4: conditional composition (unsigned delivered; signed deferred)
+## P4: conditional composition (unsigned + signed delivered)
 
 `emit_cofactor_transfer.py`:
 - `_word_bridge` is per `BitSource`: a primary input replaced by an assumed
@@ -63,10 +63,11 @@ mixing, non-empty prefix, and the signed×assume refusal.
 
 ## Deferred (precise refusals, not sampling)
 
-- **signed × assume × MAC** conditional top: see the P4 section below (needs
-  additive line-A arithmetic lemmas + a generated `FreshWord` geometry lemma);
-  `run_assumed` rejects `request.any_signed()` and the `main` guard rejects
-  `--assume` with `--signed-a/--signed-b`.
+- **signed × assume × MAC** conditional top: **delivered** for signed mult/mac,
+  sign-bit assume, mixed signedness and C ordinary-bit assume; a C **sign** bit
+  fixed to a constant is blocked by a line-A `signed_addend_terms`/`cLinear`
+  normal-form gap (see the P4 delivered section); operand-role `swap=True` was
+  not selected by any signed search so it is unexercised.
 - **fixed/sparse original layouts** under `--assume` (`--fixed` + `--assume`):
   refused (contiguity guard kept).
 - **cross-model signed** aggregation: refused by `emit_word_aggregate` (uniform
@@ -104,43 +105,58 @@ a constant) hits a line-A `emit_math_join` cross-row proof gap (`r{j}` reapplies
 `bi (F.denote i 0)` after `valSigned`). The corpus keeps the recoder MSB a PI
 (`a:1=0` on a width-3 recoder) to avoid it; reported for line A.
 
-## P4 signed×assume×MAC — precise technical blocker (needs line A additions)
+## P4 signed × assume × MAC — DELIVERED (A2 prerequisites consumed)
 
-Codex/gpt-6-astra reviewed the blocker (read the code, checked the proof
-fragments via `lean --stdin`). Findings:
+After line A2 (`68a8bc0`) landed the shared lemmas (`wordS_extend`, `signedMulExpand`,
+`signedMacExpand`, `crossTermModZero`, `dropCross`, `FreshWord.wordS_aInput`/
+`word_aInput`, and `InputSpec.resultNat_spec`), line B transports the signed
+conditional in `emit_cofactor_transfer.py::_signed_top`:
 
-1. `wordS (aInput i) N = Int.ofNat(wordOf i recoderLits) − 2^nr·bi(recoderLits.getD (nr−1) 0)`
-   is **false** for signed Booth padding when `N > nr`; the invariant statement
-   is `wordS x N = wordS x nr` for a sign-extended `x`. Needed pieces:
-   - `wordS_extend (x) (n N) (n≤N) (∀k, n≤k → x k = x (n−1)) : wordS x N = wordS x n`
-     (NAF/`BoothArithmetic`, additive) — inductive over `N−n`, using
-     `bval x m = bval x (m−1)`.
-   - generated `wordS_aInput : wordS (aInput i) N = _` inside `FreshWord`
-     (`emit_booth_math.py`), `N` the generated row width, valid for `simple`
-     (`nr=na`) and Booth.
-   - note `recoderLits` is currently emitted **only for non-contiguous recoders**;
-     a uniform public interface needs an always-emitted logical list (or a shared
-     signed-operand definition with contiguous/sparse instances).
-2. The exported conditional RHS must use the **original** `BitSource` reads
-   (`U_A i − 2^na·sign_A i` etc.), not the cofactor's `aInput`. So the geometry
-   is necessary; reuse-under-`good` is not enough.
-3. When the cross row is **omitted** (`W ≤ nr+nd`), the current `productS` equals
-   `S_a*S_b` only **modulo `2^W`**; need `crossTermModZero` + `dropCross` and a
-   modulo bridge, not exact `Int` equality. The minimal algebraic statements
-   (verified by the reviewer):
-   - `signedMulExpand : (u−2^na·sa)(v−2^nb·sb) = u v − 2^na sa v − 2^nb sb u + 2^(na+nb)(sa sb)`
-   - `signedMacExpand` (same plus `c − 2^nc·sc`)
-   - `crossTermModZero : W ≤ na+nb → (2^(na+nb)(sa sb)) % 2^W = 0`
-   - `dropCross : t % m = 0 → (r+t) % m = r % m`
-4. The coordinator's `SignedArithmetic.signedMulExpand/signedMacExpand/crossTermModZero`
-   do **not** exist in the tree (confirmed by grep); they must be added. The
-   reviewer's minimal statements are given here.
+- `resultNat_spec` gives the cofactor's `resultNat i = toNat((specA i * specB i +
+  specC i) % 2^W)` with `specA/B/C` the *cofactor module's* signed operand values
+  (`wh F i wRec`, `wh F i w1`, `addendS i`).  Line B defines `origSpecA/B/C` from the
+  **original** operand `BitSource`s (`wordOf i <base lits> − 2^w·bi(F.denote i <base sign>)`)
+  and proves `specA i = origSpecA i`, `specB i = origSpecB i`, `specC i = origSpecC i`
+  under `good`:
+  - `wordbridge_wRec`/`wordbridge_w1`/`wordbridge_cNat` transport the evaluated literal
+    lists per `BitSource` (assumed PI constant from the `good` cube, retained PI
+    unchanged, plus `Aig.denote_zero/one`);
+  - `signbridge_*` transport the MSB literal when it is assumed;
+  - `addend_to_wordof` rewrites `addendS` (`eval cLinear`) to `wordOf i cNat`
+    (`wpSound`/`valTotal`/`wordOf_wh`), covering unsigned and signed C.
+  The exported `multAssuming`/`macAssuming` RHS is `origResultNat i` (the original
+  `S_a*S_b + S_c`), never the fixed name.
+- `run_assumed`'s `request.any_signed()` guard and `main`'s `--assume ×
+  --signed-a/--signed-b` guard are removed (coordination-marked lines).
 
-Recommended split (reviewer): generic `wordS_extend` in shared arithmetic;
-`wordS_aInput` in `emit_booth_math.py`'s `FreshWord`; canonical
-`resultNat_spec` bridge in `emit_math_join.py`; conditional transport in line B.
-i.e. P4 signed is an **upstream (line A) prerequisite**, not a line-B-local fix.
-Decision needed from the coordinator (additive lemmas + fresh-input-list interface).
+**Audited (G4):** signed `multAssuming` (both-signed, A-signed-only, B-signed-only),
+sign-bit assume `a:1=0`/`a:1=1`, signed `macAssuming` (signed C), and a MAC C ordinary
+bit assume (`c:0`), each `independently_audited` (no `sorryAx`; axioms are the
+established `native_decide` set plus propext/Classical.choice/Quot.sound).  Negative:
+signed wrong assumption stays unclosed; signing an unsigned netlist is not silently
+proven.  Opt-in `AE_SIGNED_ASSUME=1`
+(`tests/test_conditional_end_to_end.py::test_signed_*`).
+
+**Remaining line-A gap (reported, not fixed here):** a C **sign bit fixed to a
+constant** (`--assume c:1=0` / `c:1=1`) fails the cofactor's own unconditional
+`InputSpec.spliceMod` (`native_decide` says `canonicalModulo (2^4) (wpLinear start) =
+canonicalModulo (2^4) full` is false): the search frontier's C tokenization
+(`input_spec.signed_addend_terms`, which encodes the sign via `sign_lit ^ 1` and a
+margin) and `emit_math_join`'s `cLinear` (`(csign, −2^nc)`) are value-equal mod `2^W`
+but not the same *normal form* when the sign literal is a constant.  Minimal repro:
+signed `mac_signed(2,2,2,True,True,3,0,signed_c=True)` poisoned with `a:0`,
+`--assume a:0=0 --assume c:1=1`.  (For a PI sign literal — plain `--assume a:0=0` —
+the two token lists do agree, which is why the unaudited-C-sign case passes.)
+
+**Not demonstrated:** operand-role `swap=True`.  The search picks
+`swap_operands=False` for every signed probe tried (`simple`/`radix2/4/8`, several
+widths), so no swap=True signed conditional exists to audit; the emitter handles swap
+via `operand_roles(base, swap)`/`operand_roles(cof, swap)` and is exercised only on
+the `swap=False` path.  Coordinator to decide whether a forced-swap case is needed.
+
+Reused as-is (line A, not modified): `SignedArithmetic`, `BoothArithmetic`,
+`emit_booth_math.py`, `emit_math_join.py`, `input_spec.py`, `prepare_lean.py`, `booth_*`.
+
 
 ## Corpus coverage (`examples/word/`, generator `scripts/make_signed_word_examples.py`)
 
@@ -188,4 +204,8 @@ All full-word cases are exercised by
 - Conditional `multAssuming`/`macAssuming` audits (`independently_audited`, no
   `sorryAx`; axiom list is the established `native_decide` set plus
   `propext/Classical.choice/Quot.sound`); prefixed conditional audits.
-- Fast suite green.
+- Signed conditional audits (`AE_SIGNED_ASSUME=1`): signed `multAssuming`
+  (both-signed / A-only / B-only), sign-bit `a:1=0`/`a:1=1`, signed
+  `macAssuming`, MAC `c:0` assume; negative signed assumption unclosed.
+- Fast suite green (293 OK, skipped=21; the opt-in signed audits and word
+  E2E/bridge tests are the skipped set).

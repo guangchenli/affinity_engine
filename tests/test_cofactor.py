@@ -281,14 +281,17 @@ class AssumedCliTest(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertIn('already fixed', p.stderr)
 
-    def test_signed_assume_rejected(self):
+    def test_signed_assume_does_not_prove_an_unsigned_netlist(self):
+        # --assume x signed is supported now, but signing an unsigned netlist is
+        # never silently accepted: the cofactor search stays unclosed (no false
+        # certificate), so the run still fails.
         with TemporaryDirectory(dir='/tmp') as d:
             aig = scenario_b_raw(d)
             out = Path(d) / 'out'
             p = run_cli([*self._base(aig), '--signed-a', '--assume', 'a:0=0', '--no-cert', '--out', out])
             self.assertNotEqual(p.returncode, 0)
-            self.assertIn('signed', p.stderr.lower())
-            self.assertFalse(out.exists(), 'parse-time rejection must precede output creation')
+            status = json.loads((out / 'status.json').read_text())
+            self.assertNotEqual(status['cofactor_terminal'], 'screened')
 
 
 if __name__ == '__main__':

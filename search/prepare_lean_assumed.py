@@ -81,9 +81,11 @@ def main():
     cofactor_spec = apply_fixed_bits(assumed.base, assumed.picks)
     with_c = assumed.base.c is not None
     assuming = 'macAssuming' if with_c else 'multAssuming'
+    summary = json.loads((a.evidence.resolve() / 'frontier' / 'summary.json').read_text())
     emit_top(out, order, bit, receipt['orig_po'], receipt['cof_po'],
              mp.namespace('End2EndAssuming', P), transfer_ns, P,
-             assumed.base, cofactor_spec)
+             assumed.base, cofactor_spec, summary.get('model', 'radix8'),
+             bool(summary.get('swap_operands', False)))
 
     manifest = dict(source_sha256=assumed.raw_sha256,
                     input_widths=[assumed.base.a.width, assumed.base.b.width],

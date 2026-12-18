@@ -25,7 +25,6 @@ from aigio import Builder, read
 from booth_candidates import signed_eval
 from booth_splice import make_rows, reference
 from input_spec import legacy_unsigned, pi_literal
-
 try:
     import assumed_spec
     import cofactor
@@ -60,6 +59,7 @@ def _lean_ready():
 B_READY = HAVE_B and RUNNER.is_file() and '--assume' in RUNNER.read_text()
 CLI_CERT_READY = B_READY and (REPO / 'search' / 'prepare_lean_assumed.py').is_file()
 LEAN_READY = _lean_ready()
+SIGNED_ASSUME = os.environ.get('AE_SIGNED_ASSUME') == '1'
 LEAN_PATHS = dict(PAC_SAT_LEAN_DIR=os.environ.get('PAC_SAT_LEAN_DIR', ''),
                   LEAN=os.environ.get('LEAN', 'lean'))
 
@@ -105,6 +105,36 @@ def scenario_b_mac_raw(folder):
     outputs = reference(b, spec, rows, spec.result_width, {}, 'simple', False, extra_terms=terms)
     path = Path(folder) / 'scenario-b-mac.aig'
     path.write_bytes(b.encode([b.lxor(outputs[MAC_BIT], pi_literal(0))]))
+    return path
+
+
+SIGNED_BIT = 3
+SIGNED_MAC_A, SIGNED_MAC_B, SIGNED_MAC_C, SIGNED_MAC_BIT = 2, 2, 2, 3
+
+
+def scenario_b_signed_mult_raw(folder, signed_a=True, signed_b=True, poison=pi_literal(0)):
+    """A signed ``A*B`` poisoned by ``poison`` (a PI literal), good fixes it to 0."""
+    from input_spec import signed_mult
+    spec = signed_mult(2, 2, signed_a, signed_b, SIGNED_BIT, 0)
+    b = Builder(4)
+    rows = make_rows(b, spec, False, (), 'simple')
+    outputs = reference(b, spec, rows, spec.result_width, {}, 'simple', False)
+    path = Path(folder) / 'scenario-b-signed.aig'
+    path.write_bytes(b.encode([b.lxor(outputs[SIGNED_BIT], poison)]))
+    return path
+
+
+def scenario_b_signed_mac_raw(folder, poison=pi_literal(0)):
+    """A signed ``A*B + C`` (signed C) poisoned by ``poison``."""
+    from input_spec import mac_signed, signed_addend_terms
+    spec = mac_signed(SIGNED_MAC_A, SIGNED_MAC_B, SIGNED_MAC_C, True, True,
+                      SIGNED_MAC_BIT, 0, signed_c=True)
+    b = Builder(SIGNED_MAC_A + SIGNED_MAC_B + SIGNED_MAC_C)
+    rows = make_rows(b, spec, False, (), 'simple')
+    outputs = reference(b, spec, rows, spec.result_width, {}, 'simple', False,
+                        extra_terms=signed_addend_terms(spec, spec.result_width))
+    path = Path(folder) / 'scenario-b-signed-mac.aig'
+    path.write_bytes(b.encode([b.lxor(outputs[SIGNED_MAC_BIT], poison)]))
     return path
 
 
@@ -289,13 +319,100 @@ class ConditionalEndToEndTest(unittest.TestCase):
             self.assertEqual(status['audit_theorem'],
                              'AffinityEngine.Pool.End2EndAssuming.macAssuming')
 
-    def test_signed_assume_is_a_precise_refusal(self):
+    def test_signed_assume_does_not_prove_an_unsigned_netlist(self):
+        # --assume x signed is supported now, but signing an unsigned netlist is
+        # not silently accepted: the cofactor search stays unclosed.
         with TemporaryDirectory(dir='/tmp') as d:
             aig = scenario_b_raw(d)
             out = Path(d) / 'out'
             p = run_cli([*self._base(aig), '--signed-a', '--assume', 'a:0=0', '--no-cert', '--out', out])
             self.assertNotEqual(p.returncode, 0)
-            self.assertIn('signed', p.stderr)
+            self.assertNotEqual(json.loads((out / 'status.json').read_text())['cofactor_terminal'],
+                                'screened')
+
+    @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
+                         'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
+    def test_signed_mult_assuming_audits(self):
+        for sa, sb, flags in ((True, True, ['--signed-a', '--signed-b']),
+                              (True, False, ['--signed-a']),
+                              (False, True, ['--signed-b'])):
+            with self.subTest(signed_a=sa, signed_b=sb):
+                with TemporaryDirectory(dir='/tmp') as d:
+                    aig = scenario_b_signed_mult_raw(d, sa, sb)
+                    out = Path(d) / 'out'
+                    p = run_cli([aig, '--a-width', '2', '--b-width', '2',
+                                 '--product-bit', str(SIGNED_BIT), '--output-index', '0',
+                                 '--model', 'simple', '--recovery-rounds', '0',
+                                 '--jobs', '1', '--cpus', '1', *flags,
+                                 '--assume', 'a:0=0', '--out', out], env=LEAN_PATHS)
+                    self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+                    status = json.loads((out / 'status.json').read_text())
+                    self.assertEqual(status['lean_end_to_end'], 'audited')
+                    self.assertTrue(status['audit_theorem'].endswith('multAssuming'))
+
+    @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
+                         'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
+    def test_signed_sign_bit_assuming_audits(self):
+        for val, poison in ((0, pi_literal(1)), (1, pi_literal(1) ^ 1)):
+            with self.subTest(a1=val):
+                with TemporaryDirectory(dir='/tmp') as d:
+                    aig = scenario_b_signed_mult_raw(d, poison=poison)
+                    out = Path(d) / 'out'
+                    p = run_cli([aig, '--a-width', '2', '--b-width', '2',
+                                 '--product-bit', str(SIGNED_BIT), '--output-index', '0',
+                                 '--model', 'simple', '--recovery-rounds', '0',
+                                 '--jobs', '1', '--cpus', '1', '--signed-a', '--signed-b',
+                                 '--assume', f'a:1={val}', '--out', out], env=LEAN_PATHS)
+                    self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+                    self.assertEqual(json.loads((out / 'status.json').read_text())['lean_end_to_end'],
+                                     'audited')
+
+    @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
+                         'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
+    def test_signed_mac_assuming_audits(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_signed_mac_raw(d)
+            out = Path(d) / 'out'
+            p = run_cli([aig, '--a-width', '2', '--b-width', '2', '--c-width', '2',
+                         '--product-bit', str(SIGNED_MAC_BIT), '--output-index', '0',
+                         '--model', 'simple', '--recovery-rounds', '0',
+                         '--jobs', '1', '--cpus', '1',
+                         '--signed-a', '--signed-b', '--signed-c',
+                         '--assume', 'a:0=0', '--out', out], env=LEAN_PATHS)
+            self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertTrue(status['audit_theorem'].endswith('macAssuming'))
+
+    @unittest.skipUnless(LEAN_READY and SIGNED_ASSUME,
+                         'set AE_SIGNED_ASSUME=1 for the signed conditional audits')
+    def test_signed_mac_c_bit_assuming_audits(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_signed_mac_raw(d)
+            out = Path(d) / 'out'
+            p = run_cli([aig, '--a-width', '2', '--b-width', '2', '--c-width', '2',
+                         '--product-bit', str(SIGNED_MAC_BIT), '--output-index', '0',
+                         '--model', 'simple', '--recovery-rounds', '0',
+                         '--jobs', '1', '--cpus', '1',
+                         '--signed-a', '--signed-b', '--signed-c',
+                         '--assume', 'a:0=0', '--assume', 'c:0=0', '--out', out], env=LEAN_PATHS)
+            self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertTrue(status['audit_theorem'].endswith('macAssuming'))
+
+    def test_signed_wrong_assumption_is_rejected(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_signed_mult_raw(d)
+            out = Path(d) / 'out'
+            p = run_cli([aig, '--a-width', '2', '--b-width', '2',
+                         '--product-bit', str(SIGNED_BIT), '--output-index', '0',
+                         '--model', 'simple', '--recovery-rounds', '0',
+                         '--jobs', '1', '--cpus', '1', '--signed-a', '--signed-b',
+                         '--assume', 'a:0=1', '--no-cert', '--out', out])
+            self.assertNotEqual(p.returncode, 0)
+            self.assertEqual(json.loads((out / 'status.json').read_text())['cofactor_terminal'],
+                             'unclosed')
 
     @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
     def test_two_assumption_theorem_audits(self):
