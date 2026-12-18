@@ -63,6 +63,89 @@ def mkOr(p,q):return mkNot(mkAnd(mkNot(p),mkNot(q)))
 def mkXor(x,y):return mkOr(mkAnd(x,mkNot(y)),mkAnd(mkNot(x),y))
 def chip(l):return f'(F.denote i {l})'
 
+def _wordS_aInput(recoder_op, na, recoder):
+    """The ``FreshWord.wordS_aInput`` geometry lemma for a signed recoder.
+
+    The Booth/``simple`` recoder word at the full row width ``N`` (``N ≥ na``)
+    reduces to the ``na``-bit signed operand ``S_na``: the shared
+    ``BoothArithmetic.wordS_extend`` strips the MSB extension, then the word
+    folds back to ``wordOf`` over the logical ``recoderLits``. Two proof paths
+    share one statement: a contiguous recoder needs the concrete ``pi`` primary
+    inputs, a fixed/sparse one reads ``recoderLits`` directly.
+    """
+    lits=[recoder_op.pu_literal(k) for k in range(na)]
+    if operand_is_contiguous(recoder_op):
+        lits_lit=[l for l in lits if l>1]
+        hlines='\n'.join(f'    have h{k} := pi i {l} (by decide) (by decide) (by decide)'
+                         for k,l in enumerate(lits) if l>1)
+        hnames=','.join(f'h{k}' for k,l in enumerate(lits) if l>1)
+        signlit=lits[-1]
+        return f'''
+theorem wordS_aInput (i : Nat → Bool) (N : Nat) (hN : {na} ≤ N) :
+    wordS (aInput i) N =
+      (wordOf i recoderLits : Int) - (2:Int)^{na} *
+        bi (F.denote i (recoderLits.getD ({na}-1) 0)) := by
+  have hword : word (aInput i) {na} = Int.ofNat (inputNat i {recoder} {na}) := by
+    unfold word
+    change (∑ k ∈ Finset.range {na}, bval (aInput i) k * (2:Int)^k) =
+      ((∑ k ∈ Finset.range {na}, bitN (i (2*({recoder}+k+1))) * 2^k : Nat) : Int)
+    push_cast
+    apply Finset.sum_congr rfl
+    intro k hk
+    have h : k < {na} := Finset.mem_range.mp hk
+    simp only [bval,aInput,if_pos h,bitN,zero_add]
+    cases i (2*({recoder}+k+1)) <;> simp
+  have hrec : wh F i recoderLits = Int.ofNat (inputNat i {recoder} {na}) := by
+{hlines}
+    simp only [wh,recoderLits,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
+    simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
+    norm_num [show bi false = 0 by decide] <;> ring
+  have hsign : bval (aInput i) ({na}-1) = bi (F.denote i (recoderLits.getD ({na}-1) 0)) := by
+    have hS : F.denote i {signlit} = i {signlit} := pi i {signlit} (by decide) (by decide) (by decide)
+    have ha : aInput i ({na}-1) = i {signlit} := by norm_num [aInput]
+    have hd : recoderLits.getD ({na}-1) 0 = {signlit} := by decide
+    simp only [bval, hd, hS, ha, bi]
+    cases i {signlit} <;> rfl
+  rw [wordS_extend (aInput i) {na} N (by decide) hN (by
+    intro k hk
+    simp only [aInput]
+    rw [if_neg (by omega), if_pos (by norm_num)])]
+  unfold wordS
+  rw [hword, hsign]
+  have hw : (wordOf i recoderLits : Int) = Int.ofNat (inputNat i {recoder} {na}) := by
+    have h := wordOf_wh i recoderLits
+    simp only [Int.ofNat_eq_natCast] at h
+    rw [hrec] at h
+    exact h
+  rw [hw]
+'''
+    return f'''
+theorem wordS_aInput (i : Nat → Bool) (N : Nat) (hN : {na} ≤ N) :
+    wordS (aInput i) N =
+      (wordOf i recoderLits : Int) - (2:Int)^{na} *
+        bi (F.denote i (recoderLits.getD ({na}-1) 0)) := by
+  rw [wordS_extend (aInput i) {na} N (by decide) hN (by
+    intro k hk
+    simp only [aInput, if_neg (Nat.not_lt.mpr hk), if_pos (by omega)]
+    norm_num)]
+  have hword : word (aInput i) {na} =
+      word (fun k => F.denote i (recoderLits.getD k 0)) {na} := by
+    unfold word
+    apply Finset.sum_congr rfl
+    intro k hk
+    have hk' : k < {na} := Finset.mem_range.mp hk
+    simp only [bval, aInput, if_pos hk']
+  have hsign : bval (aInput i) ({na}-1) =
+      bi (F.denote i (recoderLits.getD ({na}-1) 0)) := by
+    have hlt : {na}-1 < {na} := by omega
+    simp only [bval, aInput, if_pos hlt, bi, bitN]
+    cases h : F.denote i (recoderLits.getD ({na}-1) 0) <;> rfl
+  unfold wordS
+  rw [hword, hsign]
+  rw [show {na} = recoderLits.length by decide, wordFun_wordOf]
+  simp only [Int.ofNat_eq_natCast]
+'''
+
 PRE='''open scoped BigOperators
 open PacSat AffinityEngine.FreeCutTruth AffinityEngine.Original AffinityEngine.WeightedTraceGeneric
 open AffinityEngine.CarryArithmetic AffinityEngine.BoothArithmetic
@@ -173,6 +256,13 @@ private theorem triple (i : Nat → Bool) : total F i initial = total F i final 
 
     if operand_is_contiguous(recoder_op):
         if recoder_op.signed:
+            # A signed recoder exposes the same logical ``recoderLits`` list as a
+            # fixed/sparse one (the always-emitted public interface consumed by
+            # ``wordS_aInput`` and line B), while ``aInput`` keeps the contiguous
+            # sign-extending primary-input read.
+            s+=f'''
+def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
+'''
             s+=f'''
 def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else i (2*({recoder}+{na}))
@@ -197,6 +287,8 @@ def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
         else:
             s+=f'''def aInput (i : Nat → Bool) (k : Nat) : Bool := F.denote i (recoderLits.getD k 0)
 '''
+    if recoder_op.signed:
+        s+=_wordS_aInput(recoder_op,na,recoder)
     if operand_is_contiguous(data_op):
         s+=f'''
 theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat ({lean_input_word(data,nb)}) := by

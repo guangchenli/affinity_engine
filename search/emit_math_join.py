@@ -39,12 +39,13 @@ def addendS (i : Nat → Bool) : Int := eval (valuation F i) cLinear
 '''
 
 
-def _signed_tail(a, spec, P, target, recoder, data, kinds, W, s_full, s_arith):
+def _signed_tail(a, spec, P, target, recoder, data, kinds, W, s_full, s_arith, n):
     """The shared ``resultS``/``resultNat``/``spliceMod``/``normalized`` tail."""
     f=mp.namespace(a.fresh_input_module,P)
+    bridge=_result_nat_spec(spec, recoder, data, kinds, n, W) if recoder.signed else ''
     return f'''
 abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (resultS i % (2:Int)^{W})
-
+{bridge}
 private theorem spliceMod (i : Nat → Bool) :
     total F i {f}.start % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
   have R := canonicalModuloSound (valuation F i) ((2:Int)^({target+1})) (wpLinear {f}.start) {s_full} (by native_decide)
@@ -56,8 +57,91 @@ theorem normalized (i : Nat → Bool) :
   exact ({f}.modulo i).symm.trans (spliceMod i)
 
 #print axioms normalized
+#print axioms resultNat_spec
 end AffinityEngine.{mp.module_name(a.out.stem,P)}
 '''
+
+
+def _result_nat_spec(spec, recoder, data, kinds, n, W):
+    """The canonical ``resultNat_spec`` bridge: ``resultNat`` equals the requested
+    width's truncation of the *original* input specification's signed value
+    ``S_a*S_b + S_c`` (unsigned operands have sign ``0``, an absent addend is 0).
+
+    A wide result materializes the positive cross row and the identity is exact
+    (``signedMulExpand``/``signedMacExpand``); a narrow result never carries the
+    cross row, so it only holds modulo ``2^W`` (``crossTermModZero`` + ``dropCross``)
+    and the emitted statement must never claim an exact ``Int`` equality there.
+    """
+    nr,nd=recoder.width,data.width
+    sa=recoder.pu_literal(nr-1)
+    signed_data=data.signed
+    sb=data.pu_literal(nd-1) if signed_data else None
+    cross='cross' in kinds
+    corr_data=kinds.index('corr_data') if 'corr_data' in kinds else None
+    specA=(f'(wh F i wRec : Int) - (2:Int)^{nr} * bi (F.denote i {sa})')
+    specB=(f'(wh F i w1 : Int) - (2:Int)^{nd} * bi (F.denote i {sb})'
+           if signed_data else '(wh F i w1 : Int)')
+    specC='addendS i' if spec.c is not None else '0'
+    hA=f'''  have hA : wordS (aInput i) {n} = specA i := by
+    rw [wordS_aInput i {n} (by decide)]
+    unfold specA
+    have h : (wordOf i recoderLits : Int) = wh F i wRec := by
+      rw [show recoderLits = wRec by decide]
+      exact (by simpa only [Int.ofNat_eq_natCast] using wordOf_wh i wRec)
+    rw [h]
+    have hd : recoderLits.getD ({nr}-1) 0 = {sa} := by decide
+    rw [hd]
+'''
+    hc=''
+    if corr_data is not None:
+        hc=f'''  have hc : codeNeg (AffinityEngine.FreshRow{corr_data}.control i) = -bi (F.denote i {sb}) := by
+    simp only [AffinityEngine.FreshRow{corr_data}.control, AffinityEngine.FreshRow{corr_data}.ctlLit,
+      AffinityEngine.FiniteMux.QuadLit.read, codeNeg]
+'''
+    defs=['abbrev specA (i : Nat → Bool) : Int := '+specA,
+          'abbrev specB (i : Nat → Bool) : Int := '+specB,
+          'abbrev specC (i : Nat → Bool) : Int := '+specC]
+    if signed_data and not cross:
+        defs.append(f'abbrev crossTerm (i : Nat → Bool) : Int := '
+                    f'(2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))')
+    dstmt=('productS i = specA i * specB i - crossTerm i' if signed_data and not cross
+           else 'productS i = specA i * specB i')
+    sme='rw [signedMulExpand]\n  ' if signed_data else ''
+    productSpec=f'''private theorem productSpec (i : Nat → Bool) : {dstmt} := by
+{hA}{hc}  simp only [productS]
+  rw [hA{', hc' if corr_data is not None else ''}]
+  unfold specA specB
+  {sme}ring
+'''
+    if signed_data and not cross:
+        rterm='specA i * specB i + specC i' if spec.c is not None else 'specA i * specB i'
+        lterm=('specA i * specB i - crossTerm i + specC i' if spec.c is not None
+               else 'specA i * specB i - crossTerm i')
+        tailc='  simp only [specC, add_zero]\n' if spec.c is None else ''
+        result=f'''theorem resultNat_spec (i : Nat → Bool) :
+    resultNat i = Int.toNat ((specA i * specB i + specC i) % (2:Int)^{W}) := by
+  unfold resultNat resultS
+  rw [productSpec]
+  congr 1
+  have he : {lterm} = {rterm} + (-(crossTerm i)) := by ring
+  rw [he]
+  have ht : (-(crossTerm i)) % (2:Int)^{W} = 0 := by
+    apply Int.emod_eq_zero_of_dvd
+    unfold crossTerm
+    obtain ⟨k,hk⟩ := Int.dvd_of_emod_eq_zero
+      (crossTermModZero (bi (F.denote i {sa})) (bi (F.denote i {sb})) {nr} {nd} {W} (by decide))
+    exact ⟨-k, by rw [hk]; ring⟩
+  rw [dropCross ({rterm}) (-(crossTerm i)) ((2:Int)^{W}) ht]
+{tailc}'''
+    else:
+        tailc='  simp only [specC, add_zero]\n' if spec.c is None else ''
+        result=f'''theorem resultNat_spec (i : Nat → Bool) :
+    resultNat i = Int.toNat ((specA i * specB i + specC i) % (2:Int)^{W}) := by
+  unfold resultNat resultS
+  rw [productSpec]
+{tailc}'''
+    return '\n'.join(defs)+'\n'+productSpec+'\n'+result
+
 
 
 def emit_signed_booth(a,spec,P,target):
@@ -142,8 +226,9 @@ private theorem r{j} (i : Nat → Bool) :
   eval (valuation F i) ({rterms[-1]}) = (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb})) := by
   rw [signedValue]
   change (2:Int)^{nr+nd} * (wh F i {x}.aliases + bi (F.denote i 0) - 2 * bi (F.denote i 0)) = _
-  rw [show bi (F.denote i 0) = 0 by simp [Aig.denote_zero], {x}.valSigned i]
-  ring
+  rw [{x}.valSigned i]
+  have hz : bi (F.denote i 0) = 0 := by simp [Aig.denote_zero]
+  simp only [hz, mul_zero, zero_mul, add_zero, sub_zero]
 '''
         else:
             raise ValueError(kind)
@@ -192,7 +277,7 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = resultS 
 '''
     s+=_signed_tail(a,spec,P,target,recoder,data,kinds,W,
                     'full' if spec.c is not None else 'grouped',
-                    'arithC' if spec.c is not None else 'arith')
+                    'arithC' if spec.c is not None else 'arith', n)
     a.out.write_text(s)
 
 
@@ -270,8 +355,9 @@ private theorem r{j} (i : Nat → Bool) :
   eval (valuation F i) ({rterms[-1]}) = (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb})) := by
   rw [signedValue]
   change (2:Int)^{nr+nd} * (wh F i {x}.aliases + bi (F.denote i 0) - 2 * bi (F.denote i 0)) = _
-  rw [show bi (F.denote i 0) = 0 by simp [Aig.denote_zero], {x}.valSigned i]
-  ring
+  rw [{x}.valSigned i]
+  have hz : bi (F.denote i 0) = 0 := by simp [Aig.denote_zero]
+  simp only [hz, mul_zero, zero_mul, add_zero, sub_zero]
 '''
         else:
             raise ValueError(kind)
@@ -316,7 +402,7 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = resultS 
 '''
     s+=_signed_tail(a,spec,P,target,recoder,data,kinds,W,
                     'full' if spec.c is not None else 'grouped',
-                    'arithC' if spec.c is not None else 'arith')
+                    'arithC' if spec.c is not None else 'arith', nr)
     a.out.write_text(s)
 
 
