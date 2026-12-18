@@ -1,0 +1,5 @@
+case,aig,input_spec,a_width,b_width,c_width,signed_a,signed_b,signed_c,model,product_bit_0_based,po_index_0_based,fixed,result_width
+signed-mac-2x2-c2,signed-mac-2x2-c2.aig,spec-signed-mac-2x2-c2.json,2,2,2,True,True,True,simple,4,0,,5
+signed-mac-3x2-c2,signed-mac-3x2-c2.aig,spec-signed-mac-3x2-c2.json,3,2,2,True,True,True,simple,5,0,,6
+signed-mac-2x2-c2-radix4,signed-mac-2x2-c2-radix4.aig,spec-signed-mac-2x2-c2-radix4.json,2,2,2,True,True,True,radix4,4,0,,5
+signed-mac-fixed-3x2-c2,signed-mac-fixed-3x2-c2.aig,spec-signed-mac-fixed-3x2-c2.json,3,2,2,True,True,True,simple,5,0,a:0=0,6

@@ -71,6 +71,51 @@ def expand_corpora(catalog):
                 }
     return cases
 
+def all_cases():
+    """Every catalog case across all tiers (the frozen measurement denominator)."""
+    catalog = load_catalog()
+    cases = {}
+    for entry in catalog['irregular']:
+        cases[entry['id']] = dict(entry)
+    for cid, entry in expand_corpora(catalog).items():
+        cases.setdefault(cid, entry)
+    for cid in catalog.get('corpus_fast', []):
+        if cid in cases:
+            cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'fast'})
+    for cid in catalog.get('corpus_hard', []):
+        if cid in cases:
+            cases[cid]['tiers'] = sorted(set(cases[cid]['tiers']) | {'hard'})
+    return cases
+
+
+def denominator(mode='all'):
+    """The full denominator: every case, its AIG/spec hashes and the exclusions."""
+    catalog = load_catalog()
+    cases = all_cases()
+    entries = []
+    for cid, case in sorted(cases.items()):
+        aig = REPO / case['aig']
+        record = {'id': cid, 'kind': case.get('kind', 'search'), 'tag': case.get('tag'),
+                  'tiers': case['tiers'], 'l3': bool(case.get('l3')),
+                  'expected': case['expected'] if not isinstance(case['expected'], dict)
+                  else case['expected'].get(mode, case['expected']),
+                  'aig': case['aig'],
+                  'aig_sha256': sha256_file(aig) if aig.is_file() else None}
+        for field in ('input_spec', 'word_spec'):
+            if case.get(field):
+                path = REPO / case[field]
+                record[field] = case[field]
+                record[field + '_sha256'] = sha256_file(path) if path.is_file() else None
+        entries.append(record)
+    return {'count': len(entries), 'cases': entries,
+            'exclusions': catalog.get('exclusions', [])}
+
+
+def sha256_file(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 def build_cases(mode):
     catalog = load_catalog()
     cases = {}
@@ -445,6 +490,12 @@ def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, confl
            '--output-index', str(case['output_index']), '--product-bit', str(case['product_bit'])]
     if case.get('c_width'):
         cmd += ['--c-width', str(case['c_width'])]
+    if case.get('signed_a'):
+        cmd.append('--signed-a')
+    if case.get('signed_b'):
+        cmd.append('--signed-b')
+    if case.get('signed_c'):
+        cmd.append('--signed-c')
     for assume in case.get('assume', []):
         cmd += ['--assume', assume]
     if cpus:
@@ -460,7 +511,11 @@ def run_assumed_case(case, base, certified, jobs, solver_seconds, timeout, confl
         ok = rc == 0 and (status or {}).get('lean_end_to_end') == 'audited' \
             and (status or {}).get('scenario') == 'B'
     else:
-        ok = rc == 0 and (status or {}).get('external_terminal') == 'screened'
+        # The no-cert scenario-B front end closes the cofactor search and reports
+        # external_terminal=conditional_frontend_only with cofactor_terminal=screened;
+        # the one transfer query is skipped in this mode.
+        ok = rc == 0 and ((status or {}).get('external_terminal') == 'screened'
+                          or (status or {}).get('cofactor_terminal') == 'screened')
     return {'id': case['id'], 'kind': 'assumed', 'rc': rc, 'timeout': timeout_hit,
             'seconds': elapsed, 'status': status, 'outcome': 'pass' if ok else 'fail', 'tail': tail}
 
@@ -594,6 +649,13 @@ def main():
                         'default: the search default (5000000), pass 0 for the time budget')
     p.add_argument('--timeout', type=int, help='override the per-case wall-clock timeout in seconds')
     p.add_argument('--update-baseline', action='store_true', help='record observed outcomes into baseline.json')
+    p.add_argument('--denominator', type=Path, metavar='PATH',
+                   help='write the full catalog denominator (cases + AIG/spec hashes + exclusions) as JSON and exit')
+    p.add_argument('--baseline-out', type=Path, default=None,
+                   help='write the candidate baseline document here instead of tests/baseline.json '
+                        '(a measurement must not overwrite the frozen baseline)')
+    p.add_argument('--fresh-baseline', action='store_true',
+                   help='start the candidate from the run only (do not merge the historical baseline.json)')
     p.add_argument('--l3-all', action='store_true', help='run the Lean flow for every selected case, not just l3-opted ones')
     p.add_argument('--case', action='append', default=[], help='restrict to these case ids (repeatable)')
     p.add_argument('--list', action='store_true', help='list the selected cases and exit')
@@ -602,6 +664,12 @@ def main():
     a = p.parse_args()
     if a.summary:
         return print_summary()
+    if a.denominator is not None:
+        doc = denominator(a.mode)
+        a.denominator.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
+        print(f'[denominator] wrote {a.denominator} ({doc["count"]} cases, '
+              f'{len(doc["exclusions"])} exclusion(s))')
+        return 0
     layers = tuple(x.strip() for x in a.layers.split(',') if x.strip())
     bad = [x for x in layers if x not in LAYERS]
     if bad:
@@ -675,7 +743,7 @@ def main():
         else:
             print(f'[keep] {base}')
     baseline = {}
-    if BASELINE.is_file():
+    if BASELINE.is_file() and not a.fresh_baseline:
         try:
             baseline = json.loads(BASELINE.read_text()).get('cases', {})
         except json.JSONDecodeError:
@@ -706,8 +774,10 @@ def main():
                'last_suite': a.mode, 'last_expected': a.expected, 'solver_seconds': solver_seconds,
                'timeout': timeout, 'conflicts': a.conflicts, 'cpus': a.cpus, 'jobs': a.jobs,
                'environment': environment_info(), 'cases': baseline}
-        BASELINE.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
-        print(f'[baseline] wrote {BASELINE}')
+        target = a.baseline_out or BASELINE
+        target.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
+        print(f'[baseline] wrote {target}'
+              + (' (candidate; frozen baseline untouched)' if a.baseline_out else ''))
         by = summarise(baseline)
         summary = {'version': 1, 'generated': doc['generated'],
                    'counts': {closure: len(cases) for closure, cases in by.items()},
@@ -723,8 +793,10 @@ def main():
                                    'tag': rec.get('tag'),
                                    'meta': rec.get('meta')}
                              for cid, rec in sorted(baseline.items()) if cid != '__unit__'}}
-        SUMMARY.write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
-        print(f'[baseline-summary] wrote {SUMMARY} '
+        summary_path = (a.baseline_out.with_name('baseline_summary.json') if a.baseline_out
+                        else SUMMARY)
+        summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
+        print(f'[baseline-summary] wrote {summary_path} '
               + ' '.join(f'{c}={len(v)}' for c, v in by.items()))
     return 1 if failures else 0
 
