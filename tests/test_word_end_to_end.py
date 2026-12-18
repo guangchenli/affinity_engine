@@ -111,7 +111,9 @@ class WordEndToEndTest(unittest.TestCase):
         cases = (('word-s-2x2', 'AffinityEngine.Word.End2End.word'),
                  ('word-s-2x3', 'AffinityEngine.Word.End2End.word'),
                  ('word-s-2x2-c2', 'AffinityEngine.Word.End2End.wordMac'),
-                 ('word-s-2x3-c2', 'AffinityEngine.Word.End2End.wordMac'))
+                 ('word-s-2x3-c2', 'AffinityEngine.Word.End2End.wordMac'),
+                 ('word-s-fixed-2x3', 'AffinityEngine.Word.End2End.word'),
+                 ('word-s-fixed-c5', 'AffinityEngine.Word.End2End.wordMac'))
         for name, theorem in cases:
             with self.subTest(case=name):
                 proc, report = self.run_word(WORD / f'{name}-full.aig',

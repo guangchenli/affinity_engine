@@ -29,11 +29,11 @@ REPO = HERE.parent
 sys.path.insert(0, str(REPO / 'search'))
 from aigio import Builder, read  # noqa: E402
 from booth_splice import make_rows, reference  # noqa: E402
-from input_spec import (mac_signed, result_value, signed_addend_terms,  # noqa: E402
+from input_spec import (fixed_signed, mac_signed, result_value, signed_addend_terms,  # noqa: E402
                         signed_mult)
 from word_spec import POEntry, WordSpec  # noqa: E402
 
-# (case, a_width, b_width, c_width, signed_a, signed_b, signed_c)
+# (case, a_width, b_width, c_width, signed_a, signed_b, signed_c, fixed)
 # NB: keep a_width <= b_width.  For a_width > b_width the signed ``simple``
 # row shifts (data 0..na-1, corr_recoder at na, corr_data at nb < na, cross at
 # na+nb) are non-monotone, and ``prepare_lean.py`` currently reconstructs the
@@ -41,15 +41,23 @@ from word_spec import POEntry, WordSpec  # noqa: E402
 # -- which duplicates the last row when a *middle* row is skipped (the
 # corr_recoder row for result bits in [nb, na)).  That is a line-A emitter gap,
 # not a word-aggregation one; the corpus stays inside the monotone regime.
+# ``fixed`` ties operand bits to constants (scenario A); the tied primary inputs
+# stay in the AIG but the spec reads them as constants.
 CONFIGS = [
-    ('word-s-2x2', 2, 2, 0, True, True, False),
-    ('word-s-2x3', 2, 3, 0, True, True, False),
-    ('word-s-2x2-c2', 2, 2, 2, True, True, True),
-    ('word-s-2x3-c2', 2, 3, 2, True, True, False),
+    ('word-s-2x2', 2, 2, 0, True, True, False, ()),
+    ('word-s-2x3', 2, 3, 0, True, True, False, ()),
+    ('word-s-2x2-c2', 2, 2, 2, True, True, True, ()),
+    ('word-s-2x3-c2', 2, 3, 2, True, True, False, ()),
+    ('word-s-fixed-2x3', 2, 3, 0, True, True, False, ('a:1=0',)),
+    ('word-s-fixed-c5', 3, 3, 5, True, True, False, ('a:1=0',)),
 ]
 
 
-def base_spec(na, nb, nc, sa, sb, sc):
+def base_spec(na, nb, nc, sa, sb, sc, fixed=()):
+    if fixed:
+        return fixed_signed(na, nb, fixed, sa, sb, c_width=(nc or None), signed_c=sc,
+                            result_bit=(max(na + nb, nc) + 1 if nc else na + nb) - 1,
+                            layout='keep')
     if nc:
         return mac_signed(na, nb, nc, sa, sb, 0, 0, signed_c=sc)
     return signed_mult(na, nb, sa, sb, 0, 0)
@@ -89,8 +97,8 @@ def main():
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
     cases = []
-    for name, na, nb, nc, sa, sb, sc in CONFIGS:
-        spec = base_spec(na, nb, nc, sa, sb, sc)
+    for name, na, nb, nc, sa, sb, sc, fixed in CONFIGS:
+        spec = base_spec(na, nb, nc, sa, sb, sc, fixed)
         n = na + nb + (nc or 0)
         if n > 14:
             raise ValueError('the exhaustive oracle check needs a small input count')
@@ -113,7 +121,7 @@ def main():
         cases.append({'name': f'{name}-full', 'aig': aig.name,
                       'spec': f'{name}-full.spec.json', 'claim': ws.claim(),
                       'full_word': ws.is_full_word(), 'result_width': spec.result_width,
-                      'signed': [sa, sb, sc], 'c_width': nc,
+                      'signed': [sa, sb, sc], 'c_width': nc, 'fixed': list(fixed),
                       'input_sha256': hashlib.sha256(aig.read_bytes()).hexdigest()})
         cases.append({'name': f'{name}-partial', 'aig': aig.name,
                       'spec': f'{name}-partial.spec.json', 'claim': ws_partial.claim(),

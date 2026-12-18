@@ -93,20 +93,81 @@ def ref_equality(prefix, ref, top_ref, spec):
             f'  ring\n')
 
 
+def _pi_facts(prefix, lits):
+    return [f'AffinityEngine.{prefix}.FreshWord.pi i {l} (by decide) (by decide) (by decide)'
+            for l in lits if l > 1]
+
+
+READ_GETD_CONGR = '''private theorem read_getD_congr (f g : Nat → Bool) (ls : List Nat)
+    (hm : ls.map f = ls.map g) (h0 : f 0 = g 0) :
+    ∀ k, f (ls.getD k 0) = g (ls.getD k 0) := by
+  induction ls with
+  | nil => intro k; simpa using h0
+  | cons l ls ih =>
+    have hp : f l = g l ∧ ls.map f = ls.map g := List.cons.inj hm
+    intro k
+    cases k with
+    | zero => simpa only [List.getD_cons_zero] using hp.1
+    | succ k => simpa only [List.getD_cons_succ] using ih hp.2 k
+'''
+
+
+def signed_aInput_eq(prefix, ref, spec, swap):
+    """``Bit{prefix}.aInput = Bit{ref}.aInput`` as functions.
+
+    For a contiguous recoder both readers have the identical ``i``-based body.
+    For a sparse/fixed recoder the reader is ``F.denote i (recoderLits.getD k 0)``
+    with a *variable* index; rather than simplify that index (impossible), we
+    prove the two evaluated *literal lists* agree under the ``pi``/const facts and
+    lift the equality through ``getD`` (``read_getD_congr``).
+    """
+    recoder, _ = operand_roles(spec, swap)
+    nr = recoder.width
+    if operand_is_contiguous(recoder):
+        return (f'private theorem aInputEq{prefix} (i : Nat → Bool) :\n'
+                f'    AffinityEngine.{prefix}.FreshWord.aInput i = '
+                f'AffinityEngine.{ref}.FreshWord.aInput i := by\n'
+                f'  funext k\n'
+                f'  simp only [AffinityEngine.{prefix}.FreshWord.aInput, '
+                f'AffinityEngine.{ref}.FreshWord.aInput]\n'
+                f'  split_ifs <;> rfl\n')
+    lits = sorted({l for l in operand_literals(recoder) if l > 1})
+    facts = _pi_facts(prefix, lits) + _pi_facts(ref, lits)
+    fact_list = ',\n      '.join(facts)
+    p = f'AffinityEngine.{prefix}.FreshWord'
+    r = f'AffinityEngine.{ref}.FreshWord'
+    return (f'private theorem aInputEq{prefix} (i : Nat → Bool) :\n'
+            f'    {p}.aInput i = {r}.aInput i := by\n'
+            f'  have hrec : {r}.recoderLits = {p}.recoderLits := by decide\n'
+            f'  have hm : {p}.recoderLits.map ({p}.F.denote i) = '
+            f'{p}.recoderLits.map ({r}.F.denote i) := by\n'
+            f'    simp only [{p}.recoderLits, List.map_cons, List.map_nil,\n'
+            f'      Aig.denote_zero, Aig.denote_one,\n      {fact_list}]\n'
+            f'  have hd := read_getD_congr _ _ {p}.recoderLits hm '
+            f'(by simp only [Aig.denote_zero])\n'
+            f'  funext k\n'
+            f'  by_cases hk : k < {nr}\n'
+            f'  · simp only [{p}.aInput, {r}.aInput, hk, if_true]\n'
+            f'    rw [hrec]\n'
+            f'    exact hd k\n'
+            f'  · simp only [{p}.aInput, {r}.aInput, hk, if_false]\n'
+            f'    rw [hrec]\n'
+            f'    exact hd ({nr} - 1)\n')
+
+
 def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='resultNat'):
     """``resultNat`` is definitionally equal across the per-bit modules.
 
     The per-bit modules are generated from the same AIG with the same spec
     (only ``result_bit`` differs, which never enters ``resultNat``), so the
-    model-specific right-hand sides differ only in their module prefix.  This
-    unfolds the whole signed chain down to the operand primary-input reads and
-    rewrites every ``F.denote i l`` back to the input assignment ``i l`` (the
-    row-level lits are operand bits or 0/1), leaving two syntactically
-    identical expressions.  ``aInput`` reads ``i`` directly and is unfolded
-    explicitly; the signed addend's ``eval``/``wpLinear`` linear form is left
-    for ``wpSound``/``valTotal`` to reduce.
+    model-specific right-hand sides differ only in their module prefix.  For a
+    contiguous recoder this unfolds the whole signed chain down to the operand
+    primary-input reads and rewrites every ``F.denote i l`` back to ``i l``.
+    For a sparse/fixed recoder it instead rewrites ``aInput`` through the
+    extensional ``aInputEq`` lemma (never unfolding the variable ``getD`` index).
     """
     recoder, data = operand_roles(spec, swap)
+    sparse = not operand_is_contiguous(recoder)
     kinds = row_kinds(model, spec, swap)
     corr_data = kinds.index('corr_data') if 'corr_data' in kinds else None
     ab_signed = spec.a.signed or spec.b.signed
@@ -126,7 +187,8 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
             opens += [f'AffinityEngine.{p}.InputSpec.addendS',
                       f'AffinityEngine.{p}.InputSpec.cLinear',
                       f'AffinityEngine.{p}.InputSpec.cNat']
-        unfolds.append(f'AffinityEngine.{p}.FreshWord.aInput')
+        if not sparse:
+            unfolds.append(f'AffinityEngine.{p}.FreshWord.aInput')
         for l in lits:
             pi.append(f'AffinityEngine.{p}.FreshWord.pi i {l} '
                       '(by decide) (by decide) (by decide)')
@@ -146,12 +208,13 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
                    'AffinityEngine.WeightedTraceGeneric.total',
                    'AffinityEngine.WeightedTraceGeneric.weightAt']
     body = ',\n    '.join(opens + shared + pi)
+    tail = (f'  rw [aInputEq{prefix} i]\n  all_goals ring\n' if sparse
+            else f'  unfold {" ".join(unfolds)}\n  ring\n')
     return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
             f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
             f'  simp only [\n    {body}]\n'
-            f'  unfold {" ".join(unfolds)}\n'
-            f'  ring\n')
+            f'{tail}')
 
 
 def bit_theorem(prefix, ref, k, order, literal, top_name, top_ref):
@@ -231,15 +294,10 @@ def main():
 
     with_addend = spec.base.c is not None
     signed = spec.base.any_signed()
-    if signed:
-        if any(m != metas[0] for m in metas):
-            raise SystemExit('signed whole-word aggregation needs one search model/swap for '
-                             'every bit (pass an explicit --model); cross-model aggregation is '
-                             'not audited yet')
-        if not operand_is_contiguous(operand_roles(spec.base, metas[0][1])[0]):
-            raise SystemExit('signed whole-word aggregation currently needs a contiguous '
-                             'recoder operand; fixed/sparse signed word aggregation is not '
-                             'audited yet')
+    if signed and any(m != metas[0] for m in metas):
+        raise SystemExit('signed whole-word aggregation needs one search model/swap for '
+                         'every bit (pass an explicit --model); cross-model aggregation is '
+                         'not audited yet')
     model, swap, _math_sign = metas[0]
     top_name = 'mac' if with_addend else 'mult'
     top_ref = 'resultNat' if signed else ('result' if with_addend else 'product')
@@ -250,9 +308,17 @@ def main():
     imports = '\n'.join(f'import {b["module_prefix"]}.End2End' for b in bits)
     plits = ', '.join(str(b['literal']) for b in bits)
     if signed:
-        refeqs = '\n'.join(signed_ref_equality(b['module_prefix'], ref, spec.base, model, swap,
-                                               with_addend, top_ref)
-                           for b in bits if b['module_prefix'] != ref)
+        recoder, _ = operand_roles(spec.base, swap)
+        sparse = not operand_is_contiguous(recoder)
+        head = []
+        if sparse:
+            head.append(READ_GETD_CONGR)
+            head += [signed_aInput_eq(b['module_prefix'], ref, spec.base, swap)
+                     for b in bits if b['module_prefix'] != ref]
+        head += [signed_ref_equality(b['module_prefix'], ref, spec.base, model, swap,
+                                     with_addend, top_ref)
+                 for b in bits if b['module_prefix'] != ref]
+        refeqs = '\n'.join(head)
     else:
         refeqs = '\n'.join(ref_equality(b['module_prefix'], ref, top_ref, spec.base)
                            for b in bits if b['module_prefix'] != ref)

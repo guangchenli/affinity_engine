@@ -63,23 +63,90 @@ mixing, non-empty prefix, and the signed×assume refusal.
 
 ## Deferred (precise refusals, not sampling)
 
-- **signed × assume × MAC** conditional top: the signed RHS bridge to the
-  original `S_a*S_b+S_c` is not audited yet; `run_assumed` rejects
-  `request.any_signed()` and the `main` guard rejects `--assume` with
-  `--signed-a/--signed-b`.
+- **signed × assume × MAC** conditional top: see the P4 section below (needs
+  additive line-A arithmetic lemmas + a generated `FreshWord` geometry lemma);
+  `run_assumed` rejects `request.any_signed()` and the `main` guard rejects
+  `--assume` with `--signed-a/--signed-b`.
 - **fixed/sparse original layouts** under `--assume` (`--fixed` + `--assume`):
   refused (contiguity guard kept).
-- **signed fixed/sparse whole-word** aggregation and **cross-model signed**
-  aggregation: refused by `emit_word_aggregate`.
+- **cross-model signed** aggregation: refused by `emit_word_aggregate` (uniform
+  model/swap required). Signed fixed/sparse aggregation is now **supported**.
 - a cofactor whose output simplifies to a constant: the transfer query needs
   non-constant endpoints; choose a poison bit whose cofactor stays a real
   literal.
 
+## P5 signed fixed/sparse — CLOSED (line-B-local)
+
+For a fixed/sparse recoder, the signed `productS` recoder factor is
+`wordS (aInput i) N` where `aInput` reads `F.denote i (recoderLits.getD k 0)`
+with a *variable* index, so unfolding it cannot eliminate the opaque `F`.
+The fix does not need the geometry lemma: prove the two per-bit `aInput`
+functions **extensionally equal** and rewrite `productS` through it.
+
+- `emit_word_aggregate.py` emits `read_getD_congr` (lift a list-map equality
+  through `List.getD`) and, per non-reference bit, an `aInputEq{k}`:
+  `Bit{k}.FreshWord.aInput i = Bit{ref}.FreshWord.aInput i`. The evaluated
+  literal lists agree under the emitted `pi`/`Aig.denote_zero/one` facts, and
+  `getD` lifts that pointwise (variable index included).
+- `signed_ref_equality` then uses `simp only [<chain>]` (without unfolding
+  `aInput`) followed by `rw [aInputEq{k} i]; all_goals ring`. The remaining
+  factors (`w1`/`wRec`/`control`/cross/C) are concrete literal lists, already
+  handled by the existing F-elimination.
+- The contiguous case keeps the original unfold path.
+
+Corpus adds `examples/word/word-s-fixed-2x3` (sparse recoder, no cross) and
+`word-s-fixed-c5` (sparse recoder + cross + C, wordMac). Evidence:
+`run_word --aggregate --model simple` returns 0 with `independently_audited`
+(`word` / `wordMac`); the 6-case signed suite passes.
+
+Known upstream interaction: a fixed-sign **cross row** (`base_spec` MSB tied to
+a constant) hits a line-A `emit_math_join` cross-row proof gap (`r{j}` reapplies
+`bi (F.denote i 0)` after `valSigned`). The corpus keeps the recoder MSB a PI
+(`a:1=0` on a width-3 recoder) to avoid it; reported for line A.
+
+## P4 signed×assume×MAC — precise technical blocker (needs line A additions)
+
+Codex/gpt-6-astra reviewed the blocker (read the code, checked the proof
+fragments via `lean --stdin`). Findings:
+
+1. `wordS (aInput i) N = Int.ofNat(wordOf i recoderLits) − 2^nr·bi(recoderLits.getD (nr−1) 0)`
+   is **false** for signed Booth padding when `N > nr`; the invariant statement
+   is `wordS x N = wordS x nr` for a sign-extended `x`. Needed pieces:
+   - `wordS_extend (x) (n N) (n≤N) (∀k, n≤k → x k = x (n−1)) : wordS x N = wordS x n`
+     (NAF/`BoothArithmetic`, additive) — inductive over `N−n`, using
+     `bval x m = bval x (m−1)`.
+   - generated `wordS_aInput : wordS (aInput i) N = _` inside `FreshWord`
+     (`emit_booth_math.py`), `N` the generated row width, valid for `simple`
+     (`nr=na`) and Booth.
+   - note `recoderLits` is currently emitted **only for non-contiguous recoders**;
+     a uniform public interface needs an always-emitted logical list (or a shared
+     signed-operand definition with contiguous/sparse instances).
+2. The exported conditional RHS must use the **original** `BitSource` reads
+   (`U_A i − 2^na·sign_A i` etc.), not the cofactor's `aInput`. So the geometry
+   is necessary; reuse-under-`good` is not enough.
+3. When the cross row is **omitted** (`W ≤ nr+nd`), the current `productS` equals
+   `S_a*S_b` only **modulo `2^W`**; need `crossTermModZero` + `dropCross` and a
+   modulo bridge, not exact `Int` equality. The minimal algebraic statements
+   (verified by the reviewer):
+   - `signedMulExpand : (u−2^na·sa)(v−2^nb·sb) = u v − 2^na sa v − 2^nb sb u + 2^(na+nb)(sa sb)`
+   - `signedMacExpand` (same plus `c − 2^nc·sc`)
+   - `crossTermModZero : W ≤ na+nb → (2^(na+nb)(sa sb)) % 2^W = 0`
+   - `dropCross : t % m = 0 → (r+t) % m = r % m`
+4. The coordinator's `SignedArithmetic.signedMulExpand/signedMacExpand/crossTermModZero`
+   do **not** exist in the tree (confirmed by grep); they must be added. The
+   reviewer's minimal statements are given here.
+
+Recommended split (reviewer): generic `wordS_extend` in shared arithmetic;
+`wordS_aInput` in `emit_booth_math.py`'s `FreshWord`; canonical
+`resultNat_spec` bridge in `emit_math_join.py`; conditional transport in line B.
+i.e. P4 signed is an **upstream (line A) prerequisite**, not a line-B-local fix.
+Decision needed from the coordinator (additive lemmas + fresh-input-list interface).
+
 ## Evidence
 
 - `run_word --aggregate --model simple` returns 0 with `independently_audited`
-  for the signed `word`/`wordMac` corpus and the `conjunction` partial case;
-  unsigned `word-u-2x2-c5` still `wordMac`.
+  for the signed `word`/`wordMac` corpus (contiguous **and** fixed/sparse) and
+  the `conjunction` partial case; unsigned `word-u-2x2-c5` still `wordMac`.
 - Conditional `multAssuming`/`macAssuming` audits (`independently_audited`, no
   `sorryAx`; axiom list is the established `native_decide` set plus
   `propext/Classical.choice/Quot.sound`); prefixed conditional audits.
