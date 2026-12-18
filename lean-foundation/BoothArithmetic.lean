@@ -111,6 +111,32 @@ theorem productColumnsS (x : Nat → Bool) (y : Int) (k : Nat) (hk : 1 ≤ k) :
       rw [Finset.sum_range_succ, Finset.sum_range_succ, ih, add_mul]
   rw [distribution k, decodeS x k hk]
 
+/-- MSB extension of the signed word: if every bit from ``n`` up repeats the
+    bit ``n-1`` (the operands are sign-extended to ``N ≥ n``), then the ``N``-bit
+    signed word equals the ``n``-bit signed word. This lets a sparse recoder
+    relate its Booth word (width ``stride * n_rows``) to the ``nr``-bit operand
+    value ``S_nr``. -/
+theorem wordS_extend (x : Nat → Bool) (n N : Nat)
+    (hn : 0 < n) (hN : n ≤ N)
+    (hx : ∀ k, n ≤ k → x k = x (n-1)) :
+    wordS x N = wordS x n := by
+  have hstep : ∀ m, n ≤ m → wordS x (m+1) = wordS x m := by
+    intro m hm
+    have hlast : x (m-1) = x (n-1) := by
+      by_cases he : m = n
+      · subst m; rfl
+      · exact hx (m-1) (by omega)
+    have hbit : bval x m = bval x (m-1) := by
+      simp only [bval, hx m hm, hlast]
+    simp only [wordS, word, Finset.sum_range_succ, Nat.add_sub_cancel, pow_succ]
+    rw [hbit]; ring
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hN
+  induction d with
+  | zero => simp
+  | succ d ih =>
+    rw [show n + (d+1) = (n+d)+1 by omega, hstep (n+d) (by omega), ih (by omega)]
+
 #print axioms decodeS
 #print axioms productColumnsS
+#print axioms wordS_extend
 end AffinityEngine.BoothArithmetic

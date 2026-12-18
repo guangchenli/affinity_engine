@@ -67,6 +67,38 @@ theorem signedModBridge (x p q : Nat) (y : Int) (hpq : p ≤ q)
   rw [hcast, hcomb] at h
   exact Int.ofNat_inj.mp h
 
+/-- Expand the signed product ``S_a S_b = (U_a - 2^na s_a)(U_b - 2^nb s_b)`` into
+    the unsigned product minus the two sign-correction terms plus the positive
+    cross term ``2^(na+nb) s_a s_b``. Pure algebra; an unsigned operand passes
+    ``s = 0``. -/
+theorem signedMulExpand (u v sa sb : Int) (na nb : Nat) :
+    (u - 2^na*sa) * (v - 2^nb*sb) =
+      u*v - 2^na*sa*v - 2^nb*sb*u + 2^(na+nb)*(sa*sb) := by
+  rw [pow_add]; ring
+
+/-- ``signedMulExpand`` with the signed addend ``S_c = c - 2^nc s_c``. -/
+theorem signedMacExpand (u v c sa sb sc : Int) (na nb nc : Nat) :
+    (u - 2^na*sa) * (v - 2^nb*sb) + (c - 2^nc*sc) =
+      u*v - 2^na*sa*v - 2^nb*sb*u + 2^(na+nb)*(sa*sb) + c - 2^nc*sc := by
+  rw [pow_add]; ring
+
+/-- In the narrow regime ``W ≤ na+nb`` the cross term is a multiple of ``2^W``,
+    so it disappears modulo ``2^W``: the ``simple``/narrow result identity only
+    holds modulo ``2^W``, never as an exact equality. -/
+theorem crossTermModZero (sa sb : Int) (na nb W : Nat) (h : W ≤ na+nb) :
+    ((2 : Int)^(na+nb)*(sa*sb)) % (2 : Int)^W = 0 := by
+  apply Int.emod_eq_zero_of_dvd
+  exact dvd_mul_of_dvd_left (pow_dvd_pow (2 : Int) h) _
+
+/-- Drop a term that vanishes modulo ``m`` from a sum. -/
+theorem dropCross (r t m : Int) (ht : t % m = 0) :
+    (r + t) % m = r % m := by
+  rw [Int.add_emod, ht, add_zero, Int.emod_emod]
+
 #print axioms pickWordNeg
 #print axioms signedModBridge
+#print axioms signedMulExpand
+#print axioms signedMacExpand
+#print axioms crossTermModZero
+#print axioms dropCross
 end AffinityEngine.SignedArithmetic
