@@ -7,10 +7,16 @@ original output literal into the cofactor graph, and ``pairSound`` turns the
 unsatisfiable transfer root ``good ∧ (origPO ⊕ cofPO)`` into
 ``good i -> origPO i = cofPO i``.
 
-``multAssuming`` composes that with the cofactor's unconditional
-``End2End.mult`` and rewrites the cofactor operand words back to the original
-operand words under ``good``, so the right-hand side reads literally as the
-original ``bit_k(A(i)*B(i))``.
+``multAssuming``/``macAssuming`` compose that with the cofactor's unconditional
+``End2End.mult``/``End2End.mac`` and rewrite the cofactor operand words back to
+the *original* operand words under ``good``, so the right-hand side reads
+literally as the original ``bit_k(A(i)*B(i) [+ C(i)])``.
+
+The operand bridge is per ``BitSource``: a primary input replaced by an assumed
+constant is equated to that constant from the ``good`` cube; an already-fixed
+constant is reduced directly; a retained primary input is carried over
+unchanged.  Contradictory picks on a shared primary input are rejected when the
+assumption is parsed (``assumed_spec.forced_pi_values``), never here.
 
 The condition is handled exactly here: the ``good`` cube is a plain hypothesis,
 never threaded into any row alias, carry edge or terminal.
@@ -19,7 +25,7 @@ import argparse
 import json
 from pathlib import Path
 
-from input_spec import lean_operand_word, operand_literals
+from input_spec import lean_operand_word, operand_literals, operand_is_contiguous
 import module_prefix as mp
 
 
@@ -72,49 +78,62 @@ end {namespace}
     return src
 
 
-def _operand_bridge(name, base, cof, transfer_ns):
+def _denote_fact(name, lit):
+    """A ``F.denote i lit = ...`` fact for a primary input or 0/1 constant."""
+    if lit in (0, 1):
+        return f'  have {name} : F.denote i {lit} = {"true" if lit else "false"} := ' \
+               f'Aig.denote_{"one" if lit else "zero"} F i'
+    return (f'  have {name} : F.denote i {lit} = i {lit} := '
+            f'Aig.denote_input F i (by norm_num) (by norm_num) (by native_decide)')
+
+
+def _word_bridge(name, base, cof):
     """A ``good -> cofactorWord = originalWord`` lemma (empty if identical)."""
     if lean_operand_word(cof) == lean_operand_word(base):
         return '', ''
-    off = base.bits[0].index
-    w = base.width
-    lits = operand_literals(cof)
-    lits_lean = '[' + ', '.join(str(l) for l in lits) + ']'
+    cof_lits = operand_literals(cof)
+    base_lits = operand_literals(base)
+    # Case (a): the original operand is a contiguous primary-input slice, so the
+    # right-hand side is ``inputNat``; only ``wordOf``'s literals need facts.
     facts, enames, hvnames = [], [], []
-    for k, lit in enumerate(lits):
-        pos = off + k + 1
-        if lit in (0, 1):
-            value = lit
-            if value:
-                facts.append('  have e%d : F.denote i 1 = true := Aig.denote_one F i' % k)
+    for k, lit in enumerate(cof_lits):
+        facts.append(_denote_fact(f'e{k}', lit))
+        enames.append(f'e{k}')
+    if not operand_is_contiguous(base):
+        for k, lit in enumerate(base_lits):
+            facts.append(_denote_fact(f'd{k}', lit))
+            enames.append(f'd{k}')
+    for k in range(base.width):
+        cb = cof.bits[k]
+        bb = base.bits[k]
+        if cb.kind == 'const' and bb.kind == 'pi':
+            pos = bb.index + 1
+            if cb.value:
                 facts.append(
-                    '  have hv%d : i %d = true := by\n'
-                    '    have hm := hmem %d (by decide)\n'
-                    '    rwa [Aig.denote_input graph i (by norm_num) (by norm_num) '
-                    '(by native_decide)] at hm' % (k, 2 * pos, 2 * pos))
+                    f'  have hv{k} : i {2 * pos} = true := by\n'
+                    f'    have hm := hmem {2 * pos} (by decide)\n'
+                    f'    rwa [Aig.denote_input graph i (by norm_num) (by norm_num) '
+                    f'(by native_decide)] at hm')
             else:
-                facts.append('  have e%d : F.denote i 0 = false := Aig.denote_zero F i' % k)
                 facts.append(
-                    '  have hv%d : i %d = false := by\n'
-                    '    have hm := hmem %d (by decide)\n'
-                    '    rw [Aig.denote_odd graph i (by norm_num), show %d - 1 = %d by rfl,\n'
-                    '        Aig.denote_input graph i (by norm_num) (by norm_num) '
-                    '(by native_decide)] at hm\n'
-                    '    cases hb : i %d\n'
-                    '    · rfl\n'
-                    '    · simp [hb] at hm'
-                    % (k, 2 * pos, 2 * pos + 1, 2 * pos + 1, 2 * pos, 2 * pos))
-            enames.append('e%d' % k)
-            hvnames.append('hv%d' % k)
-        else:
-            facts.append('  have e%d : F.denote i %d = i %d := '
-                         'Aig.denote_input F i (by norm_num) (by norm_num) (by native_decide)'
-                         % (k, lit, lit))
-            enames.append('e%d' % k)
+                    f'  have hv{k} : i {2 * pos} = false := by\n'
+                    f'    have hm := hmem {2 * pos + 1} (by decide)\n'
+                    f'    rw [Aig.denote_odd graph i (by norm_num), '
+                    f'show {2 * pos + 1} - 1 = {2 * pos} by rfl,\n'
+                    f'        Aig.denote_input graph i (by norm_num) (by norm_num) '
+                    f'(by native_decide)] at hm\n'
+                    f'    cases hb : i {2 * pos}\n'
+                    f'    · rfl\n'
+                    f'    · simp [hb] at hm')
+            hvnames.append(f'hv{k}')
+        elif cb.kind == 'const' and bb.kind == 'const' and cb.value != bb.value:
+            raise ValueError(f'operand {name}: assumption contradicts an already-fixed bit {k}')
+    lhs = lean_operand_word(cof)  # a wordOf (the assumption made it non-contiguous)
+    rhs = lean_operand_word(base)
     e_list = ', '.join(enames)
     hv_list = (', ' + ', '.join(hvnames)) if hvnames else ''
     thm = (f'''private theorem bridge_{name} (i : Nat → Bool) (h : good i = true) :
-    wordOf i {lits_lean} = inputNat i {off} {w} := by
+    {lhs} = {rhs} := by
   have hmem : ∀ l ∈ goodLits, graph.denote i l = true := by
     have hm : goodLits.all (fun l => graph.denote i l) = true := by simpa only [good] using h
     exact List.all_eq_true.mp hm
@@ -122,50 +141,73 @@ def _operand_bridge(name, base, cof, transfer_ns):
   simp only [wordOf, inputNat, Finset.sum_range_succ, Finset.sum_range_zero,
              {e_list}{hv_list}, bitN, Bool.false_eq_true]
   norm_num
-  split_ifs <;> ring
+  try (split_ifs <;> ring)
+  all_goals ring
 ''')
     return thm, f'\n  rw [bridge_{name} i h]'
 
 
-def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix,
-             base_a, base_b, cof_a, cof_b):
-    """The conditional top theorem ``multAssuming`` with the original-product RHS."""
-    original_product = f'{lean_operand_word(base_a)} * {lean_operand_word(base_b)}'
-    bridges = [_operand_bridge('a', base_a, cof_a, transfer_ns),
-               _operand_bridge('b', base_b, cof_b, transfer_ns)]
+def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix, base, cof):
+    """The conditional top theorem ``multAssuming``/``macAssuming``.
+
+    ``base``/``cofactor`` are the full original and cofactor ``InputSpec``s; the
+    right-hand side is the *original* semantic value ``A*B`` (or ``A*B + C``), not
+    the fixed/cofactor specification and not a bare unsigned product.
+    """
+    if base.any_signed():
+        raise ValueError('the signed conditional RHS is not audited yet; '
+                         'signed x assume stays a precise capability refusal')
+    with_c = base.c is not None
+    top_ref = 'result' if with_c else 'product'
+    assuming = 'macAssuming' if with_c else 'multAssuming'
+    inp = mp.namespace('InputSpec', prefix)
+    original_product = f'{lean_operand_word(base.a)} * {lean_operand_word(base.b)}'
+    if with_c:
+        original_result = f'{original_product} + {lean_operand_word(base.c)}'
+    else:
+        original_result = original_product
+    operands = [('a', base.a, cof.a), ('b', base.b, cof.b)]
+    if with_c:
+        operands.append(('c', base.c, cof.c))
+    bridges = [_word_bridge(name, b, cf) for name, b, cf in operands]
     bridge_thms = '\n'.join(t for t, _ in bridges if t)
     bridge_rws = ''.join(r for _, r in bridges if r)
+    unfold = [f'{inp}.{top_ref}']
+    if with_c:
+        unfold += [f'{inp}.product', f'{inp}.addend']
+    unfold += ['originalResult', 'originalProduct']
     src = mp.dest(out, 'End2EndAssuming', prefix)
     src.write_text(f'''import {mp.module_name('CofactorTransfer', prefix)}
 import {mp.module_name('End2End', prefix)}
 import {mp.module_name('WeightedChain', prefix)}
 import {mp.module_name('InputSpec', prefix)}
-open PacSat AffinityEngine.Original AffinityEngine.PairCheck AffinityEngine.FreshWord AffinityEngine.FreeCutTruth
+open PacSat AffinityEngine.Original AffinityEngine.PairCheck {mp.namespace('FreshWord', prefix)} AffinityEngine.FreeCutTruth
 open {transfer_ns}
 namespace {namespace}
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
-abbrev cofactor : Aig := AffinityEngine.WeightedChain.source
+abbrev cofactor : Aig := {mp.namespace('WeightedChain', prefix)}.source
 abbrev originalProduct (i : Nat → Bool) := {original_product}
+abbrev originalResult (i : Nat → Bool) := {original_result}
 theorem cofPrefix : prefixCheck cofactor graph = true := by native_decide
 private theorem cofactorEnd (i : Nat → Bool) :
-    cofactor.denote i {cof_po} = decide ((AffinityEngine.InputSpec.product i / {1 << bit}) % 2 = 1) := by
-  have E := AffinityEngine.End2End.mult i
+    cofactor.denote i {cof_po} = decide (({inp}.{top_ref} i / {1 << bit}) % 2 = 1) := by
+  have E := {mp.namespace('End2End', prefix)}.{'mac' if with_c else 'mult'} i
   rw [show cofactor.outputs[{order}]? = some {cof_po} by native_decide] at E
   simpa only [Option.map_some, Option.some.injEq] using E
-{bridge_thms}theorem productBridge (i : Nat → Bool) (h : good i = true) :
-    AffinityEngine.InputSpec.product i = originalProduct i := by
-  simp only [AffinityEngine.InputSpec.product, originalProduct]{bridge_rws}
-theorem multAssuming (i : Nat → Bool) (h : good i = true) :
+{bridge_thms}theorem resultBridge (i : Nat → Bool) (h : good i = true) :
+    {inp}.{top_ref} i = original{'Result' if with_c else 'Product'} i := by
+  simp only [{", ".join(unfold)}]{bridge_rws}
+theorem {assuming} (i : Nat → Bool) (h : good i = true) :
     (source.outputs[{order}]?).map (source.denote i) =
-      some (decide (originalProduct i / {1 << bit} % 2 = 1)) := by
+      some (decide (original{'Result' if with_c else 'Product'} i / {1 << bit} % 2 = 1)) := by
   rw [show source.outputs[{order}]? = some {orig_po} by native_decide]
   simp only [Option.map_some, Option.some.injEq]
   rw [cofactorTransfer i h]
   rw [← prefixDenote cofPrefix i {cof_po} (by native_decide)]
   rw [cofactorEnd i]
-  rw [productBridge i h]
-#print axioms multAssuming
+  rw [resultBridge i h]
+#print axioms {assuming}
 end {namespace}
 ''')
     return src

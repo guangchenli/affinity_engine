@@ -87,6 +87,27 @@ def scenario_b_raw_two(folder):
     return path
 
 
+MAC_A, MAC_B, MAC_C, MAC_BIT = 2, 3, 4, 4
+
+
+def scenario_b_mac_raw(folder):
+    """A MAC ``R = A*B + C`` whose output is poisoned by ``a:0``.
+
+    With ``a:0 = 0`` the top MAC bit is constant 0 in this width range, so the
+    poisoned bit is chosen at ``MAC_BIT`` where the cofactor stays a real
+    literal (the transfer query needs non-constant endpoints).
+    """
+    from input_spec import mac_unsigned
+    spec = mac_unsigned(MAC_A, MAC_B, MAC_C, MAC_BIT, 0)
+    b = Builder(MAC_A + MAC_B + MAC_C)
+    rows = make_rows(b, spec, False, (), 'simple')
+    terms = [(k, spec.c.pu_literal(k)) for k in range(spec.c.width)]
+    outputs = reference(b, spec, rows, spec.result_width, {}, 'simple', False, extra_terms=terms)
+    path = Path(folder) / 'scenario-b-mac.aig'
+    path.write_bytes(b.encode([b.lxor(outputs[MAC_BIT], pi_literal(0))]))
+    return path
+
+
 def cofactor_of(raw, values):
     n, gates, outputs = read(raw)
     return cofactor.cofactor_aig_bytes(n, gates, outputs, values)
@@ -189,6 +210,63 @@ class ConditionalEndToEndTest(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             status = json.loads((out / 'status.json').read_text())
             self.assertEqual(status['cofactor_terminal'], 'unclosed')
+
+    @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
+    def test_mac_conditional_theorem_audits(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_mac_raw(d)
+            out = Path(d) / 'out'
+            args = [aig, '--a-width', str(MAC_A), '--b-width', str(MAC_B), '--c-width', str(MAC_C),
+                    '--product-bit', str(MAC_BIT), '--output-index', '0', '--model', 'simple',
+                    '--recovery-rounds', '0', '--jobs', '1', '--cpus', '1',
+                    '--assume', 'a:0=0', '--out', out]
+            p = run_cli(args, env=LEAN_PATHS)
+            self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['scenario'], 'B')
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertTrue(status['audit_theorem'].endswith('macAssuming'), status['audit_theorem'])
+            self.assertIn('assumption_sha256', status)
+            self.assertIn('cofactor_terminal', status)
+
+    def test_mac_wrong_assumption_is_rejected(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_mac_raw(d)
+            out = Path(d) / 'out'
+            args = [aig, '--a-width', str(MAC_A), '--b-width', str(MAC_B), '--c-width', str(MAC_C),
+                    '--product-bit', str(MAC_BIT), '--output-index', '0', '--model', 'simple',
+                    '--recovery-rounds', '0', '--jobs', '1', '--cpus', '1',
+                    '--assume', 'a:0=1', '--no-cert', '--out', out]
+            p = run_cli(args)
+            self.assertNotEqual(p.returncode, 0)
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['cofactor_terminal'], 'unclosed')
+
+    @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
+    def test_prefixed_conditional_theorem_audits(self):
+        # A non-empty --module-prefix must flow through every generated module
+        # reference (the transfer top used to hardcode AffinityEngine.* names).
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_mac_raw(d)
+            out = Path(d) / 'out'
+            args = [aig, '--a-width', str(MAC_A), '--b-width', str(MAC_B), '--c-width', str(MAC_C),
+                    '--product-bit', str(MAC_BIT), '--output-index', '0', '--model', 'simple',
+                    '--recovery-rounds', '0', '--jobs', '1', '--cpus', '1',
+                    '--assume', 'a:0=0', '--module-prefix', 'Pool', '--out', out]
+            p = run_cli(args, env=LEAN_PATHS)
+            self.assertEqual(p.returncode, 0, p.stderr[-3000:])
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertEqual(status['audit_theorem'],
+                             'AffinityEngine.Pool.End2EndAssuming.macAssuming')
+
+    def test_signed_assume_is_a_precise_refusal(self):
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_raw(d)
+            out = Path(d) / 'out'
+            p = run_cli([*self._base(aig), '--signed-a', '--assume', 'a:0=0', '--no-cert', '--out', out])
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn('signed', p.stderr)
 
     @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
     def test_two_assumption_theorem_audits(self):

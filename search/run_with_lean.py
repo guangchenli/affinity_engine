@@ -89,10 +89,8 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
     if request.any_signed():
         p.error('--assume cannot be combined with a signed specification')
     if not a.no_cert:
-        if nc:
-            p.error('the scenario B certificate does not support an addend yet; rerun with --no-cert')
         if not all(operand_is_contiguous(op) for op in request.operands()):
-            p.error('the scenario B certificate needs contiguous operand layouts; rerun with --no-cert')
+            p.error('the scenario B certificate needs contiguous base operand layouts; rerun with --no-cert')
     try:
         values=forced_pi_values(request,a.assume)
         cofactor_spec=apply_fixed_bits(request,a.assume)
@@ -167,9 +165,6 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
               f'See {search_out}/status.json.',file=sys.stderr)
         return 2
     # Certified: one transfer query then the composed conditional theorem.
-    if evidence.get('model')!='simple':
-        p.error('the scenario B certificate currently needs --model simple '
-                '(the cofactor certificate sits at the M2 simple boundary)')
     from tempfile import mkdtemp
     replay=Path(mkdtemp(prefix='lean-rebuild-',dir=d)) if a.resume_lean else d
     proof=replay/'proof-source'

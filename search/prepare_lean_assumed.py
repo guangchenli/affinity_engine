@@ -79,9 +79,11 @@ def main():
     emit_transfer(out, receipt, core_name, core_ns, transfer_ns, P)
     bit = assumed.base.result_bit
     cofactor_spec = apply_fixed_bits(assumed.base, assumed.picks)
+    with_c = assumed.base.c is not None
+    assuming = 'macAssuming' if with_c else 'multAssuming'
     emit_top(out, order, bit, receipt['orig_po'], receipt['cof_po'],
              mp.namespace('End2EndAssuming', P), transfer_ns, P,
-             assumed.base.a, assumed.base.b, cofactor_spec.a, cofactor_spec.b)
+             assumed.base, cofactor_spec)
 
     manifest = dict(source_sha256=assumed.raw_sha256,
                     input_widths=[assumed.base.a.width, assumed.base.b.width],
@@ -93,7 +95,7 @@ def main():
                     cofactor_sha256=assumed.cofactor_sha256,
                     entry=str(mp.dest(out, 'End2EndAssuming', P)),
                     roots=[str(out), str(out / 'rows')],
-                    audit_theorem=f'{mp.namespace("End2EndAssuming", P)}.multAssuming',
+                    audit_theorem=f'{mp.namespace("End2EndAssuming", P)}.{assuming}',
                     transfer_root=receipt['root'], status='sources_generated_not_audited')
     (mp.prefixed_dir(out, P) / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(json.dumps(manifest, indent=2))
