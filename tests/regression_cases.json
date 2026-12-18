@@ -722,36 +722,108 @@
       "kind": "word",
       "aig": "examples/word/word-s-2x2-full.aig",
       "word_spec": "examples/word/word-s-2x2-full.spec.json",
-      "model": "simple", "tiers": ["full"], "l3": true, "expected": "fail",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
       "tag": "m4-signed-word",
-      "note": "M4 necessary certificate: signed whole word. BLOCKED: the signed emit_math_join narrow path emits an unprefixed AffinityEngine.FreshRow reference (search/emit_math_join.py:123-124), so any prefixed signed per-bit/word proof (run_word uses --module-prefix Bit{k}) fails to compile. Expected 'fail' until that is fixed."
+      "note": "M4 necessary certificate: signed whole word; independent per-bit LRAT + Lean audit and the aggregate Word.End2End.word."
+    },
+    {
+      "id": "word-s-2x2-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-2x2-full.aig",
+      "word_spec": "examples/word/word-s-2x2-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-partial",
+      "note": "partial signed word; conjunction only, never a whole-word equality."
     },
     {
       "id": "word-s-2x3-full",
       "kind": "word",
       "aig": "examples/word/word-s-2x3-full.aig",
       "word_spec": "examples/word/word-s-2x3-full.spec.json",
-      "model": "simple", "tiers": ["full"], "l3": true, "expected": "fail",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
       "tag": "m4-signed-word",
-      "note": "M4 necessary certificate: signed whole word (rectangular). BLOCKED by the same emit_math_join prefix bug."
+      "note": "M4 necessary certificate: rectangular signed whole word; aggregate Word.End2End.word."
+    },
+    {
+      "id": "word-s-2x3-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-2x3-full.aig",
+      "word_spec": "examples/word/word-s-2x3-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-partial",
+      "note": "partial signed rectangular word; conjunction only."
     },
     {
       "id": "word-s-2x2-c2-full",
       "kind": "word",
       "aig": "examples/word/word-s-2x2-c2-full.aig",
       "word_spec": "examples/word/word-s-2x2-c2-full.spec.json",
-      "model": "simple", "tiers": ["full"], "l3": true, "expected": "fail",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
       "tag": "m4-signed-word-mac",
-      "note": "M4 necessary certificate: signed wordMac. BLOCKED by the same emit_math_join prefix bug."
+      "note": "M4 necessary certificate: signed whole-word MAC; aggregate Word.End2End.wordMac."
+    },
+    {
+      "id": "word-s-2x2-c2-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-2x2-c2-full.aig",
+      "word_spec": "examples/word/word-s-2x2-c2-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-mac-partial",
+      "note": "partial signed MAC word; conjunction only."
+    },
+    {
+      "id": "word-s-2x3-c2-full",
+      "kind": "word",
+      "aig": "examples/word/word-s-2x3-c2-full.aig",
+      "word_spec": "examples/word/word-s-2x3-c2-full.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-mac",
+      "note": "M4 necessary certificate: rectangular signed MAC word; wordMac."
+    },
+    {
+      "id": "word-s-2x3-c2-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-2x3-c2-full.aig",
+      "word_spec": "examples/word/word-s-2x3-c2-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-mac-partial",
+      "note": "partial signed rectangular MAC word; conjunction only."
+    },
+    {
+      "id": "word-s-fixed-2x3-full",
+      "kind": "word",
+      "aig": "examples/word/word-s-fixed-2x3-full.aig",
+      "word_spec": "examples/word/word-s-fixed-2x3-full.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-fixed",
+      "note": "M4 necessary certificate: signed fixed (a:1 tied) whole word; proves the fixed layout transports."
+    },
+    {
+      "id": "word-s-fixed-2x3-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-fixed-2x3-full.aig",
+      "word_spec": "examples/word/word-s-fixed-2x3-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-fixed-partial",
+      "note": "partial signed fixed word; conjunction only."
     },
     {
       "id": "word-s-fixed-c5-full",
       "kind": "word",
       "aig": "examples/word/word-s-fixed-c5-full.aig",
       "word_spec": "examples/word/word-s-fixed-c5-full.spec.json",
-      "model": "simple", "tiers": ["full"], "l3": true, "expected": "fail",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
       "tag": "m4-signed-word-fixed-mac",
-      "note": "M4 necessary certificate: signed fixed wordMac. BLOCKED by the same emit_math_join prefix bug."
+      "note": "M4 necessary certificate: signed fixed whole-word MAC; wordMac."
+    },
+    {
+      "id": "word-s-fixed-c5-partial",
+      "kind": "word",
+      "aig": "examples/word/word-s-fixed-c5-full.aig",
+      "word_spec": "examples/word/word-s-fixed-c5-partial.spec.json",
+      "model": "simple", "tiers": ["full"], "l3": true, "expected": "pass",
+      "tag": "m4-signed-word-fixed-mac-partial",
+      "note": "partial signed fixed MAC word; conjunction only."
     }
   ],
   "corpus_fast": [
