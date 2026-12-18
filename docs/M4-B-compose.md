@@ -142,6 +142,44 @@ Recommended split (reviewer): generic `wordS_extend` in shared arithmetic;
 i.e. P4 signed is an **upstream (line A) prerequisite**, not a line-B-local fix.
 Decision needed from the coordinator (additive lemmas + fresh-input-list interface).
 
+## Corpus coverage (`examples/word/`, generator `scripts/make_signed_word_examples.py`)
+
+Each case is a `<name>-full.aig` + `-full.spec.json` (full PO map) and a
+`-partial.spec.json` (top bit dropped -> `conjunction`), summarized in
+`signed-cases.json`.  Every output is checked against `InputSpec.result_value`
+over **all** `2^n` primary-input assignments (never the reference machinery).
+Keep `a_width <= b_width` (see the line-A middle-row gap above).
+
+- `word-s-2x2`, `word-s-2x3` — both-signed, no C, contiguous -> `word`.
+- `word-s-2x2-c2` (signed C), `word-s-2x3-c2` (mixed signedness, unsigned C)
+  -> `wordMac`.
+- `word-s-fixed-2x3` — signed fixed/sparse recoder (`a:1=0`), no cross row
+  (W = na+nb) -> `word`.
+- `word-s-fixed-c5` — signed fixed/sparse recoder + cross row + wide C
+  (W = max(na+nb,nc)+1) -> `wordMac`; the recoder MSB stays a PI so the
+  cross-row constant-sign emitter gap is avoided.
+
+All full-word cases are exercised by
+`tests/test_word_end_to_end.py::WordEndToEndTest.test_signed_whole_words_and_mac`
+(opt-in `AE_WORD_E2E=1`) with `--model simple`; partial by
+`test_signed_partial_is_a_conjunction`.
+
+## P4 negatives (no line-A prerequisite)
+
+`tests/test_conditional_end_to_end.py`:
+
+- `test_wrong_assumption_is_rejected` / `test_mac_wrong_assumption_is_rejected`
+  — a reversed assumption leaves the cofactor search unclosed (refused).
+- `test_wrong_assumption_good_is_satisfiable_and_refuted` — asserts the rejected
+  `a:0=1` is a **satisfiable** `good` (`forced_pi_values`), finds an independent
+  assignment with `a:0=1` whose raw output differs from the product bit (the
+  claimed property is refuted, not an empty condition), and confirms the CLI
+  refuses it.
+- `test_conditionality_is_necessary` — a counterexample outside `good` shows the
+  condition cannot be dropped.
+- `test_resume_rejects_mixed_assumption` — resume with a different `--assume`
+  is rejected before any rebuild directory is created.
+
 ## Evidence
 
 - `run_word --aggregate --model simple` returns 0 with `independently_audited`

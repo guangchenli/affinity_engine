@@ -211,6 +211,35 @@ class ConditionalEndToEndTest(unittest.TestCase):
             status = json.loads((out / 'status.json').read_text())
             self.assertEqual(status['cofactor_terminal'], 'unclosed')
 
+    @unittest.skipUnless(_cadical(), 'caDiCaL is not available')
+    def test_wrong_assumption_good_is_satisfiable_and_refuted(self):
+        # The rejected assumption must not be a vacuous good: a:0=1 is satisfiable
+        # and an independent assignment with a:0=1 refutes the claimed property,
+        # so the rejection is a real counterexample, not an empty condition.
+        with TemporaryDirectory(dir='/tmp') as d:
+            aig = scenario_b_raw(d)
+            spec = legacy_unsigned(A_WIDTH, B_WIDTH, BIT, 0)
+            self.assertEqual(assumed_spec.forced_pi_values(spec, ['a:0=1']), {0: 1})
+            n, gates, outputs = read(aig)
+            raw_po = outputs[0]
+            found = False
+            for assign in product((0, 1), repeat=N):
+                if assign[0] != 1:
+                    continue
+                v = signed_eval(N, gates, list(assign), 1)
+                raw_bit = v[raw_po // 2] ^ (raw_po & 1)
+                a = sum(assign[k] << k for k in range(A_WIDTH))
+                bb = sum(assign[A_WIDTH + k] << k for k in range(B_WIDTH))
+                if raw_bit != (a * bb >> BIT) & 1:
+                    found = True
+                    break
+            self.assertTrue(found, 'good (a:0=1) must be satisfiable and be independently refuted')
+            out = Path(d) / 'out'
+            p = run_cli([*self._base(aig), '--assume', 'a:0=1', '--no-cert', '--out', out])
+            self.assertNotEqual(p.returncode, 0)
+            status = json.loads((out / 'status.json').read_text())
+            self.assertEqual(status['cofactor_terminal'], 'unclosed')
+
     @unittest.skipUnless(LEAN_READY, 'Lean toolchain unavailable')
     def test_mac_conditional_theorem_audits(self):
         with TemporaryDirectory(dir='/tmp') as d:
