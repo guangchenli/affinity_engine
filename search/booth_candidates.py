@@ -233,8 +233,20 @@ def main():
         from partial_product_model import row_kinds
         kinds=row_kinds(model,spec,False)
         cross=kinds.index('cross') if 'cross' in kinds else None
+        kinds_swap=row_kinds(model,spec,True)
+        cross_swap=kinds_swap.index('cross') if 'cross' in kinds_swap else None
         direct=find_matches(P,na,nb,model,spec.a.signed,spec.b.signed,cross)
-        swapped=find_matches(swapped_points,nb,na,model) if model!='simple' else []
+        # The swapped orientation searches recoder=B (width ``nb``) against
+        # data=A (width ``na``), so it must carry the *exchanged* signedness and
+        # its own cross-row index (a signed result's cross/correction families
+        # are otherwise never generated and ``best_rows`` can never pick swap).
+        # ``simple`` stays direct-only: its AND/correction/cross gates are
+        # commutative-canonical (``a_j·B`` and ``b_j·A`` rebuild to the *same*
+        # gate set), so a swap-built ``simple`` AIG closes with ``swap=False`` and
+        # a certificate audited end-to-end; only the Booth models need the swap
+        # search (and only they can physically differ).
+        swapped=(find_matches(swapped_points,nb,na,model,spec.b.signed,spec.a.signed,cross_swap)
+                 if model!='simple' else [])
         def coverage(matches,recoder,data):
             target=cov_target
             stride=STRIDE[model]

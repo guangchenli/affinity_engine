@@ -22,6 +22,15 @@ def _addend_module(spec, W):
     ``-2^nc`` on the C MSB literal, so ``eval cLinear = S_c`` exactly and the
     ``canonicalModulo`` normalisation matches the start tokens built by
     ``signed_addend_terms``.
+
+    A *constant* C sign literal (0/1, e.g. ``--assume c:nc-1=…``) must fold to the
+    same structure the search frontier uses: ``signed_addend_terms`` materialises
+    the sign weight as constant tokens in the literal-0 slot, so emitting the raw
+    ``(csign, -2^nc)`` would put a constant in literal 1 (or, for a constant 0,
+    wrongly keep a live ``-2^nc``) and ``native_decide`` rejects the two
+    ``canonicalModulo`` forms as unequal. Fold a constant sign onto literal 0
+    (a constant 0 becomes a dropped zero token), and leave a real primary-input
+    sign literal untouched.
     """
     if spec.c is None:
         return ''
@@ -29,7 +38,15 @@ def _addend_module(spec, W):
     cnat = '[' + ', '.join(str(spec.c.pu_literal(k)) for k in range(nc)) + ']'
     if spec.c.signed:
         csign = spec.c.pu_literal(nc - 1)
-        clinear = f'wpLinear (cols cNat 0) ++ [({csign}, -(2:Int)^{nc})]'
+        if csign == 0:
+            # A constant-0 sign contributes nothing to S_c; keep the ``++`` shape
+            # (a dropped-to-zero token) so the transfer's ``evalAppend`` step and
+            # the canonical normal form both stay intact.
+            clinear = 'wpLinear (cols cNat 0) ++ [(0, 0)]'
+        elif csign == 1:
+            clinear = f'wpLinear (cols cNat 0) ++ [(0, -(2:Int)^{nc})]'
+        else:
+            clinear = f'wpLinear (cols cNat 0) ++ [({csign}, -(2:Int)^{nc})]'
     else:
         clinear = 'wpLinear (cols cNat 0)'
     return f'''
