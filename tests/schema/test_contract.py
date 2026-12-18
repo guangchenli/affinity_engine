@@ -177,6 +177,29 @@ class GoldenSpecTest(unittest.TestCase):
         self.assertEqual(len(hashes), len(doc['fixtures']))
 
 
+class M4CorpusContractTest(unittest.TestCase):
+    """M4 P9: the new signed-MAC and signed/fixed-word specs satisfy F2."""
+
+    def test_signed_mac_input_specs_validate(self):
+        specs = sorted((REPO / 'examples/signed_mac').glob('spec-*.json'))
+        self.assertTrue(specs, 'signed-mac corpus missing; run scripts/make_signed_mac_examples.py')
+        for path in specs:
+            V.validate_input_spec(json.loads(path.read_text()), path.name)
+            spec = InputSpec.from_json(path.read_text())
+            self.assertTrue(spec.any_signed(), path.name)
+
+    def test_signed_word_specs_validate(self):
+        specs = sorted((REPO / 'examples/word').glob('word-s-*.spec.json'))
+        self.assertTrue(specs, 'signed word specs missing')
+        seen_word = seen_conj = False
+        for path in specs:
+            ws = V.validate_word_spec(json.loads(path.read_text()), path.name)
+            self.assertTrue(ws.base.any_signed(), path.name)
+            seen_word |= ws.claim() == 'word'
+            seen_conj |= ws.claim() == 'conjunction'
+        self.assertTrue(seen_word and seen_conj, 'expected both full and partial signed words')
+
+
 class ModuleNamingTest(unittest.TestCase):
     def test_empty_prefix_reproduces_legacy_names(self):
         self.assertEqual(mp.module_name('End2End'), 'End2End')

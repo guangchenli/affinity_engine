@@ -154,6 +154,22 @@ class ProducerValidatorReplayTest(unittest.TestCase):
         V.validate_document('audit-index', V.load_json(out / 'lean-audit/index.json'),
                             manifest=manifest)
 
+    @unittest.skipUnless(os.environ.get('AE_F2_REPLAY') == '1', 'set AE_F2_REPLAY=1 for the Lean replay')
+    def test_certified_signed_mac_replay(self):
+        # M4: a signed MAC certificate (empty prefix) replays producer -> validator -> audit.
+        aig = REPO / 'examples/signed_mac/signed-mac-2x2-c2.aig'
+        spec = REPO / 'examples/signed_mac/spec-signed-mac-2x2-c2.json'
+        out = self.base / 'signed-mac'
+        proc = run([REPO / 'search/run_with_lean.py', aig, '--input-spec', spec,
+                    '--model', 'simple', '--out', out, '--jobs', '1', '--cpus', '1',
+                    '--solver-seconds', '16'])
+        self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
+        V.validate_status(V.load_json(out / 'status.json'), raw_sha256=V.sha256_file(aig))
+        manifest = V.load_json(out / 'proof-source/build-manifest.json')
+        V.validate_document('build-manifest', manifest)
+        V.validate_document('audit-index', V.load_json(out / 'lean-audit/index.json'),
+                            manifest=manifest)
+
 
 if __name__ == '__main__':
     unittest.main()
