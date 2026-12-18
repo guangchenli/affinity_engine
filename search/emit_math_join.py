@@ -1,33 +1,103 @@
 #!/usr/bin/env python3
-"""Join certified Booth rows with a checked original-frontier theorem."""
+"""Join certified partial-product rows with a checked original-frontier theorem."""
 import argparse
 from pathlib import Path
-from partial_product_model import MODELS, STRIDE, row_count, row_width
+from partial_product_model import MODELS, STRIDE, row_count, row_width, row_kinds, row_geometry
 from booth_splice import operand_layout
 from input_spec import (legacy_unsigned, lean_input_word, lean_operand_word,
                         operand_is_contiguous, load_input_spec)
 import module_prefix as mp
 
+
+def _cross_lits(recoder, data):
+    """The two logical sign literals of the positive cross row."""
+    return recoder.pu_literal(recoder.width - 1), data.pu_literal(data.width - 1)
+
+
+def _addend_module(spec, W):
+    """Lean defs of the addend's signed linear form and its value.
+
+    Returns the block for ``cNat``/``cLinear``/``addendS``. Unsigned C is the
+    plain bit linear form; signed C adds the negative sign coefficient
+    ``-2^nc`` on the C MSB literal, so ``eval cLinear = S_c`` exactly and the
+    ``canonicalModulo`` normalisation matches the start tokens built by
+    ``signed_addend_terms``.
+    """
+    if spec.c is None:
+        return ''
+    nc = spec.c.width
+    cnat = '[' + ', '.join(str(spec.c.pu_literal(k)) for k in range(nc)) + ']'
+    if spec.c.signed:
+        csign = spec.c.pu_literal(nc - 1)
+        clinear = f'wpLinear (cols cNat 0) ++ [({csign}, -(2:Int)^{nc})]'
+    else:
+        clinear = 'wpLinear (cols cNat 0)'
+    return f'''
+def cNat : List Nat := {cnat}
+def cLinear : Linear := {clinear}
+def addendS (i : Nat → Bool) : Int := eval (valuation F i) cLinear
+'''
+
+
+def _signed_tail(a, spec, P, target, recoder, data, kinds, W, s_full, s_arith):
+    """The shared ``resultS``/``resultNat``/``spliceMod``/``normalized`` tail."""
+    f=mp.namespace(a.fresh_input_module,P)
+    return f'''
+abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (resultS i % (2:Int)^{W})
+
+private theorem spliceMod (i : Nat → Bool) :
+    total F i {f}.start % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
+  have R := canonicalModuloSound (valuation F i) ((2:Int)^({target+1})) (wpLinear {f}.start) {s_full} (by native_decide)
+  rw [wpSound, {s_arith} i] at R
+  exact signedModBridge (total F i {f}.start) {target+1} {W} (resultS i) (by decide) R
+
+theorem normalized (i : Nat → Bool) :
+    total F i {f}.frontier % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
+  exact ({f}.modulo i).symm.trans (spliceMod i)
+
+#print axioms normalized
+end AffinityEngine.{mp.module_name(a.out.stem,P)}
+'''
+
+
 def emit_signed_booth(a,spec,P,target):
-    """The signed Booth certificate: MSB-extended recoder rows plus a data-signed correction."""
-    from partial_product_model import row_layout
+    """The signed Booth certificate.
+
+    MSB-extended recoder rows decodes to ``S_recoder``; a signed data operand
+    still contributes ``-2^nd s_data U_recoder`` as a correction row; both
+    signed operands additionally need the positive single-bit cross row
+    ``q = s_a ∧ s_b`` at ``shift = na+nb``, since the MSB-extended controls do
+    not carry the cross term. The result width is ``spec.result_width`` and the
+    canonical product is ``S_a S_b`` (``resultS = productS + S_c``).
+    """
     recoder,data=operand_layout(spec,a.swap_operands)
     nr,nd=recoder.width,data.width
+    W=spec.result_width
     stride=STRIDE[a.model]
     n_rows=row_count(a.model,nr)
     n=stride*n_rows
-    W=nr+nd
     fw=mp.namespace('FreshWord',P)
-    shifts=row_layout(a.model,spec,a.swap_operands)
-    nall=len(shifts)
+    kinds=row_kinds(a.model,spec,a.swap_operands)
+    nall=len(kinds)
     rows=[mp.namespace(f'FreshRow{j}',P) for j in range(nall)]
-    data_corr=nall-1 if data.signed else None
     base=mp.module_name(a.fresh_input_module,P) if a.fresh_input_module else 'FrontierOrigin'
-    digit,pc={
-        'radix8':('digit','productColumnsS'),
-        'radix4':('digit4','productColumnsS4'),
-        'radix2':('digit2','productColumnsS2'),
+    digit={
+        'radix8':'digit',
+        'radix4':'digit4',
+        'radix2':'digit2',
     }[a.model]
+    overlap={
+        'radix8':'overlap',
+        'radix4':'overlap4',
+        'radix2':'overlap2',
+    }[a.model]
+    pc=('productColumnsS' if a.model=='radix8' else
+        'productColumnsS4' if a.model=='radix4' else 'productColumnsS2') if recoder.signed else None
+    pc_u=('productColumns' if a.model=='radix8' else
+          'productColumns4' if a.model=='radix4' else 'productColumns2')
+    corr_data=kinds.index('corr_data') if 'corr_data' in kinds else None
+    cross=kinds.index('cross') if 'cross' in kinds else None
+    sa,sb=_cross_lits(recoder,data)
     extra='import PartialProductModels\n' if a.model!='radix8' else ''
     model_open='AffinityEngine.PartialProductModels ' if extra else ''
     import_lines='import '+base+'\n'+''.join('import '+mp.module_name(f'FreshRow{j}',P)+'\n' for j in range(nall))
@@ -43,19 +113,9 @@ set_option maxRecDepth 100000
 set_option linter.unusedSimpArgs false
 '''
     rterms=[]
-    for j in range(nall):
+    for j,kind in enumerate(kinds):
         x=rows[j]
-        if data_corr is not None and j==data_corr:
-            rterms.append(f'signedLinear {shifts[j]} {x}.sign {x}.aliases')
-            s+=f'''
-private theorem r{j} (i : Nat → Bool) :
-  eval (valuation F i) ({rterms[-1]}) = (codeNeg ({x}.control i) * (2:Int)^{nd}) * wh F i wRec := by
-  rw [signedValue]
-  change (2:Int)^{nd} * (wh F i {x}.aliases + bi (F.denote i {x}.sign) - {1<<nr} * bi (F.denote i {x}.sign)) = _
-  rw [{x}.valSigned i]
-  ring
-'''
-        else:
+        if kind=='data':
             rterms.append(f'signedLinear {stride*j} {x}.sign {x}.aliases')
             s+=f'''
 private theorem r{j} (i : Nat → Bool) :
@@ -65,58 +125,98 @@ private theorem r{j} (i : Nat → Bool) :
   rw [{x}.valSigned i, {x}.digitEq i]
   norm_num <;> ring
 '''
+        elif kind=='corr_data':
+            rterms.append(f'signedLinear {nd} {x}.sign {x}.aliases')
+            s+=f'''
+private theorem r{j} (i : Nat → Bool) :
+  eval (valuation F i) ({rterms[-1]}) = (codeNeg ({x}.control i) * (2:Int)^{nd}) * wh F i wRec := by
+  rw [signedValue]
+  change (2:Int)^{nd} * (wh F i {x}.aliases + bi (F.denote i {x}.sign) - {1<<nr} * bi (F.denote i {x}.sign)) = _
+  rw [{x}.valSigned i]
+  ring
+'''
+        elif kind=='cross':
+            rterms.append(f'signedLinear {nr+nd} 0 {x}.aliases')
+            s+=f'''
+private theorem r{j} (i : Nat → Bool) :
+  eval (valuation F i) ({rterms[-1]}) = (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb})) := by
+  rw [signedValue]
+  change (2:Int)^{nr+nd} * (wh F i {x}.aliases + bi (F.denote i 0) - 2 * bi (F.denote i 0)) = _
+  rw [show bi (F.denote i 0) = 0 by simp [Aig.denote_zero], {x}.valSigned i]
+  ring
+'''
+        else:
+            raise ValueError(kind)
     s+='\ndef grouped : Linear := '+' ++ '.join(f'({t})' for t in rterms)+'\n'
-    data_term=(f' + (2:Int)^{nd} * codeNeg ({rows[data_corr]}.control i) * wh F i wRec') if data.signed else ''
+    recoder_term=f'(wordS (aInput i) {n})' if recoder.signed else f'(word (aInput i) {n})'
+    data_term=(f' + (2:Int)^{nd} * codeNeg ({rows[corr_data]}.control i) * wh F i wRec') if data.signed else ''
+    cross_term=(f' + (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))') if cross is not None else ''
     s+=f'''
 abbrev W : Nat := {W}
-abbrev productS (i : Nat → Bool) : Int := wordS (aInput i) {n} * wh F i w1{data_term}
-abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (productS i % (2:Int)^{W})
+abbrev productS (i : Nat → Bool) : Int := {recoder_term} * wh F i w1{data_term}{cross_term}
 '''
-    corr_rhs=(f' + (codeNeg ({rows[data_corr]}.control i) * (2:Int)^{nd}) * wh F i wRec') if data.signed else ''
-    s+=f'''
-private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
+    s+=_addend_module(spec,W)
+    if spec.c is not None:
+        s+='\nabbrev resultS (i : Nat → Bool) : Int := productS i + addendS i\n'
+    else:
+        s+='\nabbrev resultS (i : Nat → Bool) : Int := productS i\n'
+    corr_rhs=''
+    if data.signed:
+        corr_rhs+=f' + (codeNeg ({rows[corr_data]}.control i) * (2:Int)^{nd}) * wh F i wRec'
+    if cross is not None:
+        corr_rhs+=f' + (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))'
+    padded=''
+    if not recoder.signed:
+        rn=f'{overlap},aInput,bval'+('' if operand_is_contiguous(recoder) else ',recoderLits')
+        padded=f'''
+private theorem padded (i : Nat → Bool) : {overlap} (aInput i) {n} = 0 := by
+  norm_num [{rn}]
+
+'''
+    s+=f'''{padded}private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
     ∑ j ∈ Finset.range {n_rows}, ({digit} (aInput i) j * ({1<<stride}:Int)^j) * wh F i w1{corr_rhs} := by
   simp only [grouped,evalAppend,{','.join(f'r{j}' for j in range(nall))},Finset.sum_range_succ,
     Finset.sum_range_zero,zero_add] <;> ring
 
 private theorem arith (i : Nat → Bool) : eval (valuation F i) grouped = productS i := by
-  rw [expandRows,{pc} (aInput i) (wh F i w1) {n_rows} (by decide)]
-  simp only [productS]
-  ring
+  rw [expandRows,{pc if recoder.signed else pc_u} (aInput i) (wh F i w1) {n_rows} {'(by decide)' if recoder.signed else '(padded i)'}]
+  all_goals simp only [productS{',wordS' if recoder.signed else ''}]
+  all_goals ring
 '''
-    f=mp.namespace(a.fresh_input_module,P)
-    s+=f'''
-private theorem spliceMod (i : Nat → Bool) :
-    total F i {f}.start % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
-  have R := canonicalModuloSound (valuation F i) ((2:Int)^({target+1})) (wpLinear {f}.start) grouped (by native_decide)
-  rw [wpSound,arith i] at R
-  exact signedModBridge (total F i {f}.start) {target+1} {W} (productS i) (by decide) R
+    if spec.c is not None:
+        s+=f'''
+def full : Linear := grouped ++ cLinear
 
-theorem normalized (i : Nat → Bool) :
-    total F i {f}.frontier % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
-  exact ({f}.modulo i).symm.trans (spliceMod i)
-
-#print axioms normalized
-end AffinityEngine.{mp.module_name(a.out.stem,P)}
+private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = resultS i := by
+  simp only [full, evalAppend, arith, resultS, addendS]
 '''
+    s+=_signed_tail(a,spec,P,target,recoder,data,kinds,W,
+                    'full' if spec.c is not None else 'grouped',
+                    'arithC' if spec.c is not None else 'arith')
     a.out.write_text(s)
 
 
 def emit_signed_simple(a,spec,P,target):
-    """The signed ``simple`` certificate: unsigned AND rows plus sign-correction rows."""
-    from partial_product_model import row_layout
+    """The signed ``simple`` certificate: unsigned AND rows plus sign-correction rows.
+
+    Both signed operands also need the positive single-bit cross row, and a
+    signed addend joins through ``cLinear``. ``productS`` is canonical
+    ``S_a S_b`` and ``resultS = productS + S_c`` at the spec's result width.
+    """
     recoder,data=operand_layout(spec,a.swap_operands)
     nr,nd=recoder.width,data.width
-    W=nr+nd
+    W=spec.result_width
     fw=mp.namespace('FreshWord',P)
-    shifts=row_layout('simple',spec,a.swap_operands)
-    n=len(shifts)
+    from partial_product_model import row_geometry
+    shifts=[s for s,_ in row_geometry('simple',spec,a.swap_operands)]
+    kinds=row_kinds('simple',spec,a.swap_operands)
+    n=len(kinds)
     rows=[mp.namespace(f'FreshRow{j}',P) for j in range(n)]
     base=mp.module_name(a.fresh_input_module,P) if a.fresh_input_module else 'FrontierOrigin'
-    rec_corr=nr if recoder.signed else None
-    data_corr=(nr+(1 if recoder.signed else 0)) if data.signed else None
-    def corr_term(stat,names):
-        return [names[j] for j in (rec_corr,data_corr) if j is not None]
+    sa,sb=_cross_lits(recoder,data)
+    corr_rec=kinds.index('corr_recoder') if 'corr_recoder' in kinds else None
+    corr_data=kinds.index('corr_data') if 'corr_data' in kinds else None
+    cross=kinds.index('cross') if 'cross' in kinds else None
     import_lines='import '+base+'\n'+''.join('import '+mp.module_name(f'FreshRow{j}',P)+'\n' for j in range(n))
     s=f'''{import_lines}import PartialProductModels
 import SignedArithmetic
@@ -131,9 +231,9 @@ set_option maxRecDepth 100000
 set_option linter.unusedSimpArgs false
 '''
     rterms=[]
-    for j in range(n):
+    for j,kind in enumerate(kinds):
         x=rows[j]
-        if j<nr:
+        if kind=='data':
             rterms.append(f'signedLinear {j} {x}.sign {x}.aliases')
             s+=f'''
 private theorem r{j} (i : Nat → Bool) :
@@ -143,7 +243,7 @@ private theorem r{j} (i : Nat → Bool) :
   rw [{x}.valSigned i, {x}.digitEq i]
   norm_num <;> ring
 '''
-        elif j==rec_corr:
+        elif kind=='corr_recoder':
             rterms.append(f'signedLinear {nr} {x}.sign {x}.aliases')
             s+=f'''
 private theorem r{j} (i : Nat → Bool) :
@@ -153,7 +253,7 @@ private theorem r{j} (i : Nat → Bool) :
   rw [{x}.valSigned i]
   ring
 '''
-        else:
+        elif kind=='corr_data':
             rterms.append(f'signedLinear {nd} {x}.sign {x}.aliases')
             s+=f'''
 private theorem r{j} (i : Nat → Bool) :
@@ -163,42 +263,39 @@ private theorem r{j} (i : Nat → Bool) :
   rw [{x}.valSigned i]
   ring
 '''
+        elif kind=='cross':
+            rterms.append(f'signedLinear {nr+nd} 0 {x}.aliases')
+            s+=f'''
+private theorem r{j} (i : Nat → Bool) :
+  eval (valuation F i) ({rterms[-1]}) = (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb})) := by
+  rw [signedValue]
+  change (2:Int)^{nr+nd} * (wh F i {x}.aliases + bi (F.denote i 0) - 2 * bi (F.denote i 0)) = _
+  rw [show bi (F.denote i 0) = 0 by simp [Aig.denote_zero], {x}.valSigned i]
+  ring
+'''
+        else:
+            raise ValueError(kind)
+    s=s.replace('<<','< <')
     s+='\ndef grouped : Linear := '+' ++ '.join(f'({t})' for t in rterms)+'\n'
     recoder_term=f'(wordS (aInput i) {nr})' if recoder.signed else f'(word (aInput i) {nr})'
-    data_term=(f' + (2:Int)^{nd} * codeNeg ({rows[data_corr]}.control i) * wh F i wRec') if data.signed else ''
+    data_term=(f' + (2:Int)^{nd} * codeNeg ({rows[corr_data]}.control i) * wh F i wRec') if data.signed else ''
+    cross_term=(f' + (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))') if cross is not None else ''
     s+=f'''
 abbrev W : Nat := {W}
-abbrev productS (i : Nat → Bool) : Int := {recoder_term} * wh F i w1{data_term}
-abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (productS i % (2:Int)^{W})
+abbrev productS (i : Nat → Bool) : Int := {recoder_term} * wh F i w1{data_term}{cross_term}
 '''
-    x_offset=recoder.bits[0].index
-    x_index=f'{x_offset}+k+1' if x_offset else 'k+1'
-    s+=f'''
-private theorem xSpec (i : Nat → Bool) : word (aInput i) {nr} = Int.ofNat ({lean_input_word(x_offset,nr) if operand_is_contiguous(recoder) else 'wordOf i recoderLits'}) := by
-  unfold word
-  change (∑ j ∈ Finset.range {nr}, bval (aInput i) j * (2:Int)^j) =
-    ((∑ j ∈ Finset.range {nr}, bitN (i (2*({x_offset}+j+1))) * 2^j : Nat):Int)
-  push_cast
-  apply Finset.sum_congr rfl
-  intro k hk
-  have h : k < {nr} := Finset.mem_range.mp hk
-  simp only [bval,aInput,if_pos h,bitN,zero_add]
-  cases i (2*({x_index})) <;> rfl
-'''
-    s+=f'''
-private theorem ySpec (i : Nat → Bool) : wh F i w1 = Int.ofNat ({lean_input_word(data.bits[0].index,nd)}) := by
-'''
-    # ySpec via the data word literals
-    w1=[data.pu_literal(k) for k in range(nd)]
-    s+='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)' for k,l in enumerate(w1))
-    s+='\n  simp only [wh,w1,List.map_cons,List.map_nil,val,Aig.denote_zero,'+','.join(f'h{k}' for k in range(nd))+']\n'
-    s+='  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]\n'
-    s+='  norm_num [show bi false = 0 by decide] <;> ring\n'
+    s+=_addend_module(spec,W)
+    if spec.c is not None:
+        s+='\nabbrev resultS (i : Nat → Bool) : Int := productS i + addendS i\n'
+    else:
+        s+='\nabbrev resultS (i : Nat → Bool) : Int := productS i\n'
     corr_rhs=''
     if recoder.signed:
-        corr_rhs+=f' + (codeNeg ({rows[rec_corr]}.control i) * (2:Int)^{nr}) * wh F i w1'
+        corr_rhs+=f' + (codeNeg ({rows[corr_rec]}.control i) * (2:Int)^{nr}) * wh F i w1'
     if data.signed:
-        corr_rhs+=f' + (codeNeg ({rows[data_corr]}.control i) * (2:Int)^{nd}) * wh F i wRec'
+        corr_rhs+=f' + (codeNeg ({rows[corr_data]}.control i) * (2:Int)^{nd}) * wh F i wRec'
+    if cross is not None:
+        corr_rhs+=f' + (2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))'
     s+=f'''
 private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
     (∑ j ∈ Finset.range {nr}, (bval (aInput i) j * (2:Int)^j) * wh F i w1){corr_rhs} := by
@@ -206,27 +303,20 @@ private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =
     Finset.sum_range_zero,zero_add] <;> ring
 
 private theorem arith (i : Nat → Bool) : eval (valuation F i) grouped = productS i := by
-  rw [expandRows,productColumnsSimple (aInput i) (wh F i w1) {nr}]
-  {f'rw [{rows[rec_corr]}.digitEq i]' if recoder.signed else ''}
-  simp only [productS{',wordS' if recoder.signed else ''}]
-  ring
+  rw [expandRows,productColumnsSimple (aInput i) (wh F i w1) {nr}{', '+rows[corr_rec]+'.digitEq i' if recoder.signed else ''}]
+  all_goals simp only [productS{',wordS' if recoder.signed else ''}]
+  all_goals ring
 '''
-    s=s.replace('<<','< <')
-    f=mp.namespace(a.fresh_input_module,P)
-    s+=f'''
-private theorem spliceMod (i : Nat → Bool) :
-    total F i {f}.start % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
-  have R := canonicalModuloSound (valuation F i) ((2:Int)^({target+1})) (wpLinear {f}.start) grouped (by native_decide)
-  rw [wpSound,arith i] at R
-  exact signedModBridge (total F i {f}.start) {target+1} {W} (productS i) (by decide) R
+    if spec.c is not None:
+        s+=f'''
+def full : Linear := grouped ++ cLinear
 
-theorem normalized (i : Nat → Bool) :
-    total F i {f}.frontier % {1<<(target+1)} = resultNat i % {1<<(target+1)} := by
-  exact ({f}.modulo i).symm.trans (spliceMod i)
-
-#print axioms normalized
-end AffinityEngine.{mp.module_name(a.out.stem,P)}
+private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = resultS i := by
+  simp only [full, evalAppend, arith, resultS, addendS]
 '''
+    s+=_signed_tail(a,spec,P,target,recoder,data,kinds,W,
+                    'full' if spec.c is not None else 'grouped',
+                    'arithC' if spec.c is not None else 'arith')
     a.out.write_text(s)
 
 
@@ -255,16 +345,12 @@ def main():
     result_width=spec.result_width
     if not 0<=target<result_width:
         p.error(f'product bit must be in 0..{result_width-1}')
-    if a.model=='simple' and (spec.a.signed or spec.b.signed):
-        if spec.c is not None:
-            p.error('signed simple cannot carry an addend')
+    if a.model=='simple' and spec.any_signed():
         if not a.fresh_input_module:
             p.error('a fresh input module is required for this arithmetic')
         emit_signed_simple(a,spec,P,target)
         return
-    if a.model!='simple' and (spec.a.signed or spec.b.signed):
-        if spec.c is not None:
-            p.error('signed Booth cannot carry an addend')
+    if a.model!='simple' and spec.any_signed():
         if not a.fresh_input_module:
             p.error('a fresh input module is required for this arithmetic')
         emit_signed_booth(a,spec,P,target)
@@ -324,12 +410,22 @@ abbrev M := ({1<<(target+1)}:Nat)
 abbrev product (i : Nat → Bool) := {product_words}
 '''
     if nc:
-        off=a.a_width+a.b_width
-        cw=lean_input_word(off,nc)
-        cnat='['+', '.join(str(2*(off+k+1)) for k in range(nc))+']'
-        hlines='\n'.join(f'  have h{k} := pi i {2*(off+k+1)} (by decide) (by decide) (by decide)'
-                         for k in range(nc))
-        hnames=','.join(f'h{k}' for k in range(nc))
+        # Read the addend bit sources from the specification (not a hardcoded
+        # contiguous ``a+b`` offset) so keep/compact/sparse layouts agree.
+        c_lits=[spec.c.pu_literal(k) for k in range(nc)]
+        c_contig=operand_is_contiguous(spec.c)
+        cw=lean_input_word(spec.c.bits[0].index,nc) if c_contig else 'wordOf i cNat'
+        cnat='['+', '.join(str(l) for l in c_lits)+']'
+        real=[(k,l) for k,l in enumerate(c_lits) if l>1]
+        hlines='\n'.join(f'  have h{k} := pi i {l} (by decide) (by decide) (by decide)'
+                         for k,l in real)
+        hnames=','.join(f'h{k}' for k,l in real)
+        if c_contig:
+            cwh=f'''  simp only [wh,cNat,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
+  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
+  norm_num [show bi false = 0 by decide] <;> ring'''
+        else:
+            cwh='  exact (wordOf_wh i cNat).symm'
         s+=f'''
 def cNat : List Nat := {cnat}
 def cLinear : Linear := wpLinear (cols cNat 0)
@@ -339,9 +435,7 @@ abbrev result (i : Nat → Bool) := product i + addend i
 
 private theorem cWh (i : Nat → Bool) : wh F i cNat = Int.ofNat ({cw}) := by
 {hlines}
-  simp only [wh,cNat,List.map_cons,List.map_nil,val,Aig.denote_zero,{hnames}]
-  simp only [inputNat,Finset.sum_range_succ,Finset.sum_range_zero,Int.natCast_add,Int.natCast_mul,Int.natCast_pow]
-  norm_num [show bi false = 0 by decide] <;> ring
+{cwh}
 
 private theorem cEval (i : Nat → Bool) : eval (valuation F i) cLinear = Int.ofNat ({cw}) := by
   rw [cLinear,wpSound,valTotal]
@@ -353,8 +447,9 @@ private theorem prefixF : prefixCheck F {tail}.F = true := by native_decide
 
 '''
     if overlap:
+        pad_names=f'{overlap},aInput,bval'+('' if operand_is_contiguous(recoder) else ',recoderLits')
         s+=f'''private theorem padded (i : Nat → Bool) : {overlap} (aInput i) {n} = 0 := by
-  norm_num [{overlap},aInput,bval]
+  norm_num [{pad_names}]
 
 '''
     xspec_contiguous=operand_is_contiguous(recoder)
@@ -393,11 +488,22 @@ private theorem arithC (i : Nat → Bool) : eval (valuation F i) full = Int.ofNa
   cases i (2*({x_index})) <;> rfl
 '''
     else:
-        s+=f'''
-  unfold aInput
-  rw [show ({stride*n}:Nat) = recoderLits.length by decide]
-  exact wordFun_wordOf i recoderLits
+        # Sparse recoder: the Booth word is ``stride*n`` wide but the explicit
+        # recoder list is ``na`` wide and reads false above the operand, so pad
+        # the word by the extra zero slots before folding back to ``word`` and
+        # applying ``wordFun_wordOf`` (never equate ``stride*n`` with the raw
+        # recoderLits.length).
+        s+='''
+  unfold word
 '''
+        rpad=stride*n-recoder_width
+        if rpad:
+            s+=f'  rw [show ({stride*n}:Nat) = {recoder_width}'+ '+1'*rpad+' by decide'+ ',Finset.sum_range_succ'*rpad+']\n'
+            for k in range(rpad):
+                s+=f'  have X{k} : bval (aInput i) ({recoder_width}'+ '+1'*k+') = 0 := by norm_num [bval,aInput,recoderLits]\n'
+            s+='  simp only ['+', '.join(f'X{k}' for k in range(rpad))+', zero_mul, add_zero]\n'
+        s+='  change word (aInput i) recoderLits.length = Int.ofNat (wordOf i recoderLits)\n'
+        s+='  exact wordFun_wordOf i recoderLits\n'
     s+=f'''
 
 private theorem expandRows (i : Nat → Bool) : eval (valuation F i) grouped =

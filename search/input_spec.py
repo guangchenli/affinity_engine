@@ -253,6 +253,35 @@ def operand_literals(operand):
     return [operand.pu_literal(k) for k in range(operand.width)]
 
 
+def signed_addend_terms(spec, width):
+    """Linear ``(column, literal)`` tokens for the addend's contribution.
+
+    Unsigned ``C`` contributes its plain bit tokens (weight ``2^k``). Signed
+    ``C`` contributes ``S_c = U_c - 2^nc s_c``: the bit tokens of ``U_c`` plus,
+    once ``width`` reaches past the sign bit, the negative sign weight
+    ``-2^nc s_c`` materialized modulo ``2^width`` as the complemented sign
+    literal (a positive-weight token of ``s_c ^ 1``) together with the matching
+    constant offset ``2^width - 2^nc``. Below ``nc`` the negative term is a
+    multiple of ``2^width`` and disappears, while the sign bit's own positive
+    weight stays an ordinary column term.
+
+    Every token satisfies ``0 <= col < width`` with a nonnegative count, so the
+    list feeds ``normalize_weighted_frontier`` and the signed-row sign-extension
+    machinery unchanged. This is the single source shared by the search frontier
+    builder and the Lean ``start`` token list.
+    """
+    if spec.c is None:
+        return []
+    c = spec.c
+    terms = [(k, c.pu_literal(k)) for k in range(min(c.width, width)) if c.pu_literal(k)]
+    if c.signed and width > c.width:
+        sign_lit = c.pu_literal(c.width - 1)
+        margin = (1 << width) - (1 << c.width)
+        terms.append((c.width, sign_lit ^ 1))
+        terms.extend((col, 1) for col in range(width) if (margin >> col) & 1)
+    return terms
+
+
 def operand_is_contiguous(operand):
     """True when the operand's bits are consecutive primary inputs."""
     if any(bit.kind != 'pi' for bit in operand.bits):
@@ -401,6 +430,54 @@ def fixed_unsigned(a_width, b_width, fixed, c_width=None,
                 bits.append(BitSource.pi(counter))
                 counter += 1
         operands[name] = Operand(width, False, tuple(bits))
+    return InputSpec(operands['a'], operands['b'], operands.get('c'),
+                     result_width, bit, int(output_index))
+
+
+def fixed_signed(a_width, b_width, fixed, signed_a, signed_b, c_width=None,
+                 signed_c=False, result_bit=None, output_index=0, layout='keep'):
+    """Signed ``A*B (+ C)`` with some operand bits tied to constants.
+
+    The signed counterpart of ``fixed_unsigned``: operand signedness is kept
+    (including ``C``), the result width is the no-overflow width and the layout
+    rules (``keep``/``compact``) are identical. The result of a tied operand bit
+    is a constant bit source, never a shortened operand.
+    """
+    if a_width <= 0 or b_width <= 0:
+        raise ValueError('operand widths must be positive')
+    if c_width is not None and c_width <= 0:
+        raise ValueError('addend width must be positive')
+    if layout not in ('keep', 'compact'):
+        raise ValueError(f'unknown layout {layout!r}')
+    widths = {'a': a_width, 'b': b_width}
+    if c_width is not None:
+        widths['c'] = c_width
+    picks = _fixed_picks(_coerce_fixed_items(fixed), widths)
+    result_width = (max(a_width + b_width, c_width) + 1) if c_width else a_width + b_width
+    bit = result_width - 1 if result_bit is None else int(result_bit)
+    if not 0 <= bit < result_width:
+        raise ValueError(f'result bit {bit} is outside result width {result_width}')
+    if output_index < 0:
+        raise ValueError('output_index must be nonnegative')
+    signs = {'a': bool(signed_a), 'b': bool(signed_b), 'c': bool(signed_c)}
+    operands = {}
+    if layout == 'keep':
+        starts = {'a': 0, 'b': a_width, 'c': a_width + b_width}
+        for name, width in widths.items():
+            operands[name] = Operand.contiguous(width, signs[name], starts[name])
+        spec = InputSpec(operands['a'], operands['b'], operands.get('c'),
+                         result_width, bit, int(output_index))
+        return _replace_fixed(spec, picks)
+    counter = 0
+    for name, width in widths.items():
+        bits = []
+        for k in range(width):
+            if (name, k) in picks:
+                bits.append(BitSource.const(picks[name, k]))
+            else:
+                bits.append(BitSource.pi(counter))
+                counter += 1
+        operands[name] = Operand(width, signs[name], tuple(bits))
     return InputSpec(operands['a'], operands['b'], operands.get('c'),
                      result_width, bit, int(output_index))
 

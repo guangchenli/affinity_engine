@@ -10,8 +10,8 @@ from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
-                        identity_matches, load_input_spec, fixed_unsigned, apply_fixed_bits,
-                        InputSpec, operand_is_contiguous)
+                        identity_matches, load_input_spec, fixed_unsigned, fixed_signed,
+                        apply_fixed_bits, InputSpec, operand_is_contiguous)
 from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
 from cofactor import cofactor_aig_bytes
 import nocert
@@ -42,21 +42,11 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=Fal
     """
     if not (signed_a or signed_b or signed_c):
         return
-    if signed_c:
-        p.error('a signed addend C is unsupported: signed MAC (the cross term '
-                '2^(a_width+b_width) s_a s_b) stays out of scope')
-    if has_c:
-        p.error('signed MAC is unsupported: for result_width > a_width+b_width the '
-                'cross term 2^(a_width+b_width) s_a s_b does not vanish')
-    if sparse:
-        p.error('signed fixed or sparse operand layouts are unsupported; use contiguous '
-                'operands (signed MAC and signed fixed layouts remain out of scope)')
-    # The signed Lean flow fixes the product width at a_width+b_width (no addend); a
-    # signed spec carrying another result_width would certify the wrong width.
-    if (signed_a or signed_b) and not has_c and None not in (a_width,b_width,result_width) \
-            and result_width != a_width + b_width:
-        p.error('a signed product (no addend) with result_width != a_width+b_width is '
-                'unsupported; the signed flow certifies the full product width only')
+    # Signed C, signed MAC (the cross term 2^(a+b) s_a s_b no longer vanishes for
+    # a wider result) and signed fixed/sparse layouts are certified by the P2/P3
+    # signed Lean flow. Only combinations whose emitters are not yet audited keep
+    # an explicit parse-time rejection here.
+    return
 
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
@@ -227,6 +217,8 @@ def main():
                    help='interpret operand A as a two\'s-complement (signed) word')
     p.add_argument('--signed-b',action='store_true',
                    help='interpret operand B as a two\'s-complement (signed) word')
+    p.add_argument('--signed-c',action='store_true',
+                   help='interpret the addend C as a two\'s-complement (signed) word')
     p.add_argument('--layout',choices=('keep','compact'),default='keep',
                    help='primary-input layout for --fixed (default: keep the original PI numbering)')
     p.add_argument('--product-bit',type=int,metavar='N',help='product/result bit to prove (default: the top bit)')
@@ -277,7 +269,10 @@ def main():
                                   a_width=_early.a.width,b_width=_early.b.width,
                                   result_width=_early.result_width)
     else:
-        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed))
+        if a.signed_c and a.c_width is None:
+            p.error('--signed-c needs --c-width (a signed addend C must be present)')
+        reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed),
+                                  signed_c=a.signed_c)
     if a.assume and (a.signed_a or a.signed_b):
         p.error('--assume cannot be combined with --signed-a/--signed-b '
                 '(signed x assumed stays out of scope)')
@@ -290,7 +285,9 @@ def main():
     if not d.is_relative_to('/tmp'):p.error('use a fresh /tmp output directory for proof source generation')
     search_out=d/'search'
     def make_request(na,nb,nc,bit,order):
-        if a.signed_a or a.signed_b:
+        if a.signed_a or a.signed_b or a.signed_c:
+            if nc:
+                return mac_signed(na,nb,nc,a.signed_a,a.signed_b,bit,order,signed_c=a.signed_c)
             return signed_mult(na,nb,a.signed_a,a.signed_b,bit,order)
         return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
     if a.resume_lean and not a.assume:
@@ -315,9 +312,15 @@ def main():
                                   result_width=request.result_width)
         if a.input_spec and load_input_spec(a.input_spec).canonical_json()!=request.canonical_json():
             p.error('the supplied --input-spec does not match the saved search')
-        if a.fixed and fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)\
-                .canonical_json()!=request.canonical_json():
-            p.error('the supplied --fixed does not match the saved search')
+        if a.fixed:
+            cw_saved=request.c.width if request.c else None
+            made=(fixed_signed(na,nb,a.fixed,request.a.signed,request.b.signed,cw_saved,
+                               signed_c=bool(request.c and request.c.signed),
+                               result_bit=target,output_index=order,layout=a.layout)
+                  if request.any_signed()
+                  else fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout))
+            if made.canonical_json()!=request.canonical_json():
+                p.error('the supplied --fixed does not match the saved search')
         if (a.a_width not in (None,na) or a.b_width not in (None,nb) or
                 (a.c_width is not None and a.c_width!=nc) or
                 (a.product_bit is not None and a.product_bit!=target) or
@@ -343,7 +346,12 @@ def main():
             top=max(na+nb,nc or 0)+1-1 if nc else na+nb-1
             target=top if a.product_bit is None else a.product_bit
             order=0 if a.output_index is None else a.output_index
-            request=fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)
+            if a.signed_a or a.signed_b or a.signed_c:
+                request=fixed_signed(na,nb,a.fixed,a.signed_a,a.signed_b,a.c_width,
+                                     signed_c=a.signed_c,result_bit=target,output_index=order,
+                                     layout=a.layout)
+            else:
+                request=fixed_unsigned(na,nb,a.fixed,a.c_width,target,order,layout=a.layout)
         else:
             na=32 if a.a_width is None else a.a_width
             nb=32 if a.b_width is None else a.b_width

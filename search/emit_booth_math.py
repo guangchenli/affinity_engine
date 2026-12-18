@@ -6,7 +6,7 @@ from pathlib import Path
 from aigio import Builder,read
 from booth_candidates import control_pins
 from booth_splice import make_rows
-from partial_product_model import MODELS, STRIDE, row_width
+from partial_product_model import MODELS, STRIDE, row_count, row_width, row_kinds, cross_term_row
 from input_spec import (lean_input_word, operand_roles, legacy_unsigned,
                         operand_is_contiguous, load_input_spec)
 import module_prefix as mp
@@ -19,7 +19,18 @@ def gates_builder(n,g):
     b=Builder(n)
     b.gates=g[:];b.canon={v:2*(n+i+1) for i,v in enumerate(g)}
     return b
-def ast(N,G,pins,l,budget=None):
+# A boolean ``Expr`` is a *tree*; expanding a shared AIG DAG unfolds it into a
+# (potentially) exponentially sized expression. This cap makes that failure loud
+# and memory-bounded instead of an unbounded RSS blow-up. Real multiplier rules
+# are far below it; budgeted callers keep their own node budget.
+AST_CHAR_CAP=250000
+
+def ast(N,G,pins,l,budget=None,_memo=None):
+    # Memoize the *unbudgeted* case (identical results, same emitted text) so a
+    # shared DAG is not recomputed, while keeping the budget decrement semantics
+    # of the budgeted callers (their byte-exact output is unchanged).
+    if budget is None and _memo is None:
+        _memo={}
     if budget is not None:
         budget[0]-=1
         if budget[0]<0:
@@ -31,14 +42,21 @@ def ast(N,G,pins,l,budget=None):
         j=pins.index(l^1)
         return f'(.invArg {j})',f'(!F.denote i {l^1})'
     if l&1:
-        e,b=ast(N,G,pins,l^1,budget)
+        e,b=ast(N,G,pins,l^1,budget,_memo)
         return f'(.neg {e})',f'(!{b})'
+    if _memo is not None and l in _memo:
+        return _memo[l]
     a,b=G[l//2-N-1] if l//2>N else (None,None)
     if a is None:
         raise ValueError(f'Incomplete local cut at {l} and pins {pins}')
-    x,f=ast(N,G,pins,a,budget)
-    y,h=ast(N,G,pins,b,budget)
-    return f'(.and {x} {y})',f'({f} && {h})'
+    x,f=ast(N,G,pins,a,budget,_memo)
+    y,h=ast(N,G,pins,b,budget,_memo)
+    r=(f'(.and {x} {y})',f'({f} && {h})')
+    if len(r[0])>AST_CHAR_CAP:
+        raise ValueError(f'Local expression at {l} exceeds the {AST_CHAR_CAP}-char size cap')
+    if _memo is not None:
+        _memo[l]=r
+    return r
 def mkAnd(p,q):return f'(.and {p} {q})'
 def mkNot(p):return f'(.neg {p})'
 def mkOr(p,q):return mkNot(mkAnd(mkNot(p),mkNot(q)))
@@ -165,6 +183,10 @@ def aInput (i : Nat → Bool) (k : Nat) : Bool :=
     if k < {na} then i (2*({recoder}+k+1)) else false
 '''
     else:
+        # The explicit recoder bit list keeps exactly ``na`` entries (the logical
+        # operand). The Booth ``aInput`` reads false above the operand through
+        # ``getD``, and the emitter pads the *word* when relating it to the Booth
+        # row width rather than equating ``stride*n`` with a raw list length.
         s+=f'''
 def recoderLits : List Nat := {[recoder_op.pu_literal(k) for k in range(na)]}
 '''
@@ -367,12 +389,14 @@ theorem valSigned (i : Nat → Bool) :
     s+=f'end {mp.namespace(J,prefix)}\n'
     (out/f'{J}.lean').write_text(s)
 
-def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemma,mag_len,row,digit_target=None):
+def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemma,mag_len,row,digit_target=None,recoder_contiguous=True):
     """FreshRow module for a signed ``simple`` sign-correction row.
 
     The row bit is ``σ ∧ ¬m_k``: a ``muxNeg`` gate over the operand sign ``σ``
     and the magnitude word, proven by the shared ``checkRowWith``/``rowSoundWith``
-    machine and the ``SignedArithmetic.pickWordNeg`` algebra.
+    machine and the ``SignedArithmetic.pickWordNeg`` algebra. When the recoder is
+    a non-contiguous (fixed/sparse) layout the ``digitEq`` proof unfolds the
+    explicit ``recoderLits`` list instead of relying on a contiguous slice.
     """
     J=f'FreshRow{j}'
     ns=mp.namespace(J,prefix)
@@ -393,10 +417,16 @@ def emit_corr_row(j,n,G,out,prefix,mag_quads,mag_lits,mag_data,mag_word,mag_lemm
     rep=[aliases.get(l,l) for l in orig]
     digit_block=''
     if digit_target is not None:
+        # The recoder sign literal may be a constant (fixed layout), so the
+        # ``pi`` lemma is only emitted for a real primary input; constants reduce
+        # through Aig.denote_zero/one.
+        biblemma=(f'  have b{sigma} := pi i {sigma} (by decide) (by decide) (by decide)\n' if sigma>1 else '')
+        bnames=(f',b{sigma}' if sigma>1 else '')
+        if not recoder_contiguous:
+            bnames+=',recoderLits'
         digit_block=f'''
 theorem digitEq (i : Nat → Bool) : SignedArithmetic.codeNeg (control i) = {digit_target} := by
-  have b{sigma} := pi i {sigma} (by decide) (by decide) (by decide)
-  norm_num [control,ctlLit,QuadLit.read,SignedArithmetic.codeNeg,bi,bval,aInput,bitN,Aig.denote_zero,Aig.denote_one,b{sigma}]
+{biblemma}  norm_num [control,ctlLit,QuadLit.read,SignedArithmetic.codeNeg,bi,bval,aInput,bitN,Aig.denote_zero,Aig.denote_one{bnames}]
 '''
     s=f'''import {mp.module_name('FreshWord',prefix)}
 import {mp.module_name(f'FreshAlias{j}',prefix)}
@@ -438,6 +468,73 @@ theorem valSigned (i : Nat → Bool) :
 '''
     (out/f'{J}.lean').write_text(s)
 
+def emit_cross_row(j,n,G,out,prefix,spec,swap_operands,row,na,nb):
+    """FreshRow module for the positive single-bit cross row ``q = s_a ∧ s_b``.
+
+    The AND semantics of the cross gate is bound by a row-local truth check
+    (``rowSoundWith``/``muxCross``), never by a Python boolean, so
+    ``emit_math_join`` may rewrite the row value to the canonical
+    ``2^(na+nb) * bi s_a * bi s_b``.
+    """
+    J=f'FreshRow{j}'
+    ns=mp.namespace(J,prefix)
+    fw=mp.namespace('FreshWord',prefix)
+    nd=mp.namespace(f'FreshAlias{j}',prefix)
+    recoder,data=operand_roles(spec,swap_operands)
+    sa=recoder.pu_literal(recoder.width-1)
+    sb=data.pu_literal(data.width-1)
+    pins0=[sa,sb,0,0]
+    qth=row['reference_bits'][0]
+    def local_receipt(d,r):
+        keys=list(dict.fromkeys(l for l in [*pins0,*d] if l>1))
+        e,_=ast(n,G,keys,r)
+        def q(ls):
+            return "⟨"+", ".join(ast(n,G,keys,l)[0] for l in ls)+"⟩"
+        return f"⟨{array(keys)}, {r}, {e}, {q(pins0)}, {q(d)}⟩"
+    cert=local_receipt([0,0,0,0],qth)
+    aliases=dict(row['aliases'])
+    orig=row['reference_bits']
+    rep=[aliases.get(l,l) for l in orig]
+    nl=chr(10)
+    s=f'''import {mp.module_name('FreshWord',prefix)}
+import {mp.module_name(f'FreshAlias{j}',prefix)}
+import FiniteMux
+import ListAlias
+import BoothMathSign
+import SignedArithmetic
+{PRE}
+open {fw} AffinityEngine.FiniteMux AffinityEngine.SignedArithmetic
+namespace {ns}
+def ctlLit : QuadLit := ⟨{sa}, {sb}, 0, 0⟩
+def control (i : Nat → Bool) : Quad := ctlLit.read F i
+def zeroBits : List QuadLit := [⟨0, 0, 0, 0⟩]
+def allBits : List Nat := {orig}
+def aliases : List Nat := {rep}
+def sign : Nat := 0
+
+private def localChecks : List Local := [{nl}  {cert}{nl}]
+
+private theorem aliasChecks : AffinityEngine.ListAlias.checkList {nd}.pairs allBits aliases = true := by native_decide
+
+theorem aliasVal (i : Nat → Bool) : wh F i aliases = wh F i allBits := by
+  have h := AffinityEngine.ListAlias.equals F i {nd}.pairs allBits aliases ({nd}.exact i) aliasChecks
+  exact congrArg val h.symm
+
+private theorem crossLocalOK : BoothMathSign.checkRowWith SignedArithmetic.muxCross F ctlLit zeroBits allBits localChecks = true := by native_decide
+
+theorem bitsAnd (i : Nat → Bool) : wh F i allBits = vw (zeroBits.map (QuadLit.read F i)) (SignedArithmetic.muxCross (control i)) :=
+  congrArg val (BoothMathSign.rowSoundWith SignedArithmetic.muxCross F i ctlLit zeroBits allBits localChecks crossLocalOK)
+
+theorem valSigned (i : Nat → Bool) :
+  wh F i aliases = bi (F.denote i {sa}) * bi (F.denote i {sb}) := by
+  rw [aliasVal i, bitsAnd i]
+  simp only [zeroBits, List.map_cons, List.map_nil, vw, val, control, ctlLit, QuadLit.read,
+    SignedArithmetic.muxCross, mul_zero, add_zero]
+  rw [SignedArithmetic.andBi]
+end {ns}
+'''
+    (out/f'{J}.lean').write_text(s)
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('prefix',type=Path);p.add_argument('rows',type=Path);p.add_argument('out',type=Path)
@@ -464,21 +561,22 @@ def main():
     assert make_rows(b,spec,a.swap_operands,a.math_sign_rows,a.model)==[
         (x.get('reference_sign',x['sign']),x['reference_bits']) for x in source]
     assert len(b.gates)==len(G)
-    from partial_product_model import row_geometry
-    geometry=row_geometry(a.model,spec,a.swap_operands)
+    kinds=row_kinds(a.model,spec,a.swap_operands)
+    assert len(kinds)==len(source)
     rec_quads=[(recoder_op.pu_literal(k),0,0,0) for k in range(recoder_op.width)]
     for j,row in enumerate(source):
-        if a.model=='simple' and (recoder_op.signed or data_op.signed) and j>=recoder_op.width:
-            if recoder_op.signed and j==recoder_op.width:
-                emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
-                              digit_target=f'- (bval (aInput i) {recoder_op.width-1})')
-            else:
-                emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
-        elif a.model!='simple' and data_op.signed and j==len(geometry)-1:
-            # Signed Booth: the data sign contributes a correction row whose
-            # magnitude is the zero-extended recoder word (the recoder sign is
-            # already carried by the MSB-extended controls).
+        kind=kinds[j]
+        if kind=='corr_recoder':
+            # simple recoder sign: flips the data word at shift na.
+            emit_corr_row(j,n,G,a.out,P,words,'dataLits','data','w1','data1',data_op.width,row,
+                          digit_target=f'- (bval (aInput i) {recoder_op.width-1})',
+                          recoder_contiguous=operand_is_contiguous(recoder_op))
+        elif kind=='corr_data':
+            # signed data sign: flips the (zero-extended) recoder word at shift nb.
             emit_corr_row(j,n,G,a.out,P,rec_quads,'dataRecLits','dataRec','wRec','dataRec1',recoder_op.width,row)
+        elif kind=='cross':
+            emit_cross_row(j,n,G,a.out,P,spec,a.swap_operands,row,
+                           recoder_op.width,data_op.width)
         else:
             emit_row(j,n,G,recoder_op,words,a.out,row,j in a.math_sign_rows,a.model,P)
 

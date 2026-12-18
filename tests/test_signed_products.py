@@ -202,7 +202,27 @@ class SignedAdapterTest(unittest.TestCase):
         self.assertEqual(lean_signed_operand_word(spec.b), lean_operand_word(spec.b))
 
 
+class _GuardParser:
+    """Minimal argparse-like surface so the parse-time guard can be unit tested."""
+
+    def __init__(self):
+        self.messages = []
+
+    def error(self, message):
+        self.messages.append(message)
+        raise SystemExit(2)
+
+
 class SignedGuardTest(unittest.TestCase):
+    def guard(self, **kwargs):
+        from run_with_lean import reject_unsupported_signed
+        parser = _GuardParser()
+        try:
+            reject_unsupported_signed(parser, **kwargs)
+        except SystemExit:
+            pass
+        return parser.messages
+
     def run_runner(self, *extra):
         with TemporaryDirectory(dir='/tmp') as directory:
             out = str(Path(directory) / 'result')
@@ -212,62 +232,29 @@ class SignedGuardTest(unittest.TestCase):
                 cwd=str(REPO), capture_output=True, text=True)
             return proc
 
-    def test_signed_mac_is_rejected(self):
-        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'simple',
-                               '--no-cert', '--c-width', '4')
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('signed MAC is unsupported', proc.stderr)
+    def test_p2_capabilities_are_no_longer_rejected(self):
+        # P2: signed C, signed MAC (wider result -> live cross term) and a signed
+        # wide product are certified on contiguous operands; the guard must not
+        # reject them anymore.
+        for kwargs in (
+                dict(signed_a=True, signed_b=True, has_c=False, signed_c=True),
+                dict(signed_a=True, signed_b=True, has_c=True),
+                dict(signed_a=False, signed_b=False, has_c=True, signed_c=True),
+                dict(signed_a=True, signed_b=False, has_c=False, sparse=True),
+                dict(signed_a=True, signed_b=False, has_c=False,
+                     a_width=4, b_width=4, result_width=9)):
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(self.guard(**kwargs), [])
 
     def test_signed_booth_is_allowed(self):
-        # A-PR3: signed Booth is now certified, so the guard must not reject it.
         proc = self.run_runner('--signed-a', '--signed-b', '--model', 'radix4', '--no-cert')
         self.assertNotIn('signed Booth is not available', proc.stderr)
         self.assertNotIn('only with --model simple', proc.stderr)
-
-    def test_signed_sparse_is_rejected(self):
-        proc = self.run_runner('--signed-a', '--signed-b', '--model', 'simple',
-                               '--no-cert', '--fixed', 'a:0=0')
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('signed fixed or sparse', proc.stderr)
-
-    def test_c_only_signed_addend_is_rejected(self):
-        # P0: a signed addend C with unsigned A/B must be rejected at parse time,
-        # not silently treated as an unsigned MAC.
-        spec = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
-        with TemporaryDirectory(dir='/tmp') as directory:
-            specfile = Path(directory) / 'spec.json'
-            specfile.write_text(spec.canonical_json())
-            out = str(Path(directory) / 'result')
-            proc = subprocess.run(
-                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
-                 str(SIGNED_AIG), '--out', out, '--input-spec', str(specfile),
-                 '--model', 'simple', '--no-cert'],
-                cwd=str(REPO), capture_output=True, text=True)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('signed addend C is unsupported', proc.stderr)
 
     def test_c_only_signed_is_detected_by_any_signed(self):
         spec = mac_signed(4, 4, 4, False, False, 0, 0, signed_c=True)
         self.assertTrue(spec.any_signed())
         self.assertFalse(mac_signed(4, 4, 4, False, False, 0, 0).any_signed())
-
-    def test_signed_wide_result_without_addend_is_rejected(self):
-        # P0: the signed flow certifies the full product width only; a signed spec
-        # (no addend) with another result_width must not slip through.
-        from input_spec import InputSpec
-        base = signed_mult(4, 4, True, True, 0, 0)
-        wide = InputSpec(base.a, base.b, base.c, 9, 0, 0)
-        with TemporaryDirectory(dir='/tmp') as directory:
-            specfile = Path(directory) / 'spec.json'
-            specfile.write_text(wide.canonical_json())
-            out = str(Path(directory) / 'result')
-            proc = subprocess.run(
-                [sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
-                 str(SIGNED_AIG), '--out', out, '--input-spec', str(specfile),
-                 '--model', 'simple', '--no-cert'],
-                cwd=str(REPO), capture_output=True, text=True)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn('result_width != a_width+b_width', proc.stderr)
 
 
 class SignedLeanTextTest(unittest.TestCase):

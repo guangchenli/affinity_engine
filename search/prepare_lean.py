@@ -50,10 +50,6 @@ def main():
         p.error(str(exc))
     if not 0<=order<len(raw_outputs):
         p.error('output selection disagrees with the raw AIG')
-    if any(not operand_is_contiguous(op) for op in spec.operands()) and \
-            (floor.get('model')!='simple' or spec.c is not None):
-        p.error('fixed or sparse operand layouts are supported only for the simple model '
-                'without an addend; these cases are available with --no-cert')
     sha=hashlib.sha256(src.read_bytes()).hexdigest()
     if floor['original_sha256']!=sha: p.error('the supplied raw AIG is not the one in the witness')
     W=E/'frontier/weighted-frontiers.json'
@@ -131,7 +127,7 @@ def main():
     # BoothMathSign / PartialProductModels are model support modules shared by
     # every prefix; keeping a single copy at the rows root avoids duplicate
     # AffinityEngine namespaces when several prefixed runs coexist.
-    signed=spec.a.signed or spec.b.signed
+    signed=spec.any_signed()
     if math_rows or model!='radix8' or signed:
         copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
     if model!='radix8':
