@@ -190,17 +190,11 @@ theorem word_aInput (i : Nat → Bool) (N : Nat) (hN : {na} ≤ N) :
     intro k hk
     have hd : recoderLits.getD k 0 = 0 := by
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by
-        rw [show {na} = recoderLits.length by decide]; exact hk)]
+        rw [show recoderLits.length = {na} by decide]; exact hk)]
       rfl
     simp only [aInput, hd, Aig.denote_zero])]
-  have hword : word (aInput i) {na} =
-      word (fun k => F.denote i (recoderLits.getD k 0)) {na} := by
-    unfold word
-    apply Finset.sum_congr rfl
-    intro k hk
-    have hk' : k < {na} := Finset.mem_range.mp hk
-    simp only [bval, aInput, if_pos hk']
-  rw [hword, show {na} = recoderLits.length by decide, wordFun_wordOf]
+  change word (fun k => F.denote i (recoderLits.getD k 0)) {na} = wh F i recoderLits
+  rw [show {na} = recoderLits.length by decide, wordFun_wordOf]
   exact wordOf_wh i recoderLits
 '''
 
