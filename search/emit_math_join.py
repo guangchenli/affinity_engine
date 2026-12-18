@@ -59,7 +59,7 @@ def addendS (i : Nat → Bool) : Int := eval (valuation F i) cLinear
 def _signed_tail(a, spec, P, target, recoder, data, kinds, W, s_full, s_arith, n):
     """The shared ``resultS``/``resultNat``/``spliceMod``/``normalized`` tail."""
     f=mp.namespace(a.fresh_input_module,P)
-    bridge=_result_nat_spec(spec, recoder, data, kinds, n, W) if spec.any_signed() else ''
+    bridge=_result_nat_spec(spec, recoder, data, kinds, n, W, P) if spec.any_signed() else ''
     bridge_print='#print axioms resultNat_spec\n' if spec.any_signed() else ''
     return f'''
 abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (resultS i % (2:Int)^{W})
@@ -79,7 +79,7 @@ theorem normalized (i : Nat → Bool) :
 '''
 
 
-def _result_nat_spec(spec, recoder, data, kinds, n, W):
+def _result_nat_spec(spec, recoder, data, kinds, n, W, P=''):
     """The canonical ``resultNat_spec`` bridge: ``resultNat`` equals the requested
     width's truncation of the *original* input specification's signed value
     ``S_a*S_b + S_c`` (unsigned operands have sign ``0``, an absent addend is 0).
@@ -120,8 +120,12 @@ def _result_nat_spec(spec, recoder, data, kinds, n, W):
 '''
     hc=''
     if corr_data is not None:
-        hc=f'''  have hc : codeNeg (AffinityEngine.FreshRow{corr_data}.control i) = -bi (F.denote i {sb}) := by
-    simp only [AffinityEngine.FreshRow{corr_data}.control, AffinityEngine.FreshRow{corr_data}.ctlLit,
+        # ``FreshRow`` is a *generated* module, so its namespace must carry the
+        # ``--module-prefix`` (per-bit whole-word runs use ``Bit{k}``); only the
+        # bundled foundation ``FiniteMux`` is referenced unprefixed.
+        row=mp.namespace(f'FreshRow{corr_data}',P)
+        hc=f'''  have hc : codeNeg ({row}.control i) = -bi (F.denote i {sb}) := by
+    simp only [{row}.control, {row}.ctlLit,
       AffinityEngine.FiniteMux.QuadLit.read, codeNeg]
 '''
     defs=['abbrev specA (i : Nat → Bool) : Int := '+specA,
