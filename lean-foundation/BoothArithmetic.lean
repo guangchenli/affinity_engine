@@ -136,7 +136,25 @@ theorem wordS_extend (x : Nat → Bool) (n N : Nat)
   | succ d ih =>
     rw [show n + (d+1) = (n+d)+1 by omega, hstep (n+d) (by omega), ih (by omega)]
 
+/-- Zero extension of the unsigned word: if every bit from ``n`` up is ``false``
+    (the operand is zero-extended to ``N ≥ n``), the ``N``-bit word equals the
+    ``n``-bit word. The unsigned counterpart of ``wordS_extend``, used to relate
+    a padded Booth recoder word to its logical ``na``-bit operand. -/
+theorem word_extend (x : Nat → Bool) (n N : Nat)
+    (hN : n ≤ N) (hx : ∀ k, n ≤ k → x k = false) :
+    word x N = word x n := by
+  have hstep : ∀ m, n ≤ m → word x (m+1) = word x m := by
+    intro m hm
+    have hb : bval x m = 0 := by simp only [bval, hx m hm]; rfl
+    simp only [word, Finset.sum_range_succ, hb, zero_mul, add_zero]
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hN
+  induction d with
+  | zero => simp
+  | succ d ih =>
+    rw [show n + (d+1) = (n+d)+1 by omega, hstep (n+d) (by omega), ih (by omega)]
+
 #print axioms decodeS
 #print axioms productColumnsS
 #print axioms wordS_extend
+#print axioms word_extend
 end AffinityEngine.BoothArithmetic

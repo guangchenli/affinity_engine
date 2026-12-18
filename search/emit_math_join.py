@@ -42,7 +42,8 @@ def addendS (i : Nat → Bool) : Int := eval (valuation F i) cLinear
 def _signed_tail(a, spec, P, target, recoder, data, kinds, W, s_full, s_arith, n):
     """The shared ``resultS``/``resultNat``/``spliceMod``/``normalized`` tail."""
     f=mp.namespace(a.fresh_input_module,P)
-    bridge=_result_nat_spec(spec, recoder, data, kinds, n, W) if recoder.signed else ''
+    bridge=_result_nat_spec(spec, recoder, data, kinds, n, W) if spec.any_signed() else ''
+    bridge_print='#print axioms resultNat_spec\n' if spec.any_signed() else ''
     return f'''
 abbrev resultNat (i : Nat → Bool) : Nat := Int.toNat (resultS i % (2:Int)^{W})
 {bridge}
@@ -57,8 +58,7 @@ theorem normalized (i : Nat → Bool) :
   exact ({f}.modulo i).symm.trans (spliceMod i)
 
 #print axioms normalized
-#print axioms resultNat_spec
-end AffinityEngine.{mp.module_name(a.out.stem,P)}
+{bridge_print}end AffinityEngine.{mp.module_name(a.out.stem,P)}
 '''
 
 
@@ -73,16 +73,19 @@ def _result_nat_spec(spec, recoder, data, kinds, n, W):
     and the emitted statement must never claim an exact ``Int`` equality there.
     """
     nr,nd=recoder.width,data.width
-    sa=recoder.pu_literal(nr-1)
-    signed_data=data.signed
-    sb=data.pu_literal(nd-1) if signed_data else None
+    sa=recoder.pu_literal(nr-1) if recoder.signed else None
+    sb=data.pu_literal(nd-1) if data.signed else None
+    both=recoder.signed and data.signed
     cross='cross' in kinds
+    narrow=both and not cross
     corr_data=kinds.index('corr_data') if 'corr_data' in kinds else None
-    specA=(f'(wh F i wRec : Int) - (2:Int)^{nr} * bi (F.denote i {sa})')
+    specA=(f'(wh F i wRec : Int) - (2:Int)^{nr} * bi (F.denote i {sa})'
+           if recoder.signed else '(wh F i wRec : Int)')
     specB=(f'(wh F i w1 : Int) - (2:Int)^{nd} * bi (F.denote i {sb})'
-           if signed_data else '(wh F i w1 : Int)')
+           if data.signed else '(wh F i w1 : Int)')
     specC='addendS i' if spec.c is not None else '0'
-    hA=f'''  have hA : wordS (aInput i) {n} = specA i := by
+    if recoder.signed:
+        hA=f'''  have hA : wordS (aInput i) {n} = specA i := by
     rw [wordS_aInput i {n} (by decide)]
     unfold specA
     have h : (wordOf i recoderLits : Int) = wh F i wRec := by
@@ -91,6 +94,12 @@ def _result_nat_spec(spec, recoder, data, kinds, n, W):
     rw [h]
     have hd : recoderLits.getD ({nr}-1) 0 = {sa} := by decide
     rw [hd]
+'''
+    else:
+        hA=f'''  have hA : word (aInput i) {n} = specA i := by
+    rw [word_aInput i {n} (by decide)]
+    unfold specA
+    rw [show recoderLits = wRec by decide]
 '''
     hc=''
     if corr_data is not None:
@@ -101,19 +110,19 @@ def _result_nat_spec(spec, recoder, data, kinds, n, W):
     defs=['abbrev specA (i : Nat → Bool) : Int := '+specA,
           'abbrev specB (i : Nat → Bool) : Int := '+specB,
           'abbrev specC (i : Nat → Bool) : Int := '+specC]
-    if signed_data and not cross:
+    if narrow:
         defs.append(f'abbrev crossTerm (i : Nat → Bool) : Int := '
                     f'(2:Int)^{nr+nd} * (bi (F.denote i {sa}) * bi (F.denote i {sb}))')
-    dstmt=('productS i = specA i * specB i - crossTerm i' if signed_data and not cross
+    dstmt=('productS i = specA i * specB i - crossTerm i' if narrow
            else 'productS i = specA i * specB i')
-    sme='rw [signedMulExpand]\n  ' if signed_data else ''
+    sme='rw [signedMulExpand]\n  ' if both else ''
     productSpec=f'''private theorem productSpec (i : Nat → Bool) : {dstmt} := by
 {hA}{hc}  simp only [productS]
   rw [hA{', hc' if corr_data is not None else ''}]
-  unfold specA specB
-  {sme}ring
+  try (unfold specA specB)
+  {sme}try ring
 '''
-    if signed_data and not cross:
+    if narrow:
         rterm='specA i * specB i + specC i' if spec.c is not None else 'specA i * specB i'
         lterm=('specA i * specB i - crossTerm i + specC i' if spec.c is not None
                else 'specA i * specB i - crossTerm i')
