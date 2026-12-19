@@ -44,12 +44,18 @@ DEFAULT_AXIOM_POLICY={
 # (the re-audit's B3).  As *source evidence* we introspect the compiled
 # environment: for every approval-candidate ``<decl>._native.native_decide.ax_*``
 # the parent ``<decl>`` must be a real declaration that (a) is not itself an
-# axiom, (b) whose proof value actually references the stub, and (c) the stub
-# must have the shape the native evaluator emits -- a closed ``decide _ = true``
-# Bool equation.  A matching name with no such parent/proof is refused.  (This
-# is a strong, reviewer-auditable origin test; the residual inability to tell a
-# perfect hand-crafted mimic from a genuine stub is documented in
-# docs/M4-audit-native-decide-policy.md.)
+# axiom, (b) whose proof value actually references the stub, (c) the stub must
+# have the shape the native evaluator emits -- a closed ``decide _ = true`` Bool
+# equation -- and (d) the proposition must be independently re-evaluated by the
+# trusted evaluator and found *true*.  A matching name with no such parent, or a
+# fabricated stub whose ``decide`` proposition is actually false (the re-audit's
+# hand-written ``Foo._native.native_decide.ax_1_1 : decide False = true``), is
+# refused.  The stub verdict is keyed by the *user* name (``privateToUserName``),
+# exactly the name ``#print axioms`` prints, so no suffix ambiguity is possible.
+# The program scans only the audited theorem's actual axiom dependencies, so the
+# (expensive) re-evaluation is bounded to the certificate's own stubs.  The
+# residual -- a hand-crafted stub whose proposition is genuinely true -- is not
+# unsound and is documented in docs/M4-audit-native-decide-policy.md.
 NATIVE_PROVENANCE_PROGRAM=r'''
 open Lean Elab Command
 
@@ -59,7 +65,8 @@ def aeDeclOfNativeStub? (n : Name) : Option Name :=
     if ax.startsWith "ax_" then some decl else none
   | _ => none
 
-def aeCheckNativeProvenance (env : Environment) (axName : Name) : CommandElabM String := do
+def aeCheckNativeProvenance (axName : Name) : TermElabM String := do
+  let env ← getEnv
   try
     let some declName := aeDeclOfNativeStub? axName | return "fail:not-a-native-stub"
     let some axCI := env.find? axName | return "fail:axiom-not-found"
@@ -73,22 +80,28 @@ def aeCheckNativeProvenance (env : Environment) (axName : Name) : CommandElabM S
       | return s!"fail:parent-{declName}-has-no-value"
     unless parentVal.getUsedConstants.contains axName do
       return s!"fail:parent-{declName}-does-not-use-axiom"
-    -- And the stub must have the shape the native evaluator emits: a closed
+    -- The stub must have the shape the native evaluator emits: a closed
     -- ``decide _ = true`` Bool equation (never a bare arbitrary proposition).
     match axCI.type with
     | .app (.app (.app (.const ``Eq _) (.const ``Bool _)) e) (.const ``Bool.true _) =>
       match e with
-      | .app (.app (.const ``Decidable.decide _) _) _ => return "ok"
+      | .app (.app (.const ``Decidable.decide _) _) _ =>
+        -- Independently re-run the trusted evaluator on the proposition: a
+        -- genuine ``native_decide`` stub names a proposition the evaluator
+        -- evaluates to ``true``; a fabricated ``decide False = true`` does not.
+        match (← Lean.Meta.nativeEqTrue `native_decide e) with
+        | .success _ => return "ok"
+        | .notTrue => return "fail:proposition-false"
       | _ => return "fail:body-not-decide"
     | _ => return "fail:type-not-bool-eq-true"
   catch _ => return "fail:exception"
 
-def aeScanNativeProvenance : CommandElabM Unit := do
-  let env ← getEnv
-  for (name, _) in env.constants.toList do
+def aeScanNativeProvenance (auditName : Name) : CommandElabM Unit := do
+  let axioms ← Lean.collectAxioms auditName
+  for name in axioms do
     if (aeDeclOfNativeStub? name).isSome then
-      let r ← aeCheckNativeProvenance env name
-      logInfo m!"NATIVE_PROVENANCE {name} {r}"
+      let r ← liftTermElabM (aeCheckNativeProvenance name)
+      logInfo m!"NATIVE_PROVENANCE {Lean.privateToUserName name} {r}"
 '''
 PROVENANCE_LINE=re.compile(r'NATIVE_PROVENANCE\s+(\S+)\s+(\S+)')
 
@@ -165,15 +178,34 @@ def parse_native_provenance(text):
 def native_provenance_verdict(name,report):
     """The provenance verdict for ``name`` from a scan report.
 
-    The introspection enumerates *environment* constants, whose names may carry
-    a ``_private.<module>.<idx>.`` prefix that ``#print axioms`` erases, so a
-    verdict matches when its name equals ``name`` or ends with ``.<name>`` on a
-    component boundary.
+    The Lean introspection prints each verdict keyed by the declaration's *user*
+    name (``privateToUserName``), which is exactly the name ``#print axioms``
+    emits (and which the audit pattern matches), so resolution is an exact
+    lookup: a suffix match would let an unrelated ``Other.Foo._native...`` stub
+    answer for ``Foo._native...`` (the re-audit's B3 counterexample B).  If two
+    distinct declarations collapse to the same printed user name with different
+    verdicts the identity is ambiguous and the audit refuses.
     """
-    for scanned,verdict in report.items():
-        if scanned==name or scanned.endswith('.'+name):
-            return verdict
+    verdict=report.get(name)
+    if verdict is not None:
+        return verdict
+    # ``report`` may (in synthetic tests) still carry full environment names;
+    # only a name that differs from ``name`` solely by a private prefix may be
+    # folded, and conflicting verdicts are refused as ambiguous.
+    seen={v for scanned,v in report.items()
+          if scanned==name or _private_suffix(scanned)==name}
+    if len(seen)==1:
+        return next(iter(seen))
     return 'missing'
+
+
+_PRIVATE_PREFIX=re.compile(r'^_private\.[^.]+(?:\.[^.]+)*?\.\d+\.(.*)$',re.S)
+
+
+def _private_suffix(scanned):
+    """``scanned`` with a ``_private.<module>.<idx>.`` prefix stripped, else ``''``."""
+    m=_PRIVATE_PREFIX.match(scanned)
+    return m.group(1) if m else ''
 
 def parse_axiom_report(text):
     """Parse the ``#print axioms`` output of the audit module.
@@ -337,7 +369,7 @@ def main():
     # stub so the trust boundary can be tied to a real ``native_decide`` origin.
     src.write_text(f'import {entry}\nimport Lean\n#check {a.audit}\n'
                    f'#print axioms {a.audit}\n{NATIVE_PROVENANCE_PROGRAM}\n'
-                   f'run_cmd aeScanNativeProvenance\n')
+                   f'run_cmd aeScanNativeProvenance `{a.audit}\n')
     result=build('AuditGenerated',src,None)
     ran['audit']=result
     policy=load_axiom_policy()

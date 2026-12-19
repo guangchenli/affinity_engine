@@ -50,15 +50,22 @@ def aggregate_word(a, out, aig, ok):
     if lean is None:
         return {'status': 'skipped_no_lean'}
     aggdir = out / 'aggregate'
-    if subprocess.run([sys.executable, str(HERE / 'emit_word_aggregate.py'), str(aig),
-                       str(a.word_spec), '--runs', str(out), '--out', str(aggdir)]).returncode != 0:
+    lean_paths = list(a.lean_path) + foundation_paths()
+    emit_cmd = [sys.executable, str(HERE / 'emit_word_aggregate.py'), str(aig),
+                str(a.word_spec), '--runs', str(out), '--out', str(aggdir),
+                '--lean', str(lean.absolute()), '--cpus', str(a.cpus),
+                '--lean-seconds', str(a.lean_seconds)]
+    for path in lean_paths:
+        emit_cmd += ['--lean-path', str(path)]
+    if subprocess.run(emit_cmd).returncode != 0:
         return {'status': 'emit_failed'}
     manifest = json.loads((aggdir / 'word-aggregate-manifest.json').read_text())
     cmd = [sys.executable, str(HERE / 'lean_build_graph.py'), manifest['entry'],
            '--roots', *manifest['roots'], '--lean', str(lean.absolute()),
            '--oleans', str(out / 'aggregate-oleans'), '--logs', str(out / 'aggregate-logs'),
-           '--audit', manifest['aggregate_theorem'], '--jobs', '1', '--cpus', str(a.cpus)]
-    paths = [Path(p) for p in manifest['olean_dirs']] + list(a.lean_path) + foundation_paths()
+           '--audit', manifest['aggregate_theorem'], '--jobs', '1', '--cpus', str(a.cpus),
+           '--seconds', str(a.lean_seconds)]
+    paths = [Path(p) for p in manifest['olean_dirs']] + lean_paths
     for path in dict.fromkeys(map(str, paths)):
         cmd += ['--lean-path', path]
     proc = subprocess.run(cmd)

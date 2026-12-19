@@ -157,6 +157,45 @@ def bind_imported_sources(run_dir, prefix, per, meta, audit):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def rebuild_bit_proof(prefix, manifest, out_root, lean, lean_paths, cpus, seconds):
+    """Recompile the per-bit proof from its verified on-disk sources.
+
+    The stored per-bit olean is *not* trusted even when its recorded content hash
+    matches the index: the re-audit's B1/C keeps every original olean and every
+    olean hash but rewrites the spec-dependent sources (``FreshWord``,
+    ``FreshRow*``, ``InputSpec``) and their index source hashes to a different
+    specification, so the compiled definitions actually imported disagree with
+    the on-disk sources.  ``bind_imported_sources`` has already proven the on-disk
+    spec sources byte-identical to the requested spec's regeneration; recompiling
+    the whole proof graph from those sources then forces the imported definitions
+    to *be* the requested ones -- an old proof recompiled against a different
+    operand interpretation no longer typechecks.  The fresh oleans replace the
+    stored ones in the aggregate's import path.
+    """
+    if lean is None:
+        raise SystemExit(f'{prefix}: no Lean executable supplied; cannot rebuild the imported '
+                         f'proof from the verified sources')
+    entry = Path(manifest['entry']).resolve()
+    oleans = out_root / 'rebuild-oleans' / prefix
+    logs = out_root / 'rebuild-logs' / prefix
+    cmd = [sys.executable, str(HERE / 'lean_build_graph.py'), str(entry),
+           '--roots', *[str(Path(r).resolve()) for r in manifest['roots']],
+           '--lean', str(Path(lean).absolute()), '--oleans', str(oleans), '--logs', str(logs),
+           '--audit', manifest['audit_theorem'], '--jobs', '1', '--cpus', str(cpus),
+           '--seconds', str(seconds)]
+    for path in lean_paths:
+        cmd += ['--lean-path', str(Path(path).resolve())]
+    if subprocess.run(cmd).returncode != 0:
+        raise SystemExit(f'{prefix}: rebuilding the imported proof from the verified sources '
+                         f'did not audit (the imported certificate disagrees with the requested '
+                         f'specification)')
+    index = logs / 'index.json'
+    if not (index.is_file() and json.loads(index.read_text()).get('independently_audited', False)):
+        raise SystemExit(f'{prefix}: the proof rebuilt from the verified sources was not '
+                         f'independently audited')
+    return oleans
+
+
 def generate_request_spec(out_root, ref, per, model, swap):
     """Generate the requested-spec reference module and return its import name.
 
@@ -606,6 +645,13 @@ def main():
     p.add_argument('--out', type=Path, required=True, help='aggregate Lean root')
     p.add_argument('--module-prefix', default='Word')
     p.add_argument('--report', type=Path)
+    p.add_argument('--lean', type=Path,
+                   help='Lean executable used to recompile the imported per-bit proofs from '
+                        'their verified sources (required for a sound aggregate)')
+    p.add_argument('--lean-path', type=Path, action='append', default=[],
+                   help='extra LEAN_PATH entries for the per-bit proof rebuild')
+    p.add_argument('--cpus', type=int, default=0)
+    p.add_argument('--lean-seconds', type=int, default=220)
     a = p.parse_args()
     P = mp.validated(p, a.module_prefix)
     namespace = mp.namespace('End2End', P)
@@ -631,6 +677,12 @@ def main():
         # an old certificate cannot be re-pointed at a different specification
         # by editing a hash field.
         manifest_path, manifest = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta)
+        # Recompile the whole per-bit proof from the verified on-disk sources (which
+        # were just proven equal to the requested spec's regeneration) and import
+        # those oleans: the stored ones are never trusted on their recorded hash
+        # alone (the re-audit's B1/C source/olean separation).
+        rebuilt = rebuild_bit_proof(prefix, manifest, a.out, a.lean, a.lean_path,
+                                    a.cpus, a.lean_seconds)
         status = json.loads((run_dir / 'status.json').read_text())
         sig = operand_signature(status['spec'])
         if signature is None:
@@ -641,7 +693,7 @@ def main():
         bits.append({'result_bit': e.result_bit, 'output_index': e.output_index,
                      'module_prefix': prefix, 'literal': outputs[e.output_index],
                      'manifest': str(manifest_path), 'roots': manifest['roots'],
-                     'olean_dir': str(run_dir / 'oleans'),
+                     'olean_dir': str(rebuilt),
                      **{f: status.get(f) for f in IDENTITY}})
 
     with_addend = spec.base.c is not None
