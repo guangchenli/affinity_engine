@@ -215,3 +215,69 @@ rather than attempted partially.
 * `AffinityEngine.RawTerminal.closedFromCarry` (replayed, all bits)
   → `propext, Classical.choice, Quot.sound` + approved
   `*._native.native_decide.ax_*` stubs (no `sorryAx`).
+
+---
+
+## 3. Counterexample A closed (M4 W6): memoized `Dag` certificate
+
+W6 implements the design in section 2 on branch `guangchenli/fix-dag` (main
+`f186136`).  The blocker was that sharing a **value** (the W2 `let` cone) is not
+the same as memoizing a **function**: `AffineCertificate.check`'s `verify` and
+`Expr.eval` were structural recursions over the `Expr` *tree*, so a single row
+still unfolded the cone into its ~`10^10`-node tree.  `native_decide` compiles
+those recursions but the compiled functions visit every tree occurrence too.
+
+### Foundation (`lean-foundation/AffineCertificate.lean`)
+
+* `DagRef` (`ff`/`tt`/`pin j`/`npin j`/`node k`/`neg k`), `DagNode` (`lit`,
+  `left`, `right`), `Dag := List DagNode`, `nodeLit`, `DagRef.getLit`,
+  `DagRef.ok`.
+* `dagVerifyGo`/`dagVerify` check each node's local cut against `a.ands` once and
+  require every reference to name an *earlier* node (`k < p`) and a smaller
+  literal; `dagEvalGo`/`dagEval` fold a **list memo** — each distinct gate is
+  evaluated once and read back by index.  (A closure/`Nat → Bool` memo was tried
+  first; under Lean's eager evaluation `f k` re-walks the chain and re-unfolds
+  the cone, so the list memo is required.)
+* `dagSound` is proved by list induction over `dagVerifyGo`, sustaining the
+  invariant `memo k = g.denote i (nodeLit nodes k)` and closing each node with
+  `Aig.denote_and_lit`, reusing `Ref.eval_sound` per reference.  `DagT`/`DagRel`/
+  `dagToLinear`/`dagForms`/`dagTextValue`/`dagCheck`/`dagValid`/`dagMoves`/
+  `dagTraceSound` mirror the affine rule on `DagT` bodies.
+
+### Emitter (`search/emit_edge_bound.py`)
+
+* `dag_cone(n, G, pins, lit)` builds the topological node list + root reference
+  for a cone (post-order, one node per distinct gate literal).
+* `generate` scans each rule row's terms; if any cone takes the shared `let`
+  branch (`ast(...)` starts with `(let `), the **whole module** is emitted with
+  `DagRel` rows and `dagTraceSound`.  The under-cap path (`Rel` +
+  `traceSound`) is byte-identical — verified on the radix2 `cut2` module.
+
+### Verification (≤2 cores, Lean calls `timeout`-bounded)
+
+* Counterexample A `mac_signed(2,2,2,True,True,4,0,signed_c=True)`, model
+  `radix2`: end-to-end `run_with_lean.py` now finishes in **40.5 s** wall (was
+  `33m52s` and `independently_audited=false`); `status.lean_end_to_end=audited`,
+  `audit_theorem=AffinityEngine.End2End.mac`, audit index
+  `independently_audited=true`, `blocked={}`.
+* `#print axioms`:
+  * `AffinityEngine.AffineCertificate.dagSound`
+    → `[propext, Classical.choice, Quot.sound]`;
+  * `dagValid`, `dagTraceSound` → same;
+  * the concrete `CheckedBound_...cut3_3_via2_0_lower.bound` → `propext`,
+    `Classical.choice`, `Quot.sound` + approved `*._native.native_decide.ax_*`
+    stubs.  No `sorryAx` in any audit log.
+* Regression: `python3 -m unittest discover -s tests` → 362 tests, OK
+  (28 skipped, all opt-in).  `tests/test_m4_w6_dag.py` pins the `Dag` cone shape
+  (fast) and the certified replay (opt-in `AE_M4_W6_DAG=1`).
+
+### Secondary (whole-word aggregate of the degenerate spec)
+
+`emit_word_aggregate.py` (temporarily owned here) now disambiguates the pasted
+bits with `nth_rewrite 1 [bit{k} i]` instead of `simp only [..., bit3, bit4]`.
+For `fixed_unsigned(2,3,['a:1=0'])` the two constant-zero top bits share the
+source literal `0`, so a set-based rewrite applied one bit's equation to both
+positions and the assembled list could not match `mod_pow_eq_wordOfBits`
+(`Word.End2End: Type mismatch`).  With per-position `nth_rewrite` the full 5-bit
+word aggregates and audits (5/5 bits + `AffinityEngine.Word.End2End.word`,
+`aggregate.status=audited`, no `sorryAx`).

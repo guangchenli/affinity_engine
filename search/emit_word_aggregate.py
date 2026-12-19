@@ -428,10 +428,20 @@ def main():
     names = [f'bit{b["result_bit"]}' for b in bits]
 
     if full:
+        # Rewrite each pasted bit *one occurrence at a time* rather than with a
+        # set of simp rules: a degenerate word can repeat a source literal (for
+        # example the two constant-zero top bits of ``fixed_unsigned(2,3,['a:1=0'])``
+        # give ``poLits = [12,14,16,0,0]``), and both ``simp`` and ``rw`` would
+        # then apply one bit's equation to both positions, so the assembled list
+        # could not match ``mod_pow_eq_wordOfBits``.  ``nth_rewrite 1`` consumes
+        # the leftmost remaining occurrence each step, which is exactly position
+        # ``k`` once positions ``0..k-1`` are rewritten.
+        rewrites = '\n  '.join(f'nth_rewrite 1 [{n} i]' for n in names)
         body = f'''theorem {theorem} (i : Nat → Bool) :
     outputWord source poLits i = ({rhs}) % 2^{width} := by
   rw [outputWord]
-  simp only [poLits, List.map_cons, List.map_nil, {", ".join(names)}]
+  simp only [poLits, List.map_cons, List.map_nil]
+  {rewrites}
   exact mod_pow_eq_wordOfBits ({rhs}) {width}
 
 #print axioms {theorem}
