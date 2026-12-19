@@ -2,10 +2,50 @@
 import argparse, json, hashlib
 from collections import Counter,defaultdict
 from pathlib import Path
-from booth_splice import operand_layout, apply_repairs
+from booth_splice import apply_repairs, make_rows
 from input_spec import legacy_unsigned, mac_unsigned, InputSpec
 from aigio import Builder, read
-from partial_product_model import STRIDE, row_count, row_width, row_geometry
+from partial_product_model import row_layout
+
+def frontier_tokens(b, splice, repairs, spec, model, bound):
+    """The pre-compression weighted frontier, resolved by the *single* alias map.
+
+    A fixed/sparse layout can reuse one synthesized reference literal at several
+    row slots whose physical literals differ (const-folded gates).  The whole
+    pipeline (this peel, ``search/run_raw_frontier.py`` and the Lean emitters)
+    therefore reinterprets a row through one per-row ``dict(aliases)`` map keyed
+    by the raw reference literal, so the compressor trace and the ``wpLinear``
+    frontier the Lean proof checks share one reference-literal semantics.
+
+    ``b`` must already hold the raw gates; ``repairs`` may be ``None``.  Returns
+    ``(tokens, records, stats)``.  The standalone addend is *not* included (it
+    joins after compression).
+    """
+    physical={(j,k):l for gr in splice['group_records'] if gr['status']=='exact_RUP'
+              for j,k,l,_ in gr['group']}
+    repaired=apply_repairs(b,repairs) if repairs else {}
+    rows=make_rows(b,spec,splice.get('swap_operands',False),splice.get('math_sign_rows',()),model)
+    shifts=row_layout(model,spec,splice.get('swap_operands',False))
+    tokens=Counter();records=[];unnamed=0
+    for j,(neg,row) in enumerate(rows):
+        shift=shifts[j]
+        if shift>=bound:continue
+        sign=physical.get((j,-1),neg)
+        if sign:tokens[shift,sign]+=1
+        aliases=[]
+        for k in range(len(row)):
+            if (j,k) not in physical and (j,k) not in repaired:unnamed+=1
+            dst=physical.get((j,k),repaired.get((j,k),row[k]))
+            if row[k]!=dst:aliases.append([row[k],dst])
+        amap=dict(aliases)
+        for col in range(shift,bound):
+            k=col-shift
+            lit=sign if k>=len(row) else amap.get(row[k],row[k])
+            if lit:tokens[col,lit]+=1
+        records.append(dict(row=j,sign=sign,reference_sign=neg,reference_bits=row,aliases=aliases))
+    stats=dict(named=len(set(physical)|set(repaired)),unnamed=unnamed,
+               physical_slots=sum(k>=0 for _,k in physical),repaired_slots=len(repaired))
+    return tokens,records,stats
 
 def orient(row):
     t=dict(row['row']); const=t.pop(-1,0)
@@ -37,13 +77,9 @@ def run():
     else:
         na_w,nb_w=S['input_widths'];nc_w=S.get('c_width',0)
         spec=mac_unsigned(na_w,nb_w,nc_w,0,0) if nc_w else legacy_unsigned(na_w,nb_w,0,0)
-    recoder,data=operand_layout(spec,S.get('swap_operands',False))
-    na,nb=recoder.width,data.width
     model=S.get('model','radix8')
-    stride=STRIDE[model]
-    W=row_width(model,nb)
     assert S['original_sha256']==hashlib.sha256(a.aig.read_bytes()).hexdigest()
-    n=na+nb; bound=S['product_bit']+1
+    bound=S['product_bit']+1
     raw=[json.loads(x)for x in a.affine.read_text().splitlines() if x.strip()]
     for extra in a.extra_affine:
         raw.extend(json.loads(x)for x in extra.read_text().splitlines()if x.strip())
@@ -51,36 +87,11 @@ def run():
     for j,r in enumerate(raw):
         for k in orient(r):
             rules.setdefault(k,j)
-    tokens=Counter()
-    selected={}
-    for e in S['group_records']:
-        if e['status']=='exact_RUP':
-            for j,k,lit,_ in e['group']:
-                assert (j,k) not in selected or selected[j,k]==lit
-                selected[j,k]=lit
-    if a.repairs:
-        R=json.loads(a.repairs.read_text())
-        nraw,graw,_=read(a.aig)
-        rb=Builder(nraw); rb.gates=graw[:]
-        rb.canon={g:2*(nraw+i+1) for i,g in enumerate(graw)}
-        for (j,k),lit in apply_repairs(rb,R).items():
-            selected.setdefault((j,k),lit)
-    opaque=0
-    geometry=row_geometry(model,spec,S.get('swap_operands',False))
-    for j,(shift,W) in enumerate(geometry):
-        kSign=shift+stride-1
-        if shift>=bound:continue
-        sign=S['signs'][j] if 'signs' in S else (recoder.pu_literal(kSign) if 0<=kSign<na else 0)
-        if sign:tokens[shift,sign]+=1
-        for k in range(bound-shift):
-            if k<W:
-                lit=selected.get((j,k))
-                if lit is None:
-                    opaque+=1; continue
-            else:
-                if not sign:continue
-                lit=sign
-            tokens[shift+k,lit]+=1
+    R=json.loads(a.repairs.read_text()) if a.repairs else None
+    nraw,graw,_=read(a.aig)
+    rb=Builder(nraw);rb.gates=graw[:]
+    rb.canon={g:2*(nraw+i+1)for i,g in enumerate(graw)}
+    tokens,records,stats=frontier_tokens(rb,S,R,spec,model,bound)
     begin=sum(tokens.values());steps=[]
     for _ in range(a.rule_budget):
         pos=defaultdict(set)
@@ -110,8 +121,8 @@ def run():
             for k in ks:tokens[col+1,k]+=1
         steps.append(dict(source_rule=j,column=col,consumed=ins,sum=s,carry=ks[0],carry_terms=ks,drop_carry=(col+1>=bound)))
     end=sum(tokens.values())
-    A=dict(rank=a.rank,booth_group_count=len(selected),anchored_terms_initial=begin,anchored_terms_after=end,
-           unnamed_reference_terms=opaque,exact_local_candidates=len(raw),oriented_rules=len(rules),
+    A=dict(rank=a.rank,booth_group_count=stats['named'],anchored_terms_initial=begin,anchored_terms_after=end,
+           unnamed_reference_terms=stats['unnamed'],exact_local_candidates=len(raw),oriented_rules=len(rules),
            applications=len(steps),steps=steps,
            frontier=[[c,l,v]for (c,l),v in sorted(tokens.items())if v])
     a.out.write_text(json.dumps(A,indent=2)+'\n')

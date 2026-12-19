@@ -4,7 +4,6 @@
 The artifact is an intermediate discovery result. NOT a Lean checked proof.
 """
 import argparse
-from collections import Counter
 import hashlib
 import itertools
 import json
@@ -16,11 +15,12 @@ from time import monotonic
 
 from aigio import Builder, read
 from booth_candidates import samples, signed_eval
-from booth_splice import make_rows, parity_vector, apply_repairs
+from booth_splice import parity_vector, apply_repairs
 from peel_miter import verify_step
 import recover_compressors
+from column_peel import frontier_tokens
 from sign_tail import modular_signature, normalize_weighted_frontier
-from partial_product_model import MODELS, STRIDE, row_layout
+from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, proof_identity, load_input_spec,
                         result_bit_value, sample_assignments, signed_addend_terms)
 
@@ -63,39 +63,13 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
     b.gates = gates[:]
     b.canon = {g: 2*(n+i+1) for i,g in enumerate(gates)}
     model = splice.get('model','radix8')
-    physical = {(j,k):l for gr in splice['group_records'] if gr['status']=='exact_RUP' for j,k,l,_ in gr['group']}
-    # Certified repairs are built before the synthesized reference rows so the
-    # repaired literals share the ids column_peel and the Lean emitter use.
-    repaired = apply_repairs(b, repairs)
-    rows = make_rows(b,spec,splice['swap_operands'],splice['math_sign_rows'],model)
     width = target+1
-    before = Counter()
-    mat = []
-    shifts = row_layout(model,spec,splice['swap_operands'])
-    for j,(neg,row) in enumerate(rows):
-        shift=shifts[j]
-        if shift >= width:
-            continue
-        sign=physical.get((j,-1),neg)
-        if sign:
-            before[shift,sign]+=1
-        aliases = []
-        for k in range(len(row)):
-            dst=physical.get((j,k),repaired.get((j,k),row[k]))
-            if row[k]!=dst:
-                aliases.append([row[k],dst])
-        # Apply the (LRAT-checked) row aliases *positionally-globally* by raw
-        # literal, exactly as the Lean emitters reinterpret them through
-        # ``dict(aliases)``. A raw literal can recur at several slots with
-        # different conditions in fixed/sparse layouts (const-folded gates), so
-        # a per-slot substitution would disagree with the emitted start tokens.
-        amap=dict(aliases)
-        for col in range(shift,width):
-            k=col-shift
-            lit=sign if k >= len(row) else amap.get(row[k],row[k])
-            if lit:
-                before[col,lit]+=1
-        mat.append({'row':j,'sign':sign,'reference_sign':neg,'reference_bits':row,'aliases':aliases})
+    # The pre-compression frontier tokens come from the shared builder, so the
+    # compressor replay here and the trace ``column_peel`` produced resolve a
+    # repeated reference literal through the *same* per-row ``dict(aliases)``.
+    # The certified repairs are built before the synthesized reference rows so
+    # the repaired literals share the ids column_peel and the Lean emitter use.
+    before, mat, fstats = frontier_tokens(b, splice, repairs, spec, model, width)
     rules = [json.loads(line) for line in rules_path.read_text().splitlines() if line.strip()]
     for path in extra_rules:
         rules.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
@@ -148,7 +122,7 @@ def make_frontier(raw, splice, repairs, rules_path, trace, out, spec, po, target
     if predicted!=expected:
         raise ValueError('Arithmetic reconstruction failed independent simulation')
     (out / 'augmented.aig').write_bytes(b.encode([orig,spliced,b.lxor(orig,spliced)]))
-    return {'physical_slots':sum(k>=0 for _,k in physical),'repaired_slots':len(repaired),
+    return {'physical_slots':fstats['physical_slots'],'repaired_slots':fstats['repaired_slots'],
             'compressor_steps':len(trace['steps']), 'total_before':sum(before.values()),
             'total_after':sum(after.values()),'original_output_literal':orig,
             'reference_output_literal':spliced,'independent_simulations':len(cases)}
