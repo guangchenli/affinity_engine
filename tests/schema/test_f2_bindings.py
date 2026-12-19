@@ -234,6 +234,29 @@ class AuditIndexBindingTest(_FaultMixin):
                       self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
                                                     core_axioms=['extraTrust'])))
 
+    def test_reject_all_other_false_is_rejected(self):
+        # M5 (reaudit5): the projection must include reject_all_other, so an
+        # index that keeps the approved policy hash while recording the boundary
+        # as false (a policy that would accept every other axiom) is refused.
+        self.rejected('audit-index',
+                      self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
+                                                    reject_all_other=False)))
+
+    def test_provenance_requirement_integer_is_rejected(self):
+        # M5 (reaudit5): Python's ``1 == True`` must not let an integer stand in
+        # for the boolean boundary field.
+        self.rejected('audit-index',
+                      self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
+                                                    native_decide_provenance_required=1,
+                                                    native_provenance={})))
+
+    def test_policy_version_bool_is_rejected(self):
+        # M5 (reaudit5): ``True == 1`` must not let a JSON boolean stand in for
+        # the integer policy version.
+        self.rejected('audit-index',
+                      self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
+                                                    policy_version=True)))
+
     def test_native_provenance_requirement_cannot_be_flipped_with_approved_hash(self):
         # M5 (reaudit4): the approved policy projection must include
         # native_decide_provenance_required.  An index that keeps the approved
@@ -688,6 +711,66 @@ class ConditionalResumeIdentityTest(unittest.TestCase):
             proc = self._resume(base, self._stub_lean(base))
             self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
             self.assertIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_all_spec_fields_removed_does_not_select_legacy(self):
+        # reaudit5 §5: deleting ``spec`` with ``spec_sha256``/``spec_version``
+        # used to select the legacy branch (a record with no spec identity and no
+        # embedded spec); a status is not legacy, so the resume is refused.
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-legacy-', dir='/tmp'))
+        try:
+            self._setup(base)
+
+            def strip(doc):
+                doc.pop('spec', None)
+                doc.pop('spec_sha256', None)
+                doc.pop('spec_version', None)
+            self._mutate_status(base, strip)
+            proc = self._resume(base, self._stub_lean(base))
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_raw_sha256_removed_does_not_fall_back_to_sha256(self):
+        # reaudit5 §5: deleting only ``raw_sha256`` used to fall back to the
+        # generic ``sha256``; a status must carry the proof ``raw_sha256``.
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-raw-', dir='/tmp'))
+        try:
+            self._setup(base)
+
+            def strip(doc):
+                doc.pop('raw_sha256', None)
+            self._mutate_status(base, strip)
+            proc = self._resume(base, self._stub_lean(base))
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    @unittest.skipUnless(os.environ.get('AE_F2_REPLAY') == '1',
+                         'set AE_F2_REPLAY=1 for the certified conditional-resume replay')
+    def test_genuine_certified_conditional_resume_is_audited(self):
+        # The genuine positive: a certified scenario-B run resumes with the real
+        # Lean toolchain and remains ``rc=0`` / ``lean_end_to_end=audited``.  The
+        # complete modern status identity is what makes both negatives above
+        # distinguishable from it.
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-cert-', dir='/tmp'))
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(REPO / 'search/run_with_lean.py'), str(_RESUME_AIG),
+                 '--input-spec', str(_RESUME_SPEC), '--assume', 'a:0=0',
+                 '--jobs', '2', '--cpus', '2', '--out', str(base / 'run')],
+                cwd=str(REPO), env=self._env(), capture_output=True, text=True, timeout=1800)
+            self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
+            self.assertEqual(json.loads((base / 'run/status.json').read_text())['lean_end_to_end'],
+                             'audited')
+            resumed = self._resume(base, REPO / 'toolchain')
+            self.assertEqual(resumed.returncode, 0, resumed.stdout[-2000:] + resumed.stderr[-2000:])
+            status = json.loads((base / 'run/status.json').read_text())
+            self.assertEqual(status['lean_end_to_end'], 'audited')
+            self.assertEqual(status['external_terminal'], 'screened')
         finally:
             shutil.rmtree(base, ignore_errors=True)
 
