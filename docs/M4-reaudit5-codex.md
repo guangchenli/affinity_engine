@@ -9,7 +9,7 @@
 
 # M4 fifth independent correctness review
 
-**Reviewed HEAD:** `c79a49231d560a47a00472edd969e2273b02638d`  
+**Reviewed HEAD:** `c79a49231d560a47a00472edd969e2273b02638d`
 **Verdict: NOT SIGNABLE.**
 
 W12/W13 reject the fourth-audit counterexamples. However, I independently reproduced **a new incorrect aggregate attribution and an independently audited proof of `False`** at this HEAD.
