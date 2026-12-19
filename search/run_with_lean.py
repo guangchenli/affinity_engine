@@ -48,6 +48,26 @@ def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=Fal
     # an explicit parse-time rejection here.
     return
 
+def request_signedness(request):
+    """The ``(a, b, c)`` signedness triple of a resolved request (absent C -> False)."""
+    return (request.a.signed, request.b.signed,
+            bool(request.c is not None and request.c.signed))
+
+def signedness_flags_conflict(request, signed_a, signed_b, signed_c):
+    """True when CLI signedness flags contradict the resolved request.
+
+    The request is fixed by ``--input-spec`` or by a resumed receipt, which
+    already encode every operand's signedness including the addend C.  Once *any*
+    ``--signed-a``/``--signed-b``/``--signed-c`` flag is supplied it must describe
+    the whole operand triple exactly, so a flag that disagrees (including the
+    addend C, which the pre-M4 resume path silently ignored) is rejected before
+    any rebuild directory is created.  Supplying no flag leaves the request
+    authoritative.
+    """
+    if not (signed_a or signed_b or signed_c):
+        return False
+    return request_signedness(request) != (bool(signed_a), bool(signed_b), bool(signed_c))
+
 def resolve_tools(a,p):
     """Fill solver / affine extractor / lean / lean-paths from env and the bundle."""
     if a.solver is None:
@@ -292,9 +312,10 @@ def main():
         na,nb=request.a.width,request.b.width
         nc=request.c.width if request.c else None
         target=request.result_bit;order=request.output_index
-        # Resume must not silently mix signedness with an unsigned receipt.
-        if (a.signed_a or a.signed_b) and (request.a.signed!=a.signed_a or request.b.signed!=a.signed_b):
-            p.error('the --signed-a/--signed-b flags do not match the saved search specification')
+        # Resume must not silently mix signedness with a receipt of the other
+        # signedness, across every operand including the addend C.
+        if signedness_flags_conflict(request, a.signed_a, a.signed_b, a.signed_c):
+            p.error('the --signed-a/--signed-b/--signed-c flags do not match the saved search specification')
         reject_unsupported_signed(p,request.a.signed,request.b.signed,request.c is not None,
                                   any(not operand_is_contiguous(op) for op in request.operands()),
                                   signed_c=bool(request.c and request.c.signed),
@@ -326,6 +347,12 @@ def main():
                     or a.product_bit is not None or a.output_index is not None or a.fixed):
                 p.error('--input-spec cannot be combined with --a-width/--b-width/--c-width/--product-bit/--output-index/--fixed')
             request=load_input_spec(a.input_spec)
+            # The input spec fixes every operand's signedness; a conflicting
+            # --signed-a/--signed-b/--signed-c flag must be rejected, not silently
+            # ignored (which would run the unsigned construction).
+            if signedness_flags_conflict(request, a.signed_a, a.signed_b, a.signed_c):
+                p.error('--signed-a/--signed-b/--signed-c conflict with --input-spec '
+                        '(the input spec fixes every operand signedness)')
             na,nb=request.a.width,request.b.width
             nc=request.c.width if request.c else None
             target=request.result_bit;order=request.output_index
