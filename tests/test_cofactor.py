@@ -272,14 +272,16 @@ class AssumedCliTest(unittest.TestCase):
             self.assertEqual(status['cofactor']['raw_sha256'], status['cofactor_sha256'])
             self.assertEqual(status['assumption']['base']['output_index'], 0)
 
-    def test_fixed_and_assume_same_position_rejected(self):
+    def test_fixed_and_assume_is_rejected_at_parse_time(self):
+        # The fixed+assumed sparse layout is deferred; it is rejected at parse
+        # time regardless of --no-cert (W11 aligned the behaviour with the docs).
         with TemporaryDirectory(dir='/tmp') as d:
             aig = scenario_b_raw(d)
             out = Path(d) / 'out'
             p = run_cli([*self._base(aig), '--fixed', 'a:0=0', '--assume', 'a:0=0',
                          '--no-cert', '--out', out])
             self.assertNotEqual(p.returncode, 0)
-            self.assertIn('already fixed', p.stderr)
+            self.assertIn('cannot be combined', p.stderr)
 
     def test_signed_assume_does_not_prove_an_unsigned_netlist(self):
         # --assume x signed is supported now, but signing an unsigned netlist is
