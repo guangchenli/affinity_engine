@@ -101,7 +101,12 @@ def aeScanNativeProvenance (auditName : Name) : CommandElabM Unit := do
   for name in axioms do
     if (aeDeclOfNativeStub? name).isSome then
       let r ← liftTermElabM (aeCheckNativeProvenance name)
-      logInfo m!"NATIVE_PROVENANCE {Lean.privateToUserName name} {r}"
+      -- The provenance verdict is keyed by the *complete* declaration name, not
+      -- by ``Lean.privateToUserName``: a private declaration and an unrelated
+      -- public one may share a user name (the re-audit's B3), and folding them
+      -- would let the genuine private stub answer for the hand-written public
+      -- axiom.  The Python side treats a user-name ambiguity as a refusal.
+      logInfo m!"NATIVE_PROVENANCE {name} {r}"
 '''
 PROVENANCE_LINE=re.compile(r'NATIVE_PROVENANCE\s+(\S+)\s+(\S+)')
 
@@ -172,31 +177,44 @@ def native_pattern_axioms(axioms,policy):
     return sorted(a for a in axioms if re.match(pat,a))
 
 def parse_native_provenance(text):
-    """Map each ``NATIVE_PROVENANCE <name> <verdict>`` line to its verdict."""
-    return {name:verdict for name,verdict in PROVENANCE_LINE.findall(text)}
+    """Map each ``NATIVE_PROVENANCE <full-name> <verdict>`` line to its verdict.
+
+    The Lean introspection prints the stub's *complete* declaration name
+    (including any ``_private.<module>.<idx>.`` prefix), so two declarations that
+    share a user name are recorded as two entries.  A repeated complete name with
+    a *conflicting* verdict is itself an identity ambiguity: rather than the old
+    last-wins behaviour (which let a later ``ok`` overwrite an earlier ``fail``),
+    the entry is marked conflicting and the audit refuses it.
+    """
+    report={}
+    for name,verdict in PROVENANCE_LINE.findall(text):
+        if name in report and report[name]!=verdict:
+            report[name]='ambiguous:conflicting'
+        else:
+            report[name]=verdict
+    return report
 
 def native_provenance_verdict(name,report):
     """The provenance verdict for ``name`` from a scan report.
 
-    The Lean introspection prints each verdict keyed by the declaration's *user*
-    name (``privateToUserName``), which is exactly the name ``#print axioms``
-    emits (and which the audit pattern matches), so resolution is an exact
-    lookup: a suffix match would let an unrelated ``Other.Foo._native...`` stub
-    answer for ``Foo._native...`` (the re-audit's B3 counterexample B).  If two
-    distinct declarations collapse to the same printed user name with different
-    verdicts the identity is ambiguous and the audit refuses.
+    ``report`` maps every scanned stub's *complete* declaration name to its
+    verdict.  A query is answered by the entries whose name is exactly ``name``
+    or differs from it solely by a ``_private.<module>.<idx>.`` prefix.  If none
+    matches the answer is ``missing``; if more than one distinct declaration
+    matches -- e.g. a hand-written public ``Foo._native...`` and a genuine
+    private ``_private.Child.0.Foo._native...`` that both fold onto
+    ``Foo._native...`` (the re-audit's B3) -- the identity is inherently
+    ambiguous and the audit refuses instead of letting one shadow the other.
+    The check considers *all* matches; an exact match is never returned before
+    the ambiguity is ruled out.
     """
-    verdict=report.get(name)
-    if verdict is not None:
-        return verdict
-    # ``report`` may (in synthetic tests) still carry full environment names;
-    # only a name that differs from ``name`` solely by a private prefix may be
-    # folded, and conflicting verdicts are refused as ambiguous.
-    seen={v for scanned,v in report.items()
-          if scanned==name or _private_suffix(scanned)==name}
-    if len(seen)==1:
-        return next(iter(seen))
-    return 'missing'
+    matched=[verdict for scanned,verdict in report.items()
+             if scanned==name or _private_suffix(scanned)==name]
+    if not matched:
+        return 'missing'
+    if len(matched)>1:
+        return 'ambiguous'
+    return matched[0]
 
 
 _PRIVATE_PREFIX=re.compile(r'^_private\.[^.]+(?:\.[^.]+)*?\.\d+\.(.*)$',re.S)
@@ -217,6 +235,13 @@ def parse_axiom_report(text):
     annotation stripped): a name outside the approved set must fail rather than
     be truncated (``propext'`` -> ``propext``) or silently dropped (a Unicode
     name such as ``α``).
+
+    Two *distinct* printed tokens may fold to the same cleaned name: the printer
+    appends ``✝`` to a private declaration, so a hand-written public
+    ``Foo._native...`` and a genuine private ``_private.M.0.Foo._native...``
+    print as ``Foo._native...`` and ``Foo._native...✝``.  Collapsing them into a
+    frozenset would silently drop one dependency (the re-audit's B3), so a
+    folded collision makes the report unparsable and the audit refuses.
     """
     dep=AXIOM_DEPENDS.search(text)
     none=AXIOM_NONE.search(text)
@@ -229,17 +254,40 @@ def parse_axiom_report(text):
             while token.endswith(AXIOM_MARKER):
                 token=token[:-len(AXIOM_MARKER)].rstrip()
             return token
-        axioms=frozenset(clean(token) for token in body.split(','))
+        tokens=[clean(token) for token in body.split(',')]
+        if len(tokens)!=len(set(tokens)):
+            return None,None,''  # distinct printed axioms folded to one user name
+        axioms=frozenset(tokens)
         return dep.group(1),axioms,text[:dep.start()].strip()
     if none:
         return none.group(1),frozenset(),text[:none.start()].strip()
     return None,None,''
 
+class AmbiguousModule(ValueError):
+    """A logical module resolved to more than one generated source file.
+
+    The generated-source roots are ordered and searched in order, so if the same
+    module name exists under two roots the compiler silently uses the *first*
+    while a verifier that reads a *fixed* root may check a different file.  One
+    logical module must resolve to exactly one source path (the re-audit's B1
+    source-root shadowing), so a duplicate is refused rather than shadow-resolved.
+    """
+
 def find_source(name,roots):
+    """The unique source of ``name`` under ``roots`` (or ``None`` if absent).
+
+    Raises :class:`AmbiguousModule` when the module exists under more than one
+    root: taking the first existing source would let a shadowing root be compiled
+    while the requested spec is verified against a different root's file.
+    """
     rel=Path(*name.split('.')).with_suffix('.lean')
-    for root in roots:
-        x=root/rel
-        if x.exists():return x
+    found=[root/rel for root in roots if (root/rel).exists()]
+    if len(found)>1:
+        raise AmbiguousModule(
+            f'the module {name} resolves to {len(found)} sources '
+            f'{[str(x) for x in found]}; one logical module must resolve to '
+            f'exactly one source')
+    return found[0] if found else None
 
 def module_name(src,roots):
     for r in roots:

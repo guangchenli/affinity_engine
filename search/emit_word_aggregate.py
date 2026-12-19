@@ -26,6 +26,7 @@ from pathlib import Path
 from aigio import read
 from input_spec import (InputSpec, operand_literals, operand_roles,
                         operand_is_contiguous)
+from lean_build_graph import AmbiguousModule, find_source
 from partial_product_model import MODELS, row_kinds
 import module_prefix as mp
 from word_spec import load_word_spec
@@ -86,7 +87,7 @@ def _emitter(cmd, prefix, what):
                          f'spec ({result.stderr.strip()[-500:]})')
 
 
-def bind_imported_sources(run_dir, prefix, per, meta, audit):
+def bind_imported_sources(run_dir, prefix, per, meta, audit, roots):
     """Bind the *actual imported* proof dependencies to the requested spec.
 
     The audit index records the sha256 of every generated source it compiled.
@@ -98,6 +99,14 @@ def bind_imported_sources(run_dir, prefix, per, meta, audit):
     hash: the requested specification deterministically regenerates the audited
     bytes, so a synchronised relabel of ``status.spec``/``spec_sha256`` and the
     per-bit manifest cannot re-point an old proof at a new specification.
+
+    Every module is resolved through the manifest's *ordered roots exactly as the
+    compiler will* and its resolved path is verified (not a fixed
+    ``proof-source/rows`` location), and a duplicate module resolution is
+    refused.  Otherwise a shadowing root could be compiled while this verifier
+    read a different root's file (the re-audit's B1 source-root shadowing).
+    Returns ``{module_name: verified_sha256}`` so the rebuild's compiled sources
+    can be compared against the same expectations.
     """
     model, swap, math_sign_rows = meta
     ar = run_dir / 'search' / 'frontier' / 'augmented.aig'
@@ -132,27 +141,34 @@ def bind_imported_sources(run_dir, prefix, per, meta, audit):
                  prefix, 'the generated specification module')
         # The *on-disk* audited spec modules are the immutable reference: the
         # requested spec must regenerate them byte for byte.  Comparing against
-        # the on-disk proof sources (not only the editable audit-index hashes)
+        # the resolved proof sources (not only the editable audit-index hashes)
         # means an attacker who synchronises ``status``/manifest/index JSON and
         # deletes the search evidence cannot re-point an old proof at a new
         # specification (the re-audit's B1/B ``regen`` variant).
-        on_disk = mp.prefixed_dir(run_dir / 'proof-source' / 'rows', prefix)
+        resolved_roots = [Path(r).resolve() for r in roots]
         modules = ['FreshWord'] + [p.stem for p in sorted(d.glob('FreshRow*.lean'))] + ['InputSpec']
         artifacts = audit.get('proof_artifacts', {})
+        expected = {}
         for name in modules:
             digest = hashlib.sha256((d / f'{name}.lean').read_bytes()).hexdigest()
-            disk = on_disk / f'{name}.lean'
-            if not disk.is_file():
-                raise SystemExit(f'{prefix}: the audited spec module source {disk} is missing')
+            module = f'{prefix}.{name}'
+            try:
+                disk = find_source(module, resolved_roots)
+            except AmbiguousModule as exc:
+                raise SystemExit(f'{prefix}: {exc}')
+            if disk is None:
+                raise SystemExit(f'{prefix}: the audited spec module {module} is not present '
+                                 f'under the manifest roots {resolved_roots}')
             if hashlib.sha256(disk.read_bytes()).hexdigest() != digest:
-                raise SystemExit(f'{prefix}: the on-disk audited {name} source was built for a '
-                                 f'different specification than the requested word spec')
-            key = f'{prefix}.{name}'
-            if key not in artifacts:
+                raise SystemExit(f'{prefix}: the resolved audited {name} source {disk} was built '
+                                 f'for a different specification than the requested word spec')
+            if module not in artifacts:
                 raise SystemExit(f'{prefix}: the audit index does not cover the spec module {name}')
-            if artifacts[key].get('source_sha256') != digest:
+            if artifacts[module].get('source_sha256') != digest:
                 raise SystemExit(f'{prefix}: the audited {name} source was built for a '
                                  f'different specification than the requested word spec')
+            expected[name] = digest
+        return expected
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -190,10 +206,32 @@ def rebuild_bit_proof(prefix, manifest, out_root, lean, lean_paths, cpus, second
                          f'did not audit (the imported certificate disagrees with the requested '
                          f'specification)')
     index = logs / 'index.json'
-    if not (index.is_file() and json.loads(index.read_text()).get('independently_audited', False)):
+    if not index.is_file():
+        raise SystemExit(f'{prefix}: the rebuilt proof wrote no audit index')
+    rebuild = json.loads(index.read_text())
+    if not rebuild.get('independently_audited', False):
         raise SystemExit(f'{prefix}: the proof rebuilt from the verified sources was not '
                          f'independently audited')
-    return oleans
+    return oleans, rebuild
+
+
+def check_rebuilt_sources(prefix, rebuild, expected):
+    """The rebuild must compile *exactly* the spec sources the verifier checked.
+
+    ``bind_imported_sources`` resolved and verified each spec-dependent module
+    against the requested spec's regeneration; the fresh compile records the
+    sha256 of every source it actually compiled.  Requiring byte-identity ties the
+    build plan to the verified source paths and content, so a shadowing root that
+    the compiler would silently prefer is refused even if the duplicate-resolution
+    guard were bypassed (the re-audit's B1 source-root shadowing).
+    """
+    artifacts = rebuild.get('proof_artifacts', {})
+    for name, digest in expected.items():
+        module = f'{prefix}.{name}'
+        rec = artifacts.get(module)
+        if not rec or rec.get('status') != 'pass' or rec.get('source_sha256') != digest:
+            raise SystemExit(f'{prefix}: the rebuilt proof compiled a different {name} source '
+                             f'than the verified requested specification')
 
 
 def generate_request_spec(out_root, ref, per, model, swap):
@@ -207,6 +245,16 @@ def generate_request_spec(out_root, ref, per, model, swap):
     ``--module-prefix``), so the aggregate can prove the imported reference
     agrees with it (see ``req_equality``).  A requested-spec relabel that does
     not match the audited proof leaves no such proof, so the kernel audit fails.
+
+    ``ReqInputSpec`` references the same generated operand modules
+    (``FreshWord``/``FreshRow*``/``FreshRawInput``) as the imported ``InputSpec``
+    (the emitters are shared by construction), so the requested operand
+    *semantics* is only independent of the imported proof because
+    ``bind_imported_sources`` resolves those modules through the manifest roots,
+    verifies the resolved sources byte-identical to the requested spec's own
+    regeneration, and ``check_rebuilt_sources`` forces the rebuild to compile
+    exactly those bytes.  The shared operand definitions are therefore the
+    *verified requested* ones, never an unverified imported copy.
     """
     dest = mp.dest(out_root / 'ReqSpec', 'ReqInputSpec', ref)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -259,7 +307,9 @@ def verify_bit_evidence(run_dir, prefix, per, raw_sha, meta):
     requiring byte-identity with the audited sources (``bind_imported_sources``),
     and the aggregate separately proves the requested semantics equals the
     imported one in Lean (``req_equality``).  Returns ``(manifest_path,
-    manifest)``; any disagreement raises ``SystemExit``.
+    manifest, expected_sources)`` where ``expected_sources`` maps each verified
+    spec module to the sha256 the rebuild must compile; any disagreement raises
+    ``SystemExit``.
     """
     run_dir = Path(run_dir)
     status_path = run_dir / 'status.json'
@@ -331,8 +381,8 @@ def verify_bit_evidence(run_dir, prefix, per, raw_sha, meta):
                          f'the certificate predates olean-content binding')
     if hashlib.sha256(olean.read_bytes()).hexdigest() != recorded_olean:
         raise SystemExit(f'{prefix}: the compiled olean on disk is not the one the audit index recorded')
-    bind_imported_sources(run_dir, prefix, per, meta, audit)
-    return manifest_path, manifest
+    expected = bind_imported_sources(run_dir, prefix, per, meta, audit, manifest['roots'])
+    return manifest_path, manifest, expected
 
 
 def ref_equality(prefix, ref, top_ref, spec, ref_leaf='InputSpec'):
@@ -537,6 +587,15 @@ def req_equality(ref, spec, model, swap, with_addend, top_ref):
     signedness (or layout/model) while keeping the old proof makes the two spec
     definitions disagree, so no proof of this equality exists and the kernel
     audit fails.
+
+    The shared operand definitions are not an ``import``-trust escape hatch:
+    ``bind_imported_sources`` resolves ``FreshWord``/``FreshRow*``/``InputSpec``
+    through the manifest's ordered roots (refusing a duplicate resolution),
+    verifies the *resolved* sources byte-identical to the requested spec's
+    regeneration, and ``check_rebuilt_sources`` makes the rebuilt proof compile
+    exactly those verified bytes.  So the operand modules this equality unfolds
+    are the verified requested ones -- a shadowing-root substitution cannot make
+    one side read a different operand interpretation (the re-audit's B1).
     """
     if spec.any_signed():
         recoder, _ = operand_roles(spec, swap)
@@ -676,13 +735,17 @@ def main():
         # requested per-bit spec *before* any rebuild directory is created, so
         # an old certificate cannot be re-pointed at a different specification
         # by editing a hash field.
-        manifest_path, manifest = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta)
+        manifest_path, manifest, expected = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta)
         # Recompile the whole per-bit proof from the verified on-disk sources (which
         # were just proven equal to the requested spec's regeneration) and import
         # those oleans: the stored ones are never trusted on their recorded hash
         # alone (the re-audit's B1/C source/olean separation).
-        rebuilt = rebuild_bit_proof(prefix, manifest, a.out, a.lean, a.lean_path,
-                                    a.cpus, a.lean_seconds)
+        rebuilt, rebuild_index = rebuild_bit_proof(prefix, manifest, a.out, a.lean,
+                                                   a.lean_path, a.cpus, a.lean_seconds)
+        # The fresh compile must have compiled *exactly* the spec sources that were
+        # verified against the requested regeneration (path + content), binding the
+        # build plan to the verified sources (the re-audit's B1 shadowing).
+        check_rebuilt_sources(prefix, rebuild_index, expected)
         status = json.loads((run_dir / 'status.json').read_text())
         sig = operand_signature(status['spec'])
         if signature is None:
