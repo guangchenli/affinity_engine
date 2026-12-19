@@ -9,7 +9,7 @@
 | 项 | 值 |
 | --- | --- |
 | 原冻结代码 SHA | `7857071eccfd8783cd438cfe0fb946d4d9f55e27`（M4 集成后 main；含 A P1–A4、B P4/P5、D P6/P7/D2/D3） |
-| 修订（W3）代码 SHA | 见本提交（`M4 W3:` 前缀）；关键文件哈希见下表 |
+| 修订（W3）代码 SHA | `2885836`（`M4 W3:` 提交；关键文件哈希见下表） |
 | 契约索引 | `schemas/contract-v1.json`（`contract_version = 1`，哈希未变） |
 | 公理白名单 | `schemas/axiom-policy.json`（`policy_version = 1`） |
 | 集成门禁 | `bash scripts/build_foundation.sh --check` OK；`python3 -m unittest discover -s tests/schema` OK；`AE_F2_REPLAY=1` 的 producer→validator→Lean 重放 OK |
