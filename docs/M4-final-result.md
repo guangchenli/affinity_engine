@@ -151,3 +151,16 @@ f786547 docs: M4 plan (integration gate, proof-semantics closure and F2 contract
 ## 7. M5 入口
 
 M5（C++ 完整移植）只能在 G0–G8 签收后启动，以 [F2 冻结包](M4-F2-freeze.md) + 固定预算 Python 基线为行为契约。移植须生成**有效且可被库外 Lean 独立审计的等价证明**，不要求中间产物逐字节一致；Python 继续作为行为 oracle，独立 Lean 审计是最终可信结论来源。
+
+---
+
+## 8. W13 修复线（第四次复审）
+
+第四次独立复审（[docs/M4-reaudit4-codex.md](M4-reaudit4-codex.md)）判 M5 / 条件 resume / N2 为 Partially。W13 落实的库内修复（**B1/B3 仍归 W10/W12，未在本线收口**）：
+
+- **M5 native 来源强制**（`tests/schema/validator.py`）：已批准策略投影纳入 `native_decide_provenance_required` 并逐字段强制；审计 index 的 `native_provenance` 必须非空、键集恰为 `verified_axioms` 中的 native 桩、判定全为 `ok`。负例见 `AuditIndexBindingTest`（3 个）。
+- **条件 resume 身份**（`search/input_spec.py`）：`identity_matches` 重算嵌入 `spec` 的哈希并与记录哈希及请求规格核对；legacy 回退只在真正 legacy 形状（无嵌入 `spec` 且无身份字段）下成立。负例 + 正例见 `ResumeEmbeddedSpecIdentityTest` 与端到端 `ConditionalResumeIdentityTest`。
+- **N2 空白**（`scripts/make_signed_mac_examples.py`、`examples/signed_mac/manifest.csv`）：manifest 生成改用 `\n` 行尾并重生成，`git diff --check 8cd6a8f..HEAD` 干净。
+- **M6 预算标注**（`tests/regression.py`、`docs/M4-D-baseline-report.md`）：纯 `requested` 回退分支在子产物完全缺失时可达；文档不再声称冻结 summary 记录已带 `budget_source`（64 条为加标注前的历史快照）。
+
+修复后 `python3 -m unittest discover -s tests/schema` 全绿（104 tests, 2 skipped）。

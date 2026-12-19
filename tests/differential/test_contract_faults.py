@@ -210,7 +210,8 @@ class SyntheticFaults(_FaultMixin):
                  'audit_theorem': 'AffinityEngine.Bit0.End2End.mult',
                  'audit_theorem_type': 'AffinityEngine.Bit0.End2End.mult : True',
                  'verified_axioms': [], 'axiom_violations': [],
-                 'axiom_policy': V.approved_axiom_policy_summary(),
+                 'axiom_policy': {**V.approved_axiom_policy_summary(),
+                                  'native_provenance': {}},
                  'proof_artifacts': {'Bit0.End2End': {'status': 'pass'},
                                      'audit': {'status': 'pass'}},
                  'blocked': {}, 'independently_audited': True}

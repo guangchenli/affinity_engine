@@ -661,15 +661,32 @@ def _record_raw_sha256(record):
 def identity_matches(record, raw_sha256, spec):
     """True when ``record`` agrees with the raw AIG and the requested specification.
 
-    A record carrying the identity triple must match it exactly; a legacy record
-    that carries no specification identity is accepted once the raw AIG bytes
-    agree, preserving resumability of pre-M0 artifacts.
+    A record carrying the identity triple must match it exactly.  When the record
+    *embeds* a specification, that embedded specification is re-hashed and must
+    agree with both the recorded ``spec_sha256`` and the requested specification;
+    comparing the recorded hash alone would let a record embed a contradictory
+    spec (e.g. a different ``b.signed``) while still naming the original hash.
+
+    The legacy fallback is reserved for a genuinely legacy record: one that
+    carries no specification identity *and* no embedded specification.  A record
+    that embeds a ``spec`` but drops the ``spec_sha256``/``spec_version`` fields is
+    an incomplete modern record, not a legacy one, and deleting those fields must
+    not select the fallback.
     """
     if _record_raw_sha256(record) != raw_sha256:
         return False
     carried = spec_identity(record)
     if carried is None:
-        return True
+        return 'spec' not in record
+    if 'spec' in record:
+        try:
+            embedded = InputSpec.from_obj(record['spec'])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if embedded.spec_sha256() != carried['spec_sha256']:
+            return False
+        if embedded.canonical_json() != spec.canonical_json():
+            return False
     return (carried['spec_sha256'] == spec.spec_sha256()
             and carried['spec_version'] == spec.spec_version)
 
