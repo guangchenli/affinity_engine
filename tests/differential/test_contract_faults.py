@@ -99,12 +99,12 @@ class SearchArtifactFaults(_FaultMixin):
 
     def test_row_aliases_renumbering_rejected(self):
         obj = V.load_json(self.search / 'frontier/row-aliases.json')
-        self.assert_accepted('row-aliases', obj, 'clean',
-                             augmented_aig=self.search / 'frontier/augmented.aig')
+        ctx = dict(augmented_aig=self.search / 'frontier/augmented.aig',
+                   spec=self.spec, model='simple')
+        self.assert_accepted('row-aliases', obj, 'clean', **ctx)
         bad = copy.deepcopy(obj)
         bad[0]['row'] = 99
-        self.assert_rejected('row-aliases', bad, 'renumber',
-                             augmented_aig=self.search / 'frontier/augmented.aig')
+        self.assert_rejected('row-aliases', bad, 'renumber', **ctx)
 
     def test_weighted_frontier_bad_column_rejected(self):
         obj = V.load_json(self.search / 'frontier/weighted-frontiers.json')
@@ -190,13 +190,21 @@ class SyntheticFaults(_FaultMixin):
         self.assert_rejected('transfer-receipt', bad, 'p relation', graph_path=path)
 
     def test_build_manifest_and_audit_index(self):
-        manifest = {'source_sha256': 'a' * 64, 'entry': '/x/proof-source/Bit0/End2End.lean',
+        manifest = {'source_sha256': 'a' * 64,
+                    'raw_sha256': 'b' * 64, 'spec_sha256': 'c' * 64, 'spec_version': 1,
+                    'entry': '/x/proof-source/Bit0/End2End.lean',
                     'roots': ['/x/proof-source'],
                     'audit_theorem': 'AffinityEngine.Bit0.End2End.mult', 'status': 'generated'}
         self.assert_accepted('build-manifest', manifest, 'clean')
         bad = copy.deepcopy(manifest)
         bad['audit_theorem'] = 'AffinityEngine.End2End.mult'
         self.assert_rejected('build-manifest', bad, 'wrong namespace')
+        # The complete proof identity is required: dropping any field (or all of
+        # them) must not downgrade the manifest to a legacy no-identity document.
+        for field in ('raw_sha256', 'spec_sha256', 'spec_version'):
+            missing = copy.deepcopy(manifest)
+            missing.pop(field)
+            self.assert_rejected('build-manifest', missing, f'no {field}')
 
         index = {'entry': 'Bit0.End2End',
                  'audit_theorem': 'AffinityEngine.Bit0.End2End.mult',

@@ -83,7 +83,7 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 
 ## 4. F2 冻结
 
-见 [docs/M4-F2-freeze.md](M4-F2-freeze.md)：原冻结代码 SHA `7857071`，`schemas/contract-v1.json` + 17 个 schema + validator + golden 的哈希清单，兼容策略与每类 receipt 的 producer/consumer，G7 验证证据与冻结后变更策略。**说明**：原 F2 冻结经独立审计退回后由 W3 修订（本文件哈希已在 freeze 记录中更新），修订落实身份/版本/定理/映射/跨文件绑定与公理白名单（B3）；待重跑冻结验收并重审计后签收。
+见 [docs/M4-F2-freeze.md](M4-F2-freeze.md)：原冻结代码 SHA `7857071`，`schemas/contract-v1.json` + 16 个 `*.schema.json` + validator + golden 的哈希清单，兼容策略与每类 receipt 的 producer/consumer，G7 验证证据与冻结后变更策略。**说明**：原 F2 冻结经独立审计退回后由 W3 修订（本文件哈希已在 freeze 记录中更新），修订落实身份/版本/定理/映射/跨文件绑定与公理白名单（B3）；待重跑冻结验收并重审计后签收。
 
 ---
 

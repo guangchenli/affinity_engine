@@ -103,6 +103,12 @@ every augmented-fit candidate by RUP, so a sample that fits but is wrong is
 rejected at the terminal/edge screen (the mechanism the negative-control tests
 exercise, see below).
 
+> **32-bit PO63 reproduction.** The `signed_multipliers` corpus defaults to
+> `expected=fail, l3=false`; only the 16-bit PO16/PO31 ids carry an `l3=true`
+> override.  The 32-bit PO63 command therefore needs `--l3-all` to force the Lean
+> flow (otherwise `l3=False` and the run never re-enters Lean), as in the evidence
+> table row below.
+
 ### legacy unsigned Lean text byte-identical
 
 Replayed `mac-u-2x3-c4` (`po0` and `po5`) through `run_search` + `prepare_lean`
@@ -219,11 +225,26 @@ full/hard budgets.
 ### Budget / environment readback
 
 Every candidate record carries `meta` (bit, model, cert_mode, conflicts,
-solver_seconds, recovery_rounds, jobs, cpus, search_seconds, lean_seconds from
-`status.steps` and the Lean `proof_artifacts`), and the candidate document carries
-the `environment` block (source SHA, python/cadical/lean, cpu_count, RAM,
-thread counts).  `--cpus`/`--jobs` are passed through to the subprocess and read
-back from the word report / status.
+solver_seconds, recovery_rounds, jobs, cpus, `budget_source`, search_seconds,
+lean_seconds).  The seconds come from the child (`status.steps` and the Lean
+`proof_artifacts`, or the per-bit `word-report.json`); `budget_source` records
+where the cpu/thread budget came from: `report` for a word case (read back from
+the child's `word-report.json` budget block), `status` when a status reports its
+own budget, and `requested` when the single-bit entry point records nothing (so
+the harness's requested `--cpus`/`--jobs` is kept, *labelled* as requested rather
+than presented as a child read-back).  The candidate document carries the
+`environment` block (source SHA, python/cadical/lean, cpu_count, RAM, thread
+counts).
+
+The evidence table commands above each carry the `--cpus` that the recorded
+metadata used (22 audited cases at `--cpus 4`, 13 at `--cpus 1`), so the table can
+be replayed under the recorded budget rather than a uniform `--cpus 2`.
+
+> **Hand-off to W7.** `search/run_word.py:57-64` (`aggregate_word`) does not pass
+> the aggregate `--lean-seconds` through to the aggregate `lean_build_graph.py`
+> invocation, so the aggregate audit falls back to its default instead of the
+> requested budget.  `search/*` is owned by W7, so this is recorded here and
+> transferred to W7 rather than fixed on this line.
 
 ## G6/G8 evidence table (rebuilt, W4)
 
@@ -243,55 +264,55 @@ independent dims) · **not-run** (l3-marked but not executed this pass) ·
 
 | case id | category | closure | aig256 | spec256 | reproducible command |
 | --- | --- | --- | --- | --- | --- |
-| `acc-next-u-4x4-a8:po0` | audited | closed | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case acc-next-u-4x4-a8:po0` |
-| `assumed-simple-4x3-a0` | audited | closed | `13ae91a305423c4b` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case assumed-simple-4x3-a0` |
-| `assumed-simple-4x3-a0-b0` | audited | closed | `04d897666818eed8` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case assumed-simple-4x3-a0-b0` |
-| `assumed-simple-4x3-b0` | audited | closed | `e83feb4e0d185272` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case assumed-simple-4x3-b0` |
-| `fixed-const-a-4x3-b5` | audited | closed | `25ea105beb093fac` | `185ed2436abc584b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case fixed-const-a-4x3-b5` |
-| `fixed-constpo-zero-4x3-b0` | audited | closed | `b94e87d2c582269c` | `9aa2eff80e85cc4d` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case fixed-constpo-zero-4x3-b0` |
-| `fixed-simple-4x3-a0-b5` | audited | closed | `1dda8b14f2dee5ce` | `25e4e661c6808f09` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case fixed-simple-4x3-a0-b5` |
-| `irr-radix4-4x3-swapped-b0` | audited | closed | `66c9db0cd799159c` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-radix4-4x3-swapped-b0` |
-| `irr-simple-1x1-b0` | audited | closed | `e80d6420bea09e36` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-simple-1x1-b0` |
-| `m4-signed-assumed-2x2-c2` | audited | closed | `d47dde424fd9233d` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case m4-signed-assumed-2x2-c2` |
-| `m4-signed-mac-2x2-c2-radix4:po4` | audited | closed | `7095847a19b9c664` | `98bd23aa15bf0bab` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case m4-signed-mac-2x2-c2-radix4:po4` |
-| `m4-signed-mac-2x2-c2:po4` | audited | closed | `d47dde424fd9233d` | `98bd23aa15bf0bab` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case m4-signed-mac-2x2-c2:po4` |
-| `m4-signed-mac-3x2-c2:po5` | audited | closed | `0306fbd674a8a95e` | `6fde24f8f496908a` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case m4-signed-mac-3x2-c2:po5` |
-| `m4-signed-mac-fixed-3x2-c2:po5` | audited | closed | `1d7ec7a4a6fe967a` | `e67b5a83ab869ea6` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case m4-signed-mac-fixed-3x2-c2:po5` |
-| `mac-u-2x3-c4:po0` | audited | closed | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-u-2x3-c4:po0` |
-| `mac-u-4x4-c8:po8` | audited | closed | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-u-4x4-c8:po8` |
-| `mac-u-8x8-c16:po16` | audited | closed | `18fdd51fe5b17c0b` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-u-8x8-c16:po16` |
-| `signed-bms_signed_multipliers_16bit-BP-AR-BL:po31` | audited | closed | `6cb1d89c23b058c6` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case signed-bms_signed_multipliers_16bit-BP-AR-BL:po31` |
-| `signed-bms_signed_multipliers_32bit-BP-AR-BL:po63` | audited | closed | `6b2cac6b208b0881` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case signed-bms_signed_multipliers_32bit-BP-AR-BL:po63` |
-| `signed-genmul_4x4_signed:po4` | audited | closed | `1f82536fc58712f5` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case signed-genmul_4x4_signed:po4` |
-| `simple-area-p8:po0` | audited | closed | `92e5b31a9a2f2a6d` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case simple-area-p8:po0` |
-| `word-s-2x2-c2-full` | audited | closed | `4146c8a0bc3b6dde` | `ff26ec444b36611b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x2-c2-full` |
-| `word-s-2x2-c2-partial` | audited | closed | `4146c8a0bc3b6dde` | `c3f06f8a7ac80ec6` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x2-c2-partial` |
-| `word-s-2x2-full` | audited | closed | `6bebb4b8099802ed` | `5ae35a42278a43c8` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x2-full` |
-| `word-s-2x2-partial` | audited | closed | `6bebb4b8099802ed` | `f6fbb88b3e7e15c5` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x2-partial` |
-| `word-s-2x3-c2-full` | audited | closed | `63075e8c2feb4e71` | `a581f40cb5375b05` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x3-c2-full` |
-| `word-s-2x3-c2-partial` | audited | closed | `63075e8c2feb4e71` | `acf18dfa929fe8b4` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x3-c2-partial` |
-| `word-s-2x3-full` | audited | closed | `adbe7ef2582fc1c2` | `502e66c15bb66a5b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x3-full` |
-| `word-s-2x3-partial` | audited | closed | `adbe7ef2582fc1c2` | `f3773ddd5d421ad8` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-2x3-partial` |
-| `word-s-fixed-2x3-full` | audited | closed | `0f2682653a5dcb91` | `ac9d4f011de30cc4` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-fixed-2x3-full` |
-| `word-s-fixed-2x3-partial` | audited | closed | `0f2682653a5dcb91` | `2409d702e74cbc4e` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-fixed-2x3-partial` |
-| `word-s-fixed-c5-full` | audited | closed | `0b07f88c6ba2d60a` | `cb8ac6feaa19f99f` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-fixed-c5-full` |
-| `word-s-fixed-c5-partial` | audited | closed | `0b07f88c6ba2d60a` | `e9e8f868589f683e` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-s-fixed-c5-partial` |
-| `word-u-2x3-full` | audited | closed | `82c6ea8d25ebcae6` | `d18dfc8db71cedd1` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-u-2x3-full` |
-| `word-u-2x3-partial` | audited | closed | `01af8992b034aeb1` | `ef9051ebd4eb0193` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case word-u-2x3-partial` |
-| `irr-and-16x16-b0` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-and-16x16-b0` |
-| `irr-and-16x16-b31` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-and-16x16-b31` |
-| `irr-and-16x16-b8` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-and-16x16-b8` |
-| `irr-radix4-4x3-swapped-b6` | solver-only | closed | `66c9db0cd799159c` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-radix4-4x3-swapped-b6` |
-| `irr-simple-2x63-b0` | solver-only | closed | `ec147684d2ef5b90` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-simple-2x63-b0` |
-| `irr-simple-2x63-b64` | solver-only | closed | `ec147684d2ef5b90` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-simple-2x63-b64` |
-| `mac-u-2x3-c4:po5` | solver-only | closed | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-u-2x3-c4:po5` |
-| `mac_unsigned_16x16_USP_DT_BK:po31` | solver-only | closed | `56968c832b38c7ca` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac_unsigned_16x16_USP_DT_BK:po31` |
-| `radix4-area-low:po0` | solver-only | closed | `4e813448a58e1a2f` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case radix4-area-low:po0` |
-| `simple-area-p27:po0` | solver-only | closed | `b9cc4ee97fe0b992` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case simple-area-p27:po0` |
-| `mac-neg-wrong-c-claim` | terminal-fail | terminal | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-neg-wrong-c-claim` |
-| `mac-neg-wrong-output-mapping` | terminal-fail | terminal | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-neg-wrong-output-mapping` |
-| `mac-neg-wrong-c-width` | unsupported | search | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case mac-neg-wrong-c-width` |
-| `simple-area-p63:po0` | budget-fail | budget | `c285b9f99350a8b8` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case simple-area-p63:po0` |
+| `acc-next-u-4x4-a8:po0` | audited | closed | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case acc-next-u-4x4-a8:po0` |
+| `assumed-simple-4x3-a0` | audited | closed | `13ae91a305423c4b` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case assumed-simple-4x3-a0` |
+| `assumed-simple-4x3-a0-b0` | audited | closed | `04d897666818eed8` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case assumed-simple-4x3-a0-b0` |
+| `assumed-simple-4x3-b0` | audited | closed | `e83feb4e0d185272` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case assumed-simple-4x3-b0` |
+| `fixed-const-a-4x3-b5` | audited | closed | `25ea105beb093fac` | `185ed2436abc584b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case fixed-const-a-4x3-b5` |
+| `fixed-constpo-zero-4x3-b0` | audited | closed | `b94e87d2c582269c` | `9aa2eff80e85cc4d` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case fixed-constpo-zero-4x3-b0` |
+| `fixed-simple-4x3-a0-b5` | audited | closed | `1dda8b14f2dee5ce` | `25e4e661c6808f09` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case fixed-simple-4x3-a0-b5` |
+| `irr-radix4-4x3-swapped-b0` | audited | closed | `66c9db0cd799159c` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-radix4-4x3-swapped-b0` |
+| `irr-simple-1x1-b0` | audited | closed | `e80d6420bea09e36` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-simple-1x1-b0` |
+| `m4-signed-assumed-2x2-c2` | audited | closed | `d47dde424fd9233d` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case m4-signed-assumed-2x2-c2` |
+| `m4-signed-mac-2x2-c2-radix4:po4` | audited | closed | `7095847a19b9c664` | `98bd23aa15bf0bab` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case m4-signed-mac-2x2-c2-radix4:po4` |
+| `m4-signed-mac-2x2-c2:po4` | audited | closed | `d47dde424fd9233d` | `98bd23aa15bf0bab` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case m4-signed-mac-2x2-c2:po4` |
+| `m4-signed-mac-3x2-c2:po5` | audited | closed | `0306fbd674a8a95e` | `6fde24f8f496908a` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case m4-signed-mac-3x2-c2:po5` |
+| `m4-signed-mac-fixed-3x2-c2:po5` | audited | closed | `1d7ec7a4a6fe967a` | `e67b5a83ab869ea6` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case m4-signed-mac-fixed-3x2-c2:po5` |
+| `mac-u-2x3-c4:po0` | audited | closed | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-u-2x3-c4:po0` |
+| `mac-u-4x4-c8:po8` | audited | closed | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-u-4x4-c8:po8` |
+| `mac-u-8x8-c16:po16` | audited | closed | `18fdd51fe5b17c0b` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-u-8x8-c16:po16` |
+| `signed-bms_signed_multipliers_16bit-BP-AR-BL:po31` | audited | closed | `6cb1d89c23b058c6` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case signed-bms_signed_multipliers_16bit-BP-AR-BL:po31` |
+| `signed-bms_signed_multipliers_32bit-BP-AR-BL:po63` | audited | closed | `6b2cac6b208b0881` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --l3-all --jobs 1 --cpus 4 --case signed-bms_signed_multipliers_32bit-BP-AR-BL:po63` |
+| `signed-genmul_4x4_signed:po4` | audited | closed | `1f82536fc58712f5` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case signed-genmul_4x4_signed:po4` |
+| `simple-area-p8:po0` | audited | closed | `92e5b31a9a2f2a6d` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case simple-area-p8:po0` |
+| `word-s-2x2-c2-full` | audited | closed | `4146c8a0bc3b6dde` | `ff26ec444b36611b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x2-c2-full` |
+| `word-s-2x2-c2-partial` | audited | closed | `4146c8a0bc3b6dde` | `c3f06f8a7ac80ec6` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x2-c2-partial` |
+| `word-s-2x2-full` | audited | closed | `6bebb4b8099802ed` | `5ae35a42278a43c8` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x2-full` |
+| `word-s-2x2-partial` | audited | closed | `6bebb4b8099802ed` | `f6fbb88b3e7e15c5` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x2-partial` |
+| `word-s-2x3-c2-full` | audited | closed | `63075e8c2feb4e71` | `a581f40cb5375b05` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x3-c2-full` |
+| `word-s-2x3-c2-partial` | audited | closed | `63075e8c2feb4e71` | `acf18dfa929fe8b4` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x3-c2-partial` |
+| `word-s-2x3-full` | audited | closed | `adbe7ef2582fc1c2` | `502e66c15bb66a5b` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x3-full` |
+| `word-s-2x3-partial` | audited | closed | `adbe7ef2582fc1c2` | `f3773ddd5d421ad8` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-2x3-partial` |
+| `word-s-fixed-2x3-full` | audited | closed | `0f2682653a5dcb91` | `ac9d4f011de30cc4` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-fixed-2x3-full` |
+| `word-s-fixed-2x3-partial` | audited | closed | `0f2682653a5dcb91` | `2409d702e74cbc4e` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-fixed-2x3-partial` |
+| `word-s-fixed-c5-full` | audited | closed | `0b07f88c6ba2d60a` | `cb8ac6feaa19f99f` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-fixed-c5-full` |
+| `word-s-fixed-c5-partial` | audited | closed | `0b07f88c6ba2d60a` | `e9e8f868589f683e` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-s-fixed-c5-partial` |
+| `word-u-2x3-full` | audited | closed | `82c6ea8d25ebcae6` | `d18dfc8db71cedd1` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-u-2x3-full` |
+| `word-u-2x3-partial` | audited | closed | `01af8992b034aeb1` | `ef9051ebd4eb0193` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 4 --case word-u-2x3-partial` |
+| `irr-and-16x16-b0` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-and-16x16-b0` |
+| `irr-and-16x16-b31` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-and-16x16-b31` |
+| `irr-and-16x16-b8` | solver-only | closed | `35df0226c3c5e298` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-and-16x16-b8` |
+| `irr-radix4-4x3-swapped-b6` | solver-only | closed | `66c9db0cd799159c` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-radix4-4x3-swapped-b6` |
+| `irr-simple-2x63-b0` | solver-only | closed | `ec147684d2ef5b90` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-simple-2x63-b0` |
+| `irr-simple-2x63-b64` | solver-only | closed | `ec147684d2ef5b90` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case irr-simple-2x63-b64` |
+| `mac-u-2x3-c4:po5` | solver-only | closed | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-u-2x3-c4:po5` |
+| `mac_unsigned_16x16_USP_DT_BK:po31` | solver-only | closed | `56968c832b38c7ca` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac_unsigned_16x16_USP_DT_BK:po31` |
+| `radix4-area-low:po0` | solver-only | closed | `4e813448a58e1a2f` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case radix4-area-low:po0` |
+| `simple-area-p27:po0` | solver-only | closed | `b9cc4ee97fe0b992` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case simple-area-p27:po0` |
+| `mac-neg-wrong-c-claim` | terminal-fail | terminal | `6ce2b54a204f9cc2` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-neg-wrong-c-claim` |
+| `mac-neg-wrong-output-mapping` | terminal-fail | terminal | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-neg-wrong-output-mapping` |
+| `mac-neg-wrong-c-width` | unsupported | search | `4b5d9bcfd65b8349` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case mac-neg-wrong-c-width` |
+| `simple-area-p63:po0` | budget-fail | budget | `c285b9f99350a8b8` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 1 --case simple-area-p63:po0` |
 | `assumed-simple-8x8-a0` | history | closed | `34774d9164266083` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case assumed-simple-8x8-a0` |
 | `bridge-radix8-area-high-b63` | history | closed | `3a17e6ff7cc1210a` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case bridge-radix8-area-high-b63` |
 | `irr-and-64x64-b127` | history | budget | `c27a2d1459b0a546` | `-` | `python3 tests/regression.py --full --expected all --layers l2,l3 --jobs 1 --cpus 2 --case irr-and-64x64-b127` |

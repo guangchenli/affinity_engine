@@ -76,18 +76,6 @@ class DagConeShapeTest(unittest.TestCase):
         self.assertFalse(ebm.ast(n, gates, [2, 4], root)[0].startswith('(let '))
 
 
-class AggregateNthRewriteTest(unittest.TestCase):
-    def test_full_word_rewrites_one_occurrence_per_bit(self):
-        # ``fixed_unsigned(2,3,['a:1=0'])`` has the repeated source literal 0 at
-        # the top two result bits; the whole-word proof must disambiguate them.
-        spec = fixed_unsigned(2, 3, ['a:1=0'])
-        names = [f'bit{k}' for k in range(spec.result_width)]
-        rewrites = '\n  '.join(f'nth_rewrite 1 [{n} i]' for n in names)
-        self.assertIn('nth_rewrite 1 [bit0 i]', rewrites)
-        self.assertIn('nth_rewrite 1 [bit3 i]', rewrites)
-        self.assertIn('nth_rewrite 1 [bit4 i]', rewrites)
-
-
 def _tool(name, env):
     if os.environ.get(env):
         return Path(os.environ[env])

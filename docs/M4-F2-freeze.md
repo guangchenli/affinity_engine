@@ -14,6 +14,15 @@
 | 公理白名单 | `schemas/axiom-policy.json`（`policy_version = 1`） |
 | 集成门禁 | `bash scripts/build_foundation.sh --check` OK；`python3 -m unittest discover -s tests/schema` OK；`AE_F2_REPLAY=1` 的 producer→validator→Lean 重放 OK |
 
+> **W8 哈希刷新（修复审 M5 的冻结不一致）。** 复审指出本记录 §2 的
+> `tests/schema/validator.py` sha 与 W3 及当前 HEAD 不符（记录
+> `ae32912f…` vs 真实 `c5c97ca6…`）。W8 在 `validator.py` 上落实了 M5 的
+> 身份完整/嵌入 spec 一致、transfer good 链重建与图根核对、row-aliases 稀疏
+> 子集（同时修 R2）等修复，故 §2 中 `validator.py`、`test_f2_bindings.py`、
+> `row-aliases.schema.json`、`tests/differential/test_contract_faults.py`
+> 四项哈希已按实际 HEAD 重新计算（见下表）。**重冻结仍以协调者在最终 SHA 上
+> 重跑验收后的哈希为基线。**
+
 工具链与机器：
 
 ```
@@ -33,7 +42,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | `assumed-spec.schema.json` | `a71604c6311eb3167a618aac82fc85acd20526aaef0614d41d1970727124f180` |
 | `frontier-summary.schema.json` | `34172e41f5da8dac224d6a32ef980a1a235c7172be218f84b066c81935700220` |
 | `weighted-frontiers.schema.json` | `f7816e571bb0d33b90615c598b6e944e063b736cf5cde25ced8a89fa56013654` |
-| `row-aliases.schema.json` | `be6b97d09970f86cd3f409b59b8dd530b936a0a46819b932675f1a80c31e3eec` |
+| `row-aliases.schema.json` | `b935f260f56b7927c41fbddbd2aa9afdf48191ee758aa7f09ea5a108e55c149a` |
 | `carry-index.schema.json` | `97e3de5c079241d7a8babb2c04bfb2cc09304512529237eca7eea3ad43528759` |
 | `candidate-roster.schema.json` | `752613b7a35bc065a6d49c13d2ac552e568b68559982c1ffd29a05203640df1a` |
 | `edge-receipt.schema.json` | `87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899` |
@@ -50,10 +59,10 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `ae32912ff30b393e19c272ece415eaf2c0ad437e3fecf6b4f2816b632dca1a85` |
-| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `894137a3730bc522406174081069fdb847e8e04a45e7e2dc6cf005b9db887faa` |
+| `tests/schema/validator.py` | `f2a8d99dac63928afabcf2b5a02bf91db44ca60a328828c8f64859b5662cc8f5` |
+| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `80e53b00262fcad8d31864b5a7a50a07c5c626e1fc99ac7c812309acdd7167bb` |
 | `search/lean_build_graph.py`（修订：公理白名单） | `4767d244ed4fe2dc048b1ee4fa7a547bd85003e02de79d2ba2e07a51473fd8d9` |
-| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `b3587a11e57925eae92306f15b79b2dd04ef507e697f1bfac504434520900884` |
+| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `bf9288f07b8a221b140b21d7f56fcea6a8c9e53135207c6738eecec0fc9d29ca` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
 | `tests/schema/golden/affine_rules.jsonl` | `235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c` |
@@ -117,11 +126,15 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | transfer receipt 未绑定 good/assumption | `good_lits` 必须重建 assumption 的 picks；assumption/cofactor/raw 重算 | `TransferBindingTest` |
 | assumed-spec picks 乱序 | 构造**前**检查规范序 | `AssumedSpecOrderTest` |
 | `native_decide` 之外的公理（`extraTrust`） | 公理白名单 | `LeanAxiomPolicyTest` |
+| build manifest 三身份字段**整体删除** | 身份三元组对 manifest **恒为必需**（不再按“出现任一字段才要求”） | `ManifestIdentityRequiredTest` |
+| status 内嵌 spec 换成 unsigned、另传 signed spec | 内嵌 spec 与传入 spec 必须逐字节一致（status 与 manifest 同） | `StatusEmbeddedSpecTest`、`ManifestIdentityRequiredTest` |
+| transfer 仅改 `good_chain`/`good`/`root` 为无关 literal | 由 `good_lits` 按 producer 的（反转）顺序重建整条链与 `good`，并核对图实际输出根 | `TransferGoodChainTest` |
+| row-aliases 省略（稀疏）低位行 / 合法 `reference_sign` literal | 行集改为“几何内的有序无重复子集”（`complete=True` 时才要求全行）；`reference_sign`/`sign` 放宽为 literal | `RowAliasesGeometryTest` |
 
 ### 5.2 精确限制（不再过度承诺）
 
-- **unsigned build-manifest 无内嵌 `spec`**（`prepare_lean.py` 仅 signed 内嵌）：此时 `spec_sha256` 无法仅由该 artifact 重算；修订通过并列 `status` 的交叉绑定（`validate_build_manifest(..., status=…)`）覆盖，单文件校验只能保证完整性与未知版本拒绝。若需单文件强制重算，替代方案是让 producer 一律内嵌 `spec`（属 emitter 变更，超出本次范围）。
-- **row-aliases 行几何**：`row-aliases.json` 不携带 model 的 math-sign 行选择，完整重建需要额外上下文；修订仅在 `model='simple'` 且提供 `spec` 时核对行数与 `partial_product_model.row_geometry` 一致，其余模型的行几何重建留待后续（需把 math-sign 行选择写入 artifact）。
+- **unsigned build-manifest 无内嵌 `spec`**（`prepare_lean.py` 仅 signed 内嵌）：此时 `spec_sha256` 无法仅由该 artifact 重算；修订通过并列 `status` 的交叉绑定（`validate_build_manifest(..., status=…)`）覆盖。身份三元组**恒必需**（删任一字段即拒绝），单文件尚不能重算 `spec_sha256`；替代方案是让 producer 一律内嵌 `spec`（属 emitter 变更，超出本次范围）。
+- **row-aliases 行几何**：`row-aliases.json`（搜索产物）按目标位**省略**不贡献的行，`prepare_lean.py` 的 `arithmetic-rows.json`（证明产物）才补齐完整行。修订据此接受任何“几何内的有序无重复子集”，仅在调用方声明 `complete=True` 时要求完整几何；`model='simple'` 且提供 `spec` 时才可重算几何。其余模型因缺少 math-sign 行选择仍不重建（需把该选择写入 artifact）。`reference_sign`/`sign` 为 AIG 控制 literal（真实值如 10/521/2），schema 已放宽为 `integer≥0`。
 - **native_decide 白名单按名字**：见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md) §3.1 的残余限制与替代方案。
 
 ## 6. 冻结后的变更策略

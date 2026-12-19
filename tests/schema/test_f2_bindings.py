@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO / 'search'))
 import validator as V  # noqa: E402
 from assumed_spec import AssumedSpec  # noqa: E402
 from aigio import Builder  # noqa: E402
-from input_spec import legacy_unsigned, mac_signed, signed_mult  # noqa: E402
+from input_spec import fixed_unsigned, legacy_unsigned, mac_signed, signed_mult  # noqa: E402
 from transfer_check import build_query  # noqa: E402
 from word_spec import WordSpec  # noqa: E402
 
@@ -248,6 +248,150 @@ class TransferBindingTest(_FaultMixin):
         receipt, assumed, path = self._receipt()
         self.rejected('transfer-receipt', dict(receipt, spec_version=999),
                       graph_path=path, assumption=assumed)
+
+
+class TransferGoodChainTest(_FaultMixin):
+    """M5: the transfer good cube/chain must be the producer's real construction.
+
+    A receipt that keeps the correct picks, ``good_lits``, identity and graph but
+    rewrites ``good_chain``/``good``/``root`` to unrelated literals was accepted
+    before; the validator now rebuilds the conjunction from the required literals
+    (in the producer's reversed order), so the forgery is rejected while the
+    genuine chain is accepted.
+    """
+
+    def _receipt(self, picks, pi_values):
+        n = 3
+        b = Builder(n)
+        g1 = b.land(2, 4)
+        g2 = b.land(6, 8)
+        base = legacy_unsigned(2, 2, 0, 0)
+        assumed = AssumedSpec(base, picks, _fake_hash(), _fake_hash('b'))
+        qb, query = build_query(n, list(b.gates), g1, g2, pi_values)
+        path = Path(tempfile.mkdtemp(dir='/tmp')) / 'graph.aig'
+        path.write_bytes(qb.encode([query['root']]))
+        receipt = {'root': query['root'], 'status': 'rup_checked', 'good': query['good'],
+                   'xor': query['xor'], 'p': query['p'], 'q': query['q'],
+                   'orig_po': g1, 'cof_po': g2,
+                   'good_lits': list(query['good_lits']),
+                   'good_chain': [list(c) for c in query['good_chain']],
+                   'raw_sha256': assumed.raw_sha256, 'spec_sha256': assumed.base.spec_sha256(),
+                   'spec_version': 1,
+                   'assumption_sha256': assumed.assumption_sha256(),
+                   'cofactor_sha256': assumed.cofactor_sha256}
+        return receipt, assumed, path
+
+    def test_producer_reversed_chain_is_accepted(self):
+        receipt, assumed, path = self._receipt(
+            [('a', 0, 0), ('a', 1, 1), ('b', 0, 1)], {0: 0, 1: 1, 2: 1})
+        self.assertEqual(len(receipt['good_lits']), 3)
+        self.assertEqual(len(receipt['good_chain']), 2)
+        self.accepted('transfer-receipt', receipt, graph_path=path, assumption=assumed)
+
+    def test_forged_chain_is_rejected(self):
+        receipt, assumed, path = self._receipt(
+            [('a', 0, 0), ('a', 1, 1), ('b', 0, 1)], {0: 0, 1: 1, 2: 1})
+        forged = dict(receipt, good_chain=[[0, 0, 0]], good=0, root=0)
+        self.rejected('transfer-receipt', forged, graph_path=path, assumption=assumed)
+
+    def test_graph_output_must_be_the_claimed_root(self):
+        receipt, assumed, path = self._receipt(
+            [('a', 0, 0), ('a', 1, 1), ('b', 0, 1)], {0: 0, 1: 1, 2: 1})
+        # Re-point the graph output while leaving the receipt root untouched: the
+        # receipt is no longer for this graph.
+        b = Builder(3)
+        other = Path(tempfile.mkdtemp(dir='/tmp')) / 'graph.aig'
+        other.write_bytes(b.encode([0]))
+        self.rejected('transfer-receipt', receipt, graph_path=other, assumption=assumed)
+
+
+class StatusEmbeddedSpecTest(_FaultMixin):
+    """M5: a status's embedded spec must agree with the referenced spec."""
+
+    def _status(self, embedded):
+        signed = mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)
+        return signed, {'external_terminal': 'screened', 'cert_mode': 'lrat',
+                        'lean_end_to_end': 'audited',
+                        'audit_theorem': 'AffinityEngine.End2End.mac',
+                        'lean_audit': '/tmp/lean-audit/index.json',
+                        'sha256': _fake_hash(), 'raw_sha256': _fake_hash(),
+                        'spec': embedded.obj(), 'spec_sha256': signed.spec_sha256(),
+                        'spec_version': 1}
+
+    def test_matching_embedded_spec_is_accepted(self):
+        signed, status = self._status(mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True))
+        self.accepted('status', status, spec=signed, raw_sha256=_fake_hash())
+
+    def test_embedded_unsigned_hiding_behind_signed_reference_is_rejected(self):
+        # The embedded spec is swapped to unsigned while the signed spec is
+        # supplied as the reference and the spec_sha256 still names the signed
+        # spec; trusting only one of the two would accept the mismatch.
+        _signed, status = self._status(legacy_unsigned(2, 2, 0, 0))
+        signed = mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)
+        self.rejected('status', status, spec=signed, raw_sha256=_fake_hash())
+
+
+class ManifestIdentityRequiredTest(_FaultMixin):
+    """M5: a build manifest always carries the complete proof identity triple."""
+
+    def _manifest(self, spec):
+        return {'source_sha256': _fake_hash('c'), 'raw_sha256': _fake_hash(),
+                'spec_sha256': spec.spec_sha256(), 'spec_version': 1, 'spec': spec.obj(),
+                'entry': '/x/ps/Bit0/End2End.lean', 'roots': ['/x/ps'],
+                'audit_theorem': 'AffinityEngine.Bit0.End2End.mac', 'status': 'generated'}
+
+    def test_identity_cannot_be_deleted_field_by_field_or_wholly(self):
+        spec = mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)
+        for field in ('raw_sha256', 'spec_sha256', 'spec_version'):
+            bad = self._manifest(spec)
+            bad.pop(field)
+            self.rejected('build-manifest', bad)
+        empty = self._manifest(spec)
+        for field in ('raw_sha256', 'spec_sha256', 'spec_version'):
+            empty.pop(field)
+        self.rejected('build-manifest', empty)
+
+    def test_embedded_spec_must_agree_with_referenced(self):
+        spec = mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)
+        manifest = self._manifest(spec)
+        other = legacy_unsigned(2, 2, 0, 0)
+        bad = dict(manifest, spec=other.obj())
+        self.rejected('build-manifest', bad, spec=spec)
+        self.accepted('build-manifest', manifest, spec=spec)
+
+
+class RowAliasesGeometryTest(_FaultMixin):
+    """M5/R2: sparse search rows are legal; only the subset relation is enforced."""
+
+    @staticmethod
+    def _entry(row, sign=0, reference_sign=0, bits=(2, 3), aliases=()):
+        return {'row': row, 'sign': sign, 'reference_sign': reference_sign,
+                'reference_bits': list(bits), 'aliases': [list(a) for a in aliases]}
+
+    def test_sparse_and_complete_subsets_are_accepted(self):
+        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        self.accepted('row-aliases', [self._entry(0)], spec=spec, model='simple')
+        self.accepted('row-aliases', [self._entry(0), self._entry(1)], spec=spec, model='simple')
+
+    def test_out_of_geometry_row_is_rejected(self):
+        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        self.rejected('row-aliases', [self._entry(5)], spec=spec, model='simple')
+
+    def test_unsorted_or_duplicate_rows_are_rejected(self):
+        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        self.rejected('row-aliases', [self._entry(1), self._entry(0)], spec=spec, model='simple')
+        self.rejected('row-aliases', [self._entry(0), self._entry(0)], spec=spec, model='simple')
+
+    def test_complete_requires_every_geometry_row(self):
+        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        self.rejected('row-aliases', [self._entry(0)], spec=spec, model='simple', complete=True)
+        self.accepted('row-aliases', [self._entry(0), self._entry(1)],
+                      spec=spec, model='simple', complete=True)
+
+    def test_literal_reference_sign_is_accepted(self):
+        # A signed correction row's reference_sign is a control *literal* (not a
+        # 0/1 bit); the schema must accept the real producer value.
+        self.accepted('row-aliases', [self._entry(0, sign=10, reference_sign=10)])
 
 
 class WordMappingTest(_FaultMixin):
