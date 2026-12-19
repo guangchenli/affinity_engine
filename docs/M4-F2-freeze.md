@@ -84,7 +84,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | --- | --- |
 | `tests/schema/validator.py` | `43fb87abe1f620bd0564772ecac21ed2722a464132d3e6d00762a788257743d8` |
 | `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `a8ba18abb7eb5954154d1a0ff57db5a463c74310ea3d88e4ec714157549429d0` |
-| `search/lean_build_graph.py`（修订：公理白名单） | `ed59060f33141a8245f9426ccef05a6f840030184d93a941993c4a48c666f172` |
+| `search/lean_build_graph.py`（修订：公理白名单） | `3acd845027fe2d8dcda8f64ef200301f845cccd7d7e39423c16d8b3326c4fd5c` |
 | `tests/differential/test_contract_faults.py`（F2 变异夹具） | `5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
