@@ -34,9 +34,63 @@ DEFAULT_AXIOM_POLICY={
     'core_axioms':['propext','Classical.choice','Quot.sound'],
     'native_decide_approved':True,
     'native_decide_axiom_pattern':r'^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\._native\.native_decide\.ax_[0-9]+_[0-9]+$',
+    'native_decide_provenance_required':True,
     'forbidden_axioms':['sorryAx'],
     'reject_all_other':True,
 }
+
+# The name-only ``native_decide`` whitelist cannot tell a stub emitted by Lean's
+# trusted native evaluator from a hand-written axiom that borrows the same name
+# (the re-audit's B3).  As *source evidence* we introspect the compiled
+# environment: for every approval-candidate ``<decl>._native.native_decide.ax_*``
+# the parent ``<decl>`` must be a real declaration that (a) is not itself an
+# axiom, (b) whose proof value actually references the stub, and (c) the stub
+# must have the shape the native evaluator emits -- a closed ``decide _ = true``
+# Bool equation.  A matching name with no such parent/proof is refused.  (This
+# is a strong, reviewer-auditable origin test; the residual inability to tell a
+# perfect hand-crafted mimic from a genuine stub is documented in
+# docs/M4-audit-native-decide-policy.md.)
+NATIVE_PROVENANCE_PROGRAM=r'''
+open Lean Elab Command
+
+def aeDeclOfNativeStub? (n : Name) : Option Name :=
+  match n with
+  | .str (.str (.str decl "_native") "native_decide") ax =>
+    if ax.startsWith "ax_" then some decl else none
+  | _ => none
+
+def aeCheckNativeProvenance (env : Environment) (axName : Name) : CommandElabM String := do
+  try
+    let some declName := aeDeclOfNativeStub? axName | return "fail:not-a-native-stub"
+    let some axCI := env.find? axName | return "fail:axiom-not-found"
+    if !(match axCI with | .axiomInfo _ => true | _ => false) then
+      return "fail:not-an-axiom"
+    -- The named parent must be a real declaration with a proof value (genuine
+    -- ``native_decide`` proofs live inside the enclosing theorem/def; an axiom
+    -- has no value), and that proof must actually use the stub.
+    let some declCI := env.find? declName | return s!"fail:parent-{declName}-missing"
+    let some parentVal := declCI.value? (allowOpaque := true)
+      | return s!"fail:parent-{declName}-has-no-value"
+    unless parentVal.getUsedConstants.contains axName do
+      return s!"fail:parent-{declName}-does-not-use-axiom"
+    -- And the stub must have the shape the native evaluator emits: a closed
+    -- ``decide _ = true`` Bool equation (never a bare arbitrary proposition).
+    match axCI.type with
+    | .app (.app (.app (.const ``Eq _) (.const ``Bool _)) e) (.const ``Bool.true _) =>
+      match e with
+      | .app (.app (.const ``Decidable.decide _) _) _ => return "ok"
+      | _ => return "fail:body-not-decide"
+    | _ => return "fail:type-not-bool-eq-true"
+  catch _ => return "fail:exception"
+
+def aeScanNativeProvenance : CommandElabM Unit := do
+  let env ← getEnv
+  for (name, _) in env.constants.toList do
+    if (aeDeclOfNativeStub? name).isSome then
+      let r ← aeCheckNativeProvenance env name
+      logInfo m!"NATIVE_PROVENANCE {name} {r}"
+'''
+PROVENANCE_LINE=re.compile(r'NATIVE_PROVENANCE\s+(\S+)\s+(\S+)')
 
 def default_policy_path():
     return Path(__file__).resolve().parent.parent/'schemas'/'axiom-policy.json'
@@ -96,6 +150,30 @@ def classify_axioms(axioms,policy):
     """``(approved, violations)`` for an iterable of axiom names."""
     violations=sorted(a for a in axioms if not approved_axiom(a,policy))
     return sorted(axioms),violations
+
+def native_pattern_axioms(axioms,policy):
+    """The names inside the ``native_decide`` approval pattern (provenance candidates)."""
+    if not (policy.get('native_decide_approved') and policy.get('native_decide_axiom_pattern')):
+        return []
+    pat=policy['native_decide_axiom_pattern']
+    return sorted(a for a in axioms if re.match(pat,a))
+
+def parse_native_provenance(text):
+    """Map each ``NATIVE_PROVENANCE <name> <verdict>`` line to its verdict."""
+    return {name:verdict for name,verdict in PROVENANCE_LINE.findall(text)}
+
+def native_provenance_verdict(name,report):
+    """The provenance verdict for ``name`` from a scan report.
+
+    The introspection enumerates *environment* constants, whose names may carry
+    a ``_private.<module>.<idx>.`` prefix that ``#print axioms`` erases, so a
+    verdict matches when its name equals ``name`` or ends with ``.<name>`` on a
+    component boundary.
+    """
+    for scanned,verdict in report.items():
+        if scanned==name or scanned.endswith('.'+name):
+            return verdict
+    return 'missing'
 
 def parse_axiom_report(text):
     """Parse the ``#print axioms`` output of the audit module.
@@ -214,8 +292,14 @@ def main():
             except subprocess.TimeoutExpired:rc=124
         err=bool(BAD.search(log.read_text(errors='replace')))
         ok=rc==0 and not err and (not artifact or artifact.exists())
+        # Record the *content* of the compiled olean, not merely its existence:
+        # the whole-word aggregate reuses these oleans and must be able to prove
+        # it is importing exactly the object this independent audit validated
+        # (a swapped or stale olean with the same path is otherwise invisible).
+        olean_sha256=info(artifact) if artifact and artifact.exists() else None
         return dict(status='pass' if ok else 'failed',seconds=round(monotonic()-t,3),
-                    returncode=rc,log=str(log),source_sha256=info(src))
+                    returncode=rc,log=str(log),source_sha256=info(src),
+                    olean_sha256=olean_sha256)
     def record(audited=False,extra=None):
         tmp=a.logs/'index.tmp'
         doc=dict(entry=entry,proof_artifacts=ran,blocked=blocked,
@@ -248,13 +332,19 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_.]+',a.audit):
         p.error('audit must be a fully qualified theorem name')
     src=a.roots[0]/'AuditGenerated.lean'
-    src.write_text(f'import {entry}\n#check {a.audit}\n#print axioms {a.audit}\n')
+    # The audit module also carries the native-stub provenance introspection: it
+    # prints one ``NATIVE_PROVENANCE <name> <verdict>`` line per approval-candidate
+    # stub so the trust boundary can be tied to a real ``native_decide`` origin.
+    src.write_text(f'import {entry}\nimport Lean\n#check {a.audit}\n'
+                   f'#print axioms {a.audit}\n{NATIVE_PROVENANCE_PROGRAM}\n'
+                   f'run_cmd aeScanNativeProvenance\n')
     result=build('AuditGenerated',src,None)
     ran['audit']=result
     policy=load_axiom_policy()
     policy_summary={k:policy[k] for k in
                     ('policy_version','core_axioms','native_decide_approved',
-                     'native_decide_axiom_pattern','forbidden_axioms')
+                     'native_decide_axiom_pattern','native_decide_provenance_required',
+                     'forbidden_axioms')
                     if k in policy}
     if policy.get('_sha256'):policy_summary['sha256']=policy['_sha256']
     extra=dict(audit_theorem=a.audit,axiom_policy=policy_summary,
@@ -273,6 +363,19 @@ def main():
             extra['audit_theorem_type']=type_text
             if name!=a.audit and not a.audit.endswith('.'+name):
                 violations=sorted(set(violations)|{f'reported theorem {name!r} != {a.audit!r}'})
+            # A name inside the native_decide pattern is only approved when the
+            # Lean introspection proved its origin (a real parent declaration
+            # whose proof uses the stub for its own ``decide`` proposition).
+            candidates=native_pattern_axioms(axioms,policy)
+            if candidates or policy.get('native_decide_provenance_required'):
+                prov=parse_native_provenance(log)
+                policy_summary['native_provenance']={n:native_provenance_verdict(n,prov) for n in candidates}
+                if policy.get('native_decide_provenance_required'):
+                    for n in candidates:
+                        verdict=native_provenance_verdict(n,prov)
+                        if verdict!='ok':
+                            violations=sorted(set(violations)|
+                                             {f'native_decide stub {n} has no verified origin ({verdict})'})
             if violations:
                 result['status']='failed'
                 extra['axiom_violations']=violations

@@ -102,8 +102,17 @@ def bind_imported_sources(run_dir, prefix, per, meta, audit):
     model, swap, math_sign_rows = meta
     ar = run_dir / 'search' / 'frontier' / 'augmented.aig'
     ir = run_dir / 'proof-source' / prefix / 'arithmetic-rows.json'
-    if not ar.is_file() or not ir.is_file():
-        return  # no saved search evidence to bind against; the Lean equation still binds
+    # The saved search evidence is *mandatory*: it is the only non-editable input
+    # from which the requested specification deterministically regenerates the
+    # audited spec modules.  A missing ``augmented.aig``/``arithmetic-rows.json``
+    # must refuse the certificate rather than silently fall back to the shared
+    # imported ``FreshWord``/``FreshRow`` definitions (the re-audit's B1/B).
+    if not ar.is_file():
+        raise SystemExit(f'{prefix}: the saved search evidence augmented.aig is missing; '
+                         f'refusing to bind the imported proof to the requested word spec')
+    if not ir.is_file():
+        raise SystemExit(f'{prefix}: the saved search evidence arithmetic-rows.json is missing; '
+                         f'refusing to bind the imported proof to the requested word spec')
     tmp = Path(tempfile.mkdtemp(prefix='ae-regen-', dir='/tmp'))
     try:
         d = mp.prefixed_dir(tmp, prefix)
@@ -121,10 +130,23 @@ def bind_imported_sources(run_dir, prefix, per, meta, audit):
                   '--product-bit', str(per.result_bit), '--model', model,
                   '--module-prefix', prefix] + (['--swap-operands'] if swap else []),
                  prefix, 'the generated specification module')
+        # The *on-disk* audited spec modules are the immutable reference: the
+        # requested spec must regenerate them byte for byte.  Comparing against
+        # the on-disk proof sources (not only the editable audit-index hashes)
+        # means an attacker who synchronises ``status``/manifest/index JSON and
+        # deletes the search evidence cannot re-point an old proof at a new
+        # specification (the re-audit's B1/B ``regen`` variant).
+        on_disk = mp.prefixed_dir(run_dir / 'proof-source' / 'rows', prefix)
         modules = ['FreshWord'] + [p.stem for p in sorted(d.glob('FreshRow*.lean'))] + ['InputSpec']
         artifacts = audit.get('proof_artifacts', {})
         for name in modules:
             digest = hashlib.sha256((d / f'{name}.lean').read_bytes()).hexdigest()
+            disk = on_disk / f'{name}.lean'
+            if not disk.is_file():
+                raise SystemExit(f'{prefix}: the audited spec module source {disk} is missing')
+            if hashlib.sha256(disk.read_bytes()).hexdigest() != digest:
+                raise SystemExit(f'{prefix}: the on-disk audited {name} source was built for a '
+                                 f'different specification than the requested word spec')
             key = f'{prefix}.{name}'
             if key not in artifacts:
                 raise SystemExit(f'{prefix}: the audit index does not cover the spec module {name}')
@@ -158,6 +180,30 @@ def generate_request_spec(out_root, ref, per, model, swap):
         cmd.append('--swap-operands')
     _emitter(cmd, ref, 'the requested-spec reference module')
     return f'ReqSpec.{ref}.ReqInputSpec'
+
+
+def generate_request_source(out_root, aig):
+    """Emit a Lean module whose opaque ``source`` is the *requested* raw AIG.
+
+    The imported ``WeightedChain.source`` is the raw circuit the per-bit proof
+    was audited against.  The aggregate states its theorem about this freshly
+    embedded requested circuit, and proves (``reqSourceEq``, by ``aigEq`` +
+    ``aigEq_sound`` + ``native_decide``) that it is the *same* ``Aig`` as the
+    imported source.  Editing an internal gate of the requested AIG therefore
+    makes the ``native_decide`` equation false and the kernel audit fails, so an
+    aggregate can no longer be attributed to a circuit the proof never saw (the
+    re-audit's B1/A).  The bytes live in a sidecar hex file next to the module.
+    """
+    hex_path = out_root / 'ReqSource.hex'
+    hex_path.write_text(aig.read_bytes().hex())
+    dest = out_root / 'ReqSource.lean'
+    dest.write_text(
+        'import PacSat.Aiger\n'
+        'open PacSat\n'
+        'namespace AffinityEngine.ReqSource\n'
+        f'opaque source : Aig := fromFile (include_str "{hex_path}") #[] #[]\n'
+        'end AffinityEngine.ReqSource\n')
+    return 'ReqSource'
 
 
 def verify_bit_evidence(run_dir, prefix, per, raw_sha, meta):
@@ -237,6 +283,15 @@ def verify_bit_evidence(run_dir, prefix, per, raw_sha, meta):
     olean = run_dir / 'oleans' / Path(*entry_module.split('.')).with_suffix('.olean')
     if not olean.is_file():
         raise SystemExit(f'{prefix}: the audited olean {olean} is missing')
+    # Existence is not enough: the imported olean must be the *content* the
+    # independent audit compiled, so a swapped/stale olean at the same path is
+    # refused.  The audit index records the compiled object's sha256.
+    recorded_olean = artifact.get('olean_sha256')
+    if not recorded_olean:
+        raise SystemExit(f'{prefix}: the audit index did not record the compiled olean hash; '
+                         f'the certificate predates olean-content binding')
+    if hashlib.sha256(olean.read_bytes()).hexdigest() != recorded_olean:
+        raise SystemExit(f'{prefix}: the compiled olean on disk is not the one the audit index recorded')
     bind_imported_sources(run_dir, prefix, per, meta, audit)
     return manifest_path, manifest
 
@@ -614,9 +669,15 @@ def main():
     # layout/model) cannot be proved and the kernel audit fails.
     req_module = generate_request_spec(a.out, ref, spec.per_bit(entries[0].result_bit),
                                        model, swap)
+    # Bind the requested *raw circuit* to the imported proof at the Lean level:
+    # ``ReqSource.source`` is the requested AIG freshly embedded here, and the
+    # aggregate proves (kernel-checked ``native_decide`` on the structural
+    # ``aigEq``) that it is the very circuit the per-bit proofs denote.  This is
+    # a content equation, not a comparison of editable JSON hash fields.
+    req_source_module = generate_request_source(a.out, a.aig)
     ref_leaf = 'ReqInputSpec'
     imports = '\n'.join([f'import {b["module_prefix"]}.End2End' for b in bits]
-                        + [f'import {req_module}'])
+                        + [f'import {req_module}', f'import {req_source_module}'])
     plits = ', '.join(str(b['literal']) for b in bits)
     if signed:
         recoder, _ = operand_roles(spec.base, swap)
@@ -654,7 +715,8 @@ def main():
         # ``k`` once positions ``0..k-1`` are rewritten.
         rewrites = '\n  '.join(f'nth_rewrite 1 [{n} i]' for n in names)
         body = f'''theorem {theorem} (i : Nat → Bool) :
-    outputWord source poLits i = ({rhs}) % 2^{width} := by
+    outputWord reqSource poLits i = ({rhs}) % 2^{width} := by
+  rw [reqSourceEq]
   rw [outputWord]
   simp only [poLits, List.map_cons, List.map_nil]
   {rewrites}
@@ -664,10 +726,11 @@ def main():
 '''
     else:
         conj = ' ∧\n'.join(
-            f'    (source.denote i {b["literal"]} = decide ((({rhs}) / 2^{b["result_bit"]}) % 2 = 1))'
+            f'    (reqSource.denote i {b["literal"]} = decide ((({rhs}) / 2^{b["result_bit"]}) % 2 = 1))'
             for b in bits)
         body = f'''theorem conjunction (i : Nat → Bool) :
 {conj} := by
+  rw [reqSourceEq]
   exact {conjunction_proof(names, "i")}
 
 #print axioms conjunction
@@ -681,7 +744,11 @@ namespace {namespace}
 set_option maxRecDepth 60000
 
 abbrev source := AffinityEngine.{ref}.WeightedChain.source
+abbrev reqSource := ReqSource.source
 def poLits : List Nat := [{plits}]
+
+-- The requested raw AIG must be the imported proof's circuit, proved in Lean.
+theorem reqSourceEq : reqSource = source := aigEq_sound (by native_decide)
 
 {refeqs}{bittheorems}
 {body}

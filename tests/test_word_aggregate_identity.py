@@ -57,14 +57,17 @@ class AggregateBindingTest(unittest.TestCase):
         shutil.rmtree(self.base, ignore_errors=True)
 
     def build_tree(self, requested, *, status_spec=None, hash_of=None,
-                   name='runs', tamper_manifest=False, audited=True):
+                   name='runs', tamper_manifest=False, audited=True,
+                   evidence=False, arithmetic_rows=True):
         """Synthesise a per-bit run tree with a (possibly inconsistent) binding.
 
         ``requested`` is the WordSpec the aggregate is asked for; ``status_spec``
         is the specification actually saved in each ``status.json`` and ``hash_of``
         is the specification whose hash is written into the status hash fields
         (the audit's counterexample keeps ``status_spec`` signed but writes the
-        new unsigned hash).
+        new unsigned hash).  ``evidence`` controls whether the mandatory search
+        evidence files exist (the W10 fix makes a missing ``augmented.aig`` or
+        ``arithmetic-rows.json`` a hard failure instead of a silent fallback).
         """
         runs = self.base / name
         status_spec = status_spec or requested
@@ -84,7 +87,15 @@ class AggregateBindingTest(unittest.TestCase):
             entry.write_text(f'-- synthetic Bit{k}\n')
             module = f'Bit{k}.End2End'
             (rd / 'oleans' / f'Bit{k}').mkdir(parents=True)
-            (rd / 'oleans' / f'Bit{k}' / 'End2End.olean').write_bytes(b'olean')
+            olean_bytes = b'olean'
+            (rd / 'oleans' / f'Bit{k}' / 'End2End.olean').write_bytes(olean_bytes)
+            # Search evidence (mandatory since W10): the saved augmented graph
+            # and the reconstructed arithmetic rows the requested spec must
+            # regenerate the audited spec modules from.
+            if evidence:
+                (rd / 'search' / 'frontier' / 'augmented.aig').write_bytes(b'augmented')
+                if arithmetic_rows:
+                    (rd / 'proof-source' / f'Bit{k}' / 'arithmetic-rows.json').write_text('[]')
             theorem = f'AffinityEngine.Bit{k}.End2End.mac'
             manifest = {
                 'source_sha256': self.raw, 'raw_sha256': self.raw,
@@ -102,7 +113,8 @@ class AggregateBindingTest(unittest.TestCase):
                      'independently_audited': audited,
                      'proof_artifacts': {module: {
                          'status': 'pass', 'returncode': 0,
-                         'source_sha256': hashlib.sha256(entry.read_bytes()).hexdigest()}}}
+                         'source_sha256': hashlib.sha256(entry.read_bytes()).hexdigest(),
+                         'olean_sha256': hashlib.sha256(olean_bytes).hexdigest()}}}
             (rd / 'lean-audit').mkdir()
             (rd / 'lean-audit' / 'index.json').write_text(json.dumps(index))
             status = {'lean_end_to_end': 'audited', 'raw_sha256': self.raw,
@@ -122,11 +134,39 @@ class AggregateBindingTest(unittest.TestCase):
              str(spec_path), '--runs', str(runs), '--out', str(out)],
             cwd=str(REPO), capture_output=True, text=True)
 
-    def test_consistent_tree_is_accepted(self):
+    def test_tree_without_search_evidence_is_rejected(self):
+        # W10: the saved search evidence is mandatory.  A synthetic tree that
+        # carries no ``augmented.aig`` can no longer silently fall back to the
+        # shared imported ``FreshWord``/``FreshRow`` definitions (re-audit B1/B).
         runs = self.build_tree(self.old)
         proc = self.emit(runs, self.old, self.base / 'agg')
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1200:])
-        self.assertTrue((self.base / 'agg' / 'word-aggregate-manifest.json').is_file())
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('augmented.aig is missing', proc.stderr + proc.stdout)
+
+    def test_missing_arithmetic_rows_is_rejected(self):
+        runs = self.build_tree(self.old, evidence=True, arithmetic_rows=False)
+        proc = self.emit(runs, self.old, self.base / 'agg')
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('arithmetic-rows.json is missing', proc.stderr + proc.stdout)
+
+    def test_swapped_olean_is_rejected(self):
+        # W10: the imported olean must be the *content* the audit compiled; a
+        # different object at the same path (the re-audit's olean swap) fails.
+        runs = self.build_tree(self.old)
+        (runs / 'Bit0' / 'oleans' / 'Bit0' / 'End2End.olean').write_bytes(b'tampered-olean')
+        proc = self.emit(runs, self.old, self.base / 'agg')
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('compiled olean on disk is not the one', proc.stderr + proc.stdout)
+
+    def test_missing_olean_hash_is_rejected(self):
+        runs = self.build_tree(self.old)
+        index = runs / 'Bit0' / 'lean-audit' / 'index.json'
+        doc = json.loads(index.read_text())
+        del doc['proof_artifacts']['Bit0.End2End']['olean_sha256']
+        index.write_text(json.dumps(doc))
+        proc = self.emit(runs, self.old, self.base / 'agg')
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('did not record the compiled olean hash', proc.stderr + proc.stdout)
 
     def test_tampered_hash_cannot_repoint_an_old_certificate(self):
         # The audit's exact counterexample: keep the saved signed-C spec and only

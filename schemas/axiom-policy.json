@@ -5,7 +5,8 @@
   "core_axioms": ["propext", "Classical.choice", "Quot.sound"],
   "native_decide_approved": true,
   "native_decide_axiom_pattern": "^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*\\._native\\.native_decide\\.ax_[0-9]+_[0-9]+$",
+  "native_decide_provenance_required": true,
   "forbidden_axioms": ["sorryAx"],
-  "native_decide_trust": "Approved trust boundary: axioms emitted by Lean's native_decide elaborator (names of the form <decl>._native.native_decide.<suffix>). native_decide replaces kernel reduction of a closed Boolean/decidable proposition by a compiled evaluator; its correctness is trusted like the toolchain, not proved in the kernel. This boundary was explicitly approved for M4 (see docs/M4-audit-native-decide-policy.md). Extending it is a change to this file.",
+  "native_decide_trust": "Approved trust boundary: axioms emitted by Lean's native_decide elaborator (names of the form <decl>._native.native_decide.<suffix>). native_decide replaces kernel reduction of a closed Boolean/decidable proposition by a compiled evaluator; its correctness is trusted like the toolchain, not proved in the kernel. This boundary was explicitly approved for M4 (see docs/M4-audit-native-decide-policy.md). A matching name alone is no longer sufficient: native_decide_provenance_required makes the auditor prove the origin of every pattern-matched stub by environment introspection (the named parent must be a real non-axiom declaration whose proof value uses the stub, and the stub must have the closed decide-eq-true shape the native evaluator emits). Extending or relaxing this boundary is a change to this file.",
   "reject_all_other": true
 }
