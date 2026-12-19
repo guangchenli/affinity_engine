@@ -1,6 +1,6 @@
 # M4 第三次复审报告（codex / gpt-6.3-astra）
 
-> 独立复审（review-only）。复审 HEAD （W7/W8/W9 合并后）。
+> 独立复审（review-only）。复审 HEAD d4cb4cc（W7/W8/W9 合并后）。
 > 结论：**仍不签收**；10 Fixed / 7 Partially / 0 Not fixed；**B1、B3 两个 Blocker 仍有可复现反例**。
 
 原样附下（未编辑）：
