@@ -62,13 +62,15 @@ def _full_unsigned_sparse_case(directory):
 
 
 class TerminalCarryEmittedProofTest(unittest.TestCase):
-    """The emitted carry step uses the shared digit lemma, not a bare ``omega``."""
+    """The emitted carry step reads the digit off when ``omega`` cannot close."""
 
-    def test_emitter_uses_total_mapidx_digit(self):
+    def test_emitter_selects_digit_lemma_for_repeated_word(self):
         source = (SEARCH / 'emit_terminal_bound.py').read_text()
         self.assertIn('total_mapIdx_digit', source)
-        # The fragile ``omega`` after unfolding ``total``/``weightAt`` is gone.
-        self.assertNotIn('simp only [wordTerms,total,weightAt', source)
+        # The digit lemma is guarded to the repeated-literal (fixed/sparse)
+        # case; the byte-compatible ``omega`` tail stays for distinct words.
+        self.assertIn('len(set(word))==len(word)', source)
+        self.assertIn('have A (b : Bool) : bitN b ≤ 1', source)
 
 
 @unittest.skipUnless(ENABLED, 'set AE_M4_W5_TERMINAL=1 to run the certified terminal audit')

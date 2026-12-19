@@ -99,10 +99,29 @@ theorem closedFromCarry (i : Nat → Bool)
     total G i wordTerms / {1<<d} % 2 := by omega
   norm_num only [Nat.reducePow] at m
   rw [m]
-  have hlen : {d} < ({r['word']} : List Nat).length := by decide
+'''
+    # Legacy unsigned text must stay byte-identical (M3 compatibility).  The
+    # original ending unfolds ``total``/``weightAt`` and hands the residual
+    # arithmetic to ``omega``.  That only fails when the reference word reuses
+    # one literal at several positions (fixed/sparse constant-folded top bits),
+    # where the residual goal has a non-linear ``bitN`` atom ``omega`` cannot
+    # discharge; there the shared digit lemma reads the bit off directly.  Keep
+    # the ``omega`` tail whenever the word literals are distinct.
+    word=r['word']
+    if len(set(word))==len(word):
+        S+='''  have A (b : Bool) : bitN b ≤ 1 := by cases b <;> decide
+  simp only [wordTerms,total,weightAt,Nat.reducePow,Nat.add_zero,one_mul]
+'''
+        for j,l in wc:
+            S+=f'  have h{j} := A (G.denote i {l})\n'
+        S+='''  omega
+'''
+    else:
+        S+=f'''  have hlen : {d} < ({r['word']} : List Nat).length := by decide
   have h := AffinityEngine.WeightedTraceGeneric.total_mapIdx_digit G i ({r['word']} : List Nat) {d} hlen
   simpa [wordTerms, List.mapIdx_cons] using h
-#print axioms closedFromCarry
+'''
+    S+=f'''#print axioms closedFromCarry
 end {mod}
 '''
     a.out.write_text(S)
