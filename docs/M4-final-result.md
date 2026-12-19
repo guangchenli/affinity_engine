@@ -59,7 +59,7 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 - **G2 signed MAC 证书**：simple/radix2/4/8、mixed/swap、signed C、宽结果，LRAT + 独立 Lean 审计。
 - **G3 M2 清偿**：fixed/sparse×各模型×MAC 代表例审计；keep/compact、符号常量、C 固定位。
 - **G4 条件组合**：signed `multAssuming`/`macAssuming` 引用原始 A/B/C；符号位 assume 0/1；C 普通位与符号位 assume；mixed swap（`swap_operands=True`）；无 good 有反例且 good 可满足；错误假设非一律失败；prefix/resume 拒绝。`AE_SIGNED_ASSUME=1` 下 `tests.test_conditional_end_to_end` 全绿。
-- **G5 整字/acc**：signed/fixed word 与 wordMac、全 W 位含最高进位、partial 仅 `conjunction`、错误映射拒绝。`AE_WORD_E2E=1` → 7 tests OK；12 例 signed/fixed 整字全部 `independently_audited`、blocked 0。
+- **G5 整字/acc**：signed/fixed word 与 wordMac、全 W 位含最高进位、partial 仅 `conjunction`、错误映射拒绝。`AE_WORD_E2E=1` → 7 tests OK；6 例 signed/fixed **full word** 全部 `independently_audited`（`word`×3 / `wordMac`×3），partial 类以代表性一例证 `conjunction`（A4 早前已验证全部 partial 类型）；blocked 0。
 - **G6 集成回归**：旧 unsigned l1/l2 不变（唯 `simple-area-p8:po0` 为 fast 180s 预算 wart，full 预算下 audited，非回归）；M3 E 高位 **16-bit PO31 / 32-bit PO63 均 audited**；legacy unsigned Lean 文本 13/13 文件字节一致。
 - **G7 F2**：见 [F2 冻结记录](M4-F2-freeze.md)；schema+语义套件、`AE_F2_REPLAY` 干净重放 6/6（含 signed-MAC）、未知版本拒绝。
 - **G8 基线**：`tests/baseline_summary.json`（candidate）—— 分母 **339**，`counts closed=59 / terminal=2 / budget=2 / search=1`，`proof_outcome audited=35`，**blocked 0**；搜索表（no-cert）与审计表分开，预算/环境回读齐全。
