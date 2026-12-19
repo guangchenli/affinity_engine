@@ -1322,7 +1322,8 @@
     "pythonpath": "search:.",
     "ram_kib": 31810628,
     "source_sha": "2dcd60a2ab83ff6ea5998900a46e73aee42d146c",
-    "source_sha_note": "environment.source_sha=2dcd60a is the literal HEAD recorded by regression.environment_info() when this candidate summary was generated; the D3 merge tip is 7857071 and the D2 measurement base is bd14b05. No core search code differs between 2dcd60a and 7857071 (both are the D3 branch before merge into main); the earlier report prose citing bd14b05 was the D2 base and is fixed.",
+    "source_sha_role": "literal git HEAD of the generation worktree, recorded verbatim by regression.environment_info() (git rev-parse HEAD); it is not a claim about the reviewed/current revision",
+    "source_sha_note": "M6: environment.source_sha=2dcd60a is the literal git HEAD that regression.environment_info() recorded when this *candidate* summary was generated in the m4-contract worktree (the D3-branch merge base); it is NOT the reviewed HEAD and NOT a claim that the code under review lives at 2dcd60a. The D3 merge tip is 7857071 and the D2 measurement base is bd14b05. Because this candidate was generated on a worktree whose HEAD literally was 2dcd60a, no value here can be called the 'measured revision' of the reviewed tree; the candidate's behaviour identity is carried by the per-case meta (model/budget/hashes). Any re-measurement must re-record the HEAD of its own worktree rather than trust this field.",
     "threads": {
       "MKL_NUM_THREADS": null,
       "OMP_NUM_THREADS": null,

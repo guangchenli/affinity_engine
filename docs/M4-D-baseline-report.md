@@ -225,26 +225,36 @@ full/hard budgets.
 ### Budget / environment readback
 
 Every candidate record carries `meta` (bit, model, cert_mode, conflicts,
-solver_seconds, recovery_rounds, jobs, cpus, `budget_source`, search_seconds,
-lean_seconds).  The seconds come from the child (`status.steps` and the Lean
-`proof_artifacts`, or the per-bit `word-report.json`); `budget_source` records
-where the cpu/thread budget came from: `report` for a word case (read back from
-the child's `word-report.json` budget block), `status` when a status reports its
-own budget, and `requested` when the single-bit entry point records nothing (so
-the harness's requested `--cpus`/`--jobs` is kept, *labelled* as requested rather
-than presented as a child read-back).  The candidate document carries the
-`environment` block (source SHA, python/cadical/lean, cpu_count, RAM, thread
-counts).
+solver_seconds, recovery_rounds, jobs, cpus, `budget_source`,
+`budget_requested_fields`, search_seconds, lean_seconds).  The seconds come from
+the child (`status.steps` and the Lean `proof_artifacts`, or the per-bit
+`word-report.json`); `budget_source` records where the cpu/thread budget came
+from: `report` for a word case whose `word-report.json` budget block carried both
+`cpus` and `jobs`, `status` when a status reports its own budget, and
+`report+requested` / `status+requested` when a cpu/thread field was *not* read
+back.  The single-bit entry point records neither cpu nor jobs, and
+`search/run_word.py`'s budget block omits `jobs`, so the harness's requested
+`--cpus`/`--jobs` is kept only where it could not be read back and is *labelled*
+as requested (listed in `budget_requested_fields`) rather than presented as a
+child read-back.  The candidate document carries the `environment` block (source
+SHA, python/cadical/lean, cpu_count, RAM, thread counts).
 
 The evidence table commands above each carry the `--cpus` that the recorded
 metadata used (22 audited cases at `--cpus 4`, 13 at `--cpus 1`), so the table can
 be replayed under the recorded budget rather than a uniform `--cpus 2`.
 
-> **Hand-off to W7.** `search/run_word.py:57-64` (`aggregate_word`) does not pass
-> the aggregate `--lean-seconds` through to the aggregate `lean_build_graph.py`
-> invocation, so the aggregate audit falls back to its default instead of the
-> requested budget.  `search/*` is owned by W7, so this is recorded here and
-> transferred to W7 rather than fixed on this line.
+> **Hand-off to W10.** `search/run_word.py:57-64` (`aggregate_word`) does not pass
+> the aggregate `--seconds`/`--lean-seconds` through to the aggregate
+> `lean_build_graph.py` invocation, so the aggregate audit falls back to its
+> default instead of the requested budget (the per-bit default is 225s while the
+> aggregate builder default differs).  `search/run_word.py` is owned by W10, so
+> this is recorded here and transferred to W10 rather than fixed on this line.
+
+> **Whitespace hand-off (N2).** `git diff --check 8cd6a8f..HEAD` also reports
+> trailing whitespace on `examples/signed_mac/manifest.csv:1-5`.  That corpus
+> manifest is outside the W11 file scope (`examples/`), so it is recorded here as
+> a hand-off rather than fixed on this line; the other W11 report item,
+> `search/emit_cofactor_transfer.py:314`, was cleaned in this line.
 
 ## G6/G8 evidence table (rebuilt, W4)
 

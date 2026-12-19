@@ -311,7 +311,7 @@ def _signed_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix
     """The signed conditional top: ``multAssuming``/``macAssuming`` with the
     *original* signed value ``S_a*S_b + S_c`` as the RHS.
 
-    Reuses the generated cofactor ``InputSpec.resultNat_spec`` (``resultNat = 
+    Reuses the generated cofactor ``InputSpec.resultNat_spec`` (``resultNat =
     toNat((specA*specB+specC)%2^W)``) and transports ``specA/B/C`` onto the original
     operand bit sources via per-``BitSource`` ``wordOf``/sign bridges under ``good``.
     """

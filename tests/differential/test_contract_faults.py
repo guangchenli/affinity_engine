@@ -210,6 +210,7 @@ class SyntheticFaults(_FaultMixin):
                  'audit_theorem': 'AffinityEngine.Bit0.End2End.mult',
                  'audit_theorem_type': 'AffinityEngine.Bit0.End2End.mult : True',
                  'verified_axioms': [], 'axiom_violations': [],
+                 'axiom_policy': V.approved_axiom_policy_summary(),
                  'proof_artifacts': {'Bit0.End2End': {'status': 'pass'},
                                      'audit': {'status': 'pass'}},
                  'blocked': {}, 'independently_audited': True}
@@ -217,6 +218,16 @@ class SyntheticFaults(_FaultMixin):
         bad_index = copy.deepcopy(index)
         bad_index['proof_artifacts']['audit']['status'] = 'failed'
         self.assert_rejected('audit-index', bad_index, 'failed audit', manifest=manifest)
+        # M5.1: a recorded policy whose sha256 is not the approved repository
+        # policy is refused even when the axiom names are approved.
+        for bad_policy in ({**V.approved_axiom_policy_summary(), 'sha256': '0' * 64},
+                           None):
+            tampered = copy.deepcopy(index)
+            if bad_policy is None:
+                tampered.pop('axiom_policy')
+            else:
+                tampered['axiom_policy'] = bad_policy
+            self.assert_rejected('audit-index', tampered, 'policy identity', manifest=manifest)
 
     def test_word_aggregate_manifest_identity(self):
         from word_spec import WordSpec

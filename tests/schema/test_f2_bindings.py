@@ -152,6 +152,16 @@ class ManifestBindingTest(_FaultMixin):
         self.accepted('build-manifest', manifest, status=status)
         self.rejected('build-manifest', dict(manifest, spec_sha256='0' * 64), status=status)
 
+    def test_standalone_zero_identity_is_rejected(self):
+        # M5: an unsigned standalone manifest carries the proof identity copied
+        # from the frontier summary and cannot recompute spec_sha256 on its own;
+        # the all-zero sentinel filled in to satisfy the presence check is not a
+        # produced identity and must be refused.
+        manifest = self._manifest()
+        manifest.pop('spec')
+        self.rejected('build-manifest', dict(manifest, spec_sha256='0' * 64))
+        self.rejected('build-manifest', dict(manifest, raw_sha256='0' * 64))
+
 
 class AuditIndexBindingTest(_FaultMixin):
     def _manifest(self):
@@ -167,6 +177,7 @@ class AuditIndexBindingTest(_FaultMixin):
                  'audit_theorem_type': 'AffinityEngine.Bit0.End2End.mac : True',
                  'verified_axioms': ['propext', 'Classical.choice', 'Quot.sound'],
                  'axiom_violations': [],
+                 'axiom_policy': V.approved_axiom_policy_summary(),
                  'proof_artifacts': {'Bit0.End2End': {'status': 'pass'},
                                      'audit': {'status': 'pass'}},
                  'blocked': {}, 'independently_audited': True}
@@ -194,6 +205,22 @@ class AuditIndexBindingTest(_FaultMixin):
                       self._index(verified_axioms=['AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1']))
         self.rejected('audit-index', self._index(verified_axioms=['sorryAx']))
         self.rejected('audit-index', self._index(axiom_violations=['extraTrust']))
+
+    def test_replaced_policy_sha256_is_rejected(self):
+        # M5.1: the recorded policy identity must name the approved repository
+        # policy; replacing the sha256 with 64 zeroes must not be accepted.
+        self.rejected('audit-index',
+                      self._index(axiom_policy=dict(V.approved_axiom_policy_summary(), sha256='0' * 64)))
+
+    def test_missing_policy_record_is_rejected(self):
+        index = self._index()
+        index.pop('axiom_policy')
+        self.rejected('audit-index', index)
+
+    def test_policy_boundary_field_mismatch_is_rejected(self):
+        self.rejected('audit-index',
+                      self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
+                                                    core_axioms=['extraTrust'])))
 
 
 class AssumedSpecOrderTest(_FaultMixin):
@@ -361,29 +388,57 @@ class ManifestIdentityRequiredTest(_FaultMixin):
 
 
 class RowAliasesGeometryTest(_FaultMixin):
-    """M5/R2: sparse search rows are legal; only the subset relation is enforced."""
+    """M5/R2: sparse *contributing* subsets are legal; geometry is enforced.
+
+    A real search artifact records only the rows that contribute below the
+    selected result bit (``column_peel.frontier_tokens`` emits the rows whose
+    shift is at or below the bit), so a sparse subset is legal only when it still
+    contains every required contributing row.  The row ids must name real
+    geometry rows for *every* model, and a complete geometry must name them all.
+    """
 
     @staticmethod
     def _entry(row, sign=0, reference_sign=0, bits=(2, 3), aliases=()):
         return {'row': row, 'sign': sign, 'reference_sign': reference_sign,
                 'reference_bits': list(bits), 'aliases': [list(a) for a in aliases]}
 
-    def test_sparse_and_complete_subsets_are_accepted(self):
-        spec = fixed_unsigned(2, 3, ['a:1=0'])
+    def test_low_bit_one_row_sparse_subset_is_accepted(self):
+        # R2: a Bit0 search receipt carries only row 0 against its two-row
+        # geometry (required = rows with shift <= 0 = {0}).
+        spec = legacy_unsigned(2, 2, 0, 0)
         self.accepted('row-aliases', [self._entry(0)], spec=spec, model='simple')
-        self.accepted('row-aliases', [self._entry(0), self._entry(1)], spec=spec, model='simple')
 
-    def test_out_of_geometry_row_is_rejected(self):
-        spec = fixed_unsigned(2, 3, ['a:1=0'])
-        self.rejected('row-aliases', [self._entry(5)], spec=spec, model='simple')
+    def test_sparse_subset_with_all_required_rows_is_accepted(self):
+        # Real M1 simple case (result bit 2): the search rows are exactly
+        # [0,1,2,4] (rows 3 and 5 do not contribute below the bit).
+        spec = mac_signed(3, 2, 2, True, True, 2, 0, signed_c=True)
+        self.accepted('row-aliases', [self._entry(j) for j in (0, 1, 2, 4)],
+                      spec=spec, model='simple')
+
+    def test_empty_row_set_with_required_rows_is_rejected(self):
+        # The exact M5 mutation: an empty list must not stand in for a case that
+        # genuinely needs contributing rows.
+        spec = mac_signed(3, 2, 2, True, True, 2, 0, signed_c=True)
+        self.rejected('row-aliases', [], spec=spec, model='simple')
+
+    def test_sparse_subset_missing_a_required_row_is_rejected(self):
+        spec = mac_signed(3, 2, 2, True, True, 2, 0, signed_c=True)
+        self.rejected('row-aliases', [self._entry(j) for j in (0, 1, 2)],
+                      spec=spec, model='simple')
+
+    def test_out_of_geometry_row_is_rejected_for_every_model(self):
+        for model, spec in (('simple', mac_signed(3, 2, 2, True, True, 2, 0, signed_c=True)),
+                            ('radix4', mac_signed(4, 2, 2, True, True, 2, 0, signed_c=True))):
+            with self.subTest(model=model):
+                self.rejected('row-aliases', [self._entry(999)], spec=spec, model=model)
 
     def test_unsorted_or_duplicate_rows_are_rejected(self):
-        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        spec = legacy_unsigned(2, 2, 0, 0)
         self.rejected('row-aliases', [self._entry(1), self._entry(0)], spec=spec, model='simple')
         self.rejected('row-aliases', [self._entry(0), self._entry(0)], spec=spec, model='simple')
 
     def test_complete_requires_every_geometry_row(self):
-        spec = fixed_unsigned(2, 3, ['a:1=0'])
+        spec = legacy_unsigned(2, 2, 0, 0)
         self.rejected('row-aliases', [self._entry(0)], spec=spec, model='simple', complete=True)
         self.accepted('row-aliases', [self._entry(0), self._entry(1)],
                       spec=spec, model='simple', complete=True)
@@ -456,6 +511,82 @@ class WordMappingTest(_FaultMixin):
         bad = copy.deepcopy(self._aggregate())
         bad['spec']['po_map'][0]['result_bit'] = 3
         self.rejected('word-aggregate-manifest', bad, word_spec=self._word_spec())
+
+
+_CADICAL = os.environ.get('CADICAL') or shutil.which('cadical')
+_RESUME_AIG = REPO / 'examples/signed_mac/signed-mac-2x2-c2.aig'
+_RESUME_SPEC = REPO / 'examples/signed_mac/spec-signed-mac-2x2-c2.json'
+
+
+@unittest.skipUnless(_CADICAL and _RESUME_AIG.is_file(),
+                     'the conditional-resume check needs cadical and the signed-MAC corpus')
+class ConditionalResumeIdentityTest(unittest.TestCase):
+    """M6/§6: a resumed conditional run re-checks the cofactor search identity.
+
+    A resumed scenario-B run builds the conditional transfer on the saved
+    cofactor *search* status, so it must re-run the same identity comparison as a
+    fresh run: zeroing ``sha256``/``raw_sha256``/``spec_sha256`` in the saved
+    status is refused before any Lean work, while the genuine status passes the
+    gate.  The gate is exercised with a stub ``PAC_SAT_LEAN_DIR`` (an empty
+    ``PacSat.olean``) so no Lean build is required; the genuine resume is only
+    asserted *not* to be refused for an identity reason.
+    """
+
+    def _env(self):
+        return dict(os.environ, PYTHONPATH=str(REPO / 'search') + os.pathsep + str(REPO),
+                    LEAN=os.environ.get('LEAN', 'lean'))
+
+    def _setup(self, base):
+        proc = subprocess.run(
+            [sys.executable, str(REPO / 'search/run_with_lean.py'), str(_RESUME_AIG),
+             '--input-spec', str(_RESUME_SPEC), '--assume', 'a:0=0', '--no-cert',
+             '--jobs', '1', '--out', str(base / 'run')],
+            cwd=str(REPO), env=self._env(), capture_output=True, text=True, timeout=300)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def _resume(self, base, lean_dir):
+        env = self._env()
+        env['PAC_SAT_LEAN_DIR'] = str(lean_dir)
+        return subprocess.run(
+            [sys.executable, str(REPO / 'search/run_with_lean.py'), str(_RESUME_AIG),
+             '--input-spec', str(_RESUME_SPEC), '--assume', 'a:0=0', '--resume-lean',
+             '--out', str(base / 'run')],
+            cwd=str(REPO), env=env, capture_output=True, text=True, timeout=300)
+
+    def _stub_lean(self, base):
+        d = base / 'fake-lean'
+        (d / '.lake/build/lib/lean').mkdir(parents=True)
+        (d / '.lake/packages').mkdir(parents=True)
+        (d / '.lake/build/lib/lean/PacSat.olean').write_bytes(b'')
+        return d
+
+    def test_zeroed_cofactor_identity_is_refused(self):
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-id-', dir='/tmp'))
+        try:
+            self._setup(base)
+            status = base / 'run/search/status.json'
+            doc = json.loads(status.read_text())
+            for field in ('sha256', 'raw_sha256', 'spec_sha256'):
+                if field in doc:
+                    doc[field] = '0' * 64
+            status.write_text(json.dumps(doc, indent=2))
+            proc = self._resume(base, self._stub_lean(base))
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn('not linked', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_genuine_cofactor_identity_passes_the_gate(self):
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-ok-', dir='/tmp'))
+        try:
+            self._setup(base)
+            proc = self._resume(base, self._stub_lean(base))
+            # The genuine status passes the identity gate; it only fails later when
+            # the stub Lean toolchain cannot compile the generated proof.
+            self.assertNotIn('not linked', proc.stdout + proc.stderr)
+            self.assertNotIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
 
 
 @unittest.skipIf(_lean() is None, 'the Lean toolchain is not available')
