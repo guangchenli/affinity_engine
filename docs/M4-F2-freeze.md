@@ -34,6 +34,18 @@
 > W10；若 W10 随后落地修改其中任一，须再次重算本表。重冻结仍以协调者在最终
 > SHA 上重跑验收后的哈希为基线。
 
+> **W13 哈希刷新（修复第四次复审 M5 / 条件 resume / N2）。** 第四次复审
+> （`docs/M4-reaudit4-codex.md` §5、§7、§8）在 validator 与 resume 身份上给出
+> 可执行反例。W13 修订了 `tests/schema/validator.py`（策略投影纳入
+> `native_decide_provenance_required` 并强制，且 `native_provenance` 必须非空、
+> 与审计公理集一致、判定全为 `ok`）、`tests/schema/test_f2_bindings.py`（新增
+> M5 与条件 resume 负例）与 `tests/differential/test_contract_faults.py`（审计
+> index 夹具补 `native_provenance`）；`search/input_spec.py` 现在重算嵌入
+> `spec` 哈希并只在真正 legacy 形状下回退。上表三项哈希已按 W13 工作树 HEAD
+> 重算。**注意**：`schemas/axiom-policy.json` 与 `search/lean_build_graph.py` 归
+> W12；W12 落地后须再次重算本表（含这两项）。重冻结仍以协调者在最终 SHA 上
+> 重跑验收后的哈希为基线。
+
 工具链与机器：
 
 ```
@@ -70,10 +82,10 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `e724e95934b1a5a356d5f87382b89058eab6f1f8551c333bd2140486773692f7` |
-| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `6e1b4db7eae83ec8fad0be2e727faadc03a16aa5cd857f63490476221b493eb1` |
+| `tests/schema/validator.py` | `43fb87abe1f620bd0564772ecac21ed2722a464132d3e6d00762a788257743d8` |
+| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `a8ba18abb7eb5954154d1a0ff57db5a463c74310ea3d88e4ec714157549429d0` |
 | `search/lean_build_graph.py`（修订：公理白名单） | `ed59060f33141a8245f9426ccef05a6f840030184d93a941993c4a48c666f172` |
-| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `22492ae57a02888d69d1ded55e347a9bfd5128ea9343e0c3d79bd022c4aebee7` |
+| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
 | `tests/schema/golden/affine_rules.jsonl` | `235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c` |
@@ -144,6 +156,10 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | audit index 替换 `axiom_policy.sha256`（64 个 0）/ 缺 `axiom_policy` 记录 | 已审计 index 记录的策略须与**已批准仓库策略** `schemas/axiom-policy.json` 逐字段及 sha256 一致 | `AuditIndexBindingTest.test_replaced_policy_sha256_is_rejected`、`…test_missing_policy_record_is_rejected`、`…test_policy_boundary_field_mismatch_is_rejected` |
 | 真实简单例应为 `[0,1,2,4]` 却传空行集 / radix4 命名行 999 | 对**所有 model**校验行号在几何范围内，且“必填贡献行”（`shift ≤ result_bit`）必须存在；稀疏合法子集仅当 `complete=False` | `RowAliasesGeometryTest` |
 | unsigned 独立 manifest `spec_sha256`（或 `raw_sha256`）为 64 个 0 | 完整身份三元组的哈希必须是真实非零 sha256（不能仅凭字段存在） | `ManifestBindingTest.test_standalone_zero_identity_is_rejected` |
+| audit index 保留已批准 `axiom_policy.sha256` 但把 `native_decide_provenance_required` 改为 `false` | 批准策略投影包含该字段并逐字段强制一致 | `AuditIndexBindingTest.test_native_provenance_requirement_cannot_be_flipped_with_approved_hash` |
+| audit index 有 native 桩但 `native_provenance` 为空 / 全为 `fail` | provenance 键必须恰为审计公理集内的 native 桩，且判定全为 `ok` | `AuditIndexBindingTest.test_empty_native_provenance_map_with_a_stub_is_rejected`、`…test_native_provenance_fail_verdict_is_rejected` |
+| 条件 resume：改嵌入 `spec.b.signed` 但保留原 `spec_sha256` | `identity_matches` 重算嵌入 `spec` 哈希并与记录哈希及请求规格核对 | `ResumeEmbeddedSpecIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_rejected`、`ConditionalResumeIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_refused` |
+| 条件 resume：删除 `spec_sha256`/`spec_version` 触发 legacy 回退 | legacy 回退仅在真正 legacy 形状（无嵌入 `spec` 且无身份字段）下成立 | `ResumeEmbeddedSpecIdentityTest.test_identity_fields_removed_with_embedded_spec_is_rejected`、`ConditionalResumeIdentityTest.test_identity_fields_removed_with_embedded_spec_is_refused` |
 
 ### 5.2 精确限制（不再过度承诺）
 

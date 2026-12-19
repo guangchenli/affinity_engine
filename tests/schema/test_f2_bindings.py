@@ -27,7 +27,8 @@ sys.path.insert(0, str(REPO / 'search'))
 import validator as V  # noqa: E402
 from assumed_spec import AssumedSpec  # noqa: E402
 from aigio import Builder  # noqa: E402
-from input_spec import fixed_unsigned, legacy_unsigned, mac_signed, signed_mult  # noqa: E402
+from input_spec import (fixed_unsigned, identity_matches, legacy_unsigned,  # noqa: E402
+                        mac_signed, proof_identity, signed_mult)
 from transfer_check import build_query  # noqa: E402
 from word_spec import WordSpec  # noqa: E402
 
@@ -172,6 +173,7 @@ class AuditIndexBindingTest(_FaultMixin):
                 'audit_theorem': 'AffinityEngine.Bit0.End2End.mac', 'status': 'generated'}
 
     def _index(self, **over):
+        from lean_build_graph import native_pattern_axioms
         index = {'entry': 'Bit0.End2End',
                  'audit_theorem': 'AffinityEngine.Bit0.End2End.mac',
                  'audit_theorem_type': 'AffinityEngine.Bit0.End2End.mac : True',
@@ -181,6 +183,16 @@ class AuditIndexBindingTest(_FaultMixin):
                  'proof_artifacts': {'Bit0.End2End': {'status': 'pass'},
                                      'audit': {'status': 'pass'}},
                  'blocked': {}, 'independently_audited': True}
+        # A genuine index records the origin verdict for every native_decide stub
+        # of its verified axiom set; mirror that so the positive fixtures stay
+        # genuine unless a test overrides the policy or the provenance explicitly.
+        if 'axiom_policy' not in over:
+            policy = dict(index['axiom_policy'])
+            candidates = native_pattern_axioms(over.get('verified_axioms',
+                                                        index['verified_axioms']),
+                                               V.load_axiom_policy())
+            policy['native_provenance'] = {n: 'ok' for n in candidates}
+            index['axiom_policy'] = policy
         index.update(over)
         return index
 
@@ -221,6 +233,29 @@ class AuditIndexBindingTest(_FaultMixin):
         self.rejected('audit-index',
                       self._index(axiom_policy=dict(V.approved_axiom_policy_summary(),
                                                     core_axioms=['extraTrust'])))
+
+    def test_native_provenance_requirement_cannot_be_flipped_with_approved_hash(self):
+        # M5 (reaudit4): the approved policy projection must include
+        # native_decide_provenance_required.  An index that keeps the approved
+        # policy sha256 but records the requirement as false is refused.
+        flipped = dict(V.approved_axiom_policy_summary(),
+                       native_decide_provenance_required=False,
+                       native_provenance={})
+        self.rejected('audit-index', self._index(axiom_policy=flipped))
+
+    def test_empty_native_provenance_map_with_a_stub_is_rejected(self):
+        # M5 (reaudit4): an empty provenance map must not stand in for a genuine
+        # origin when the verified axiom set actually contains a native stub.
+        stub = 'AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1'
+        policy = dict(V.approved_axiom_policy_summary(), native_provenance={})
+        self.rejected('audit-index', self._index(verified_axioms=[stub], axiom_policy=policy))
+
+    def test_native_provenance_fail_verdict_is_rejected(self):
+        # M5 (reaudit4): replacing every recorded provenance verdict with ``fail``
+        # is not evidence of a genuine evaluator origin and is refused.
+        stub = 'AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1'
+        policy = dict(V.approved_axiom_policy_summary(), native_provenance={stub: 'fail'})
+        self.rejected('audit-index', self._index(verified_axioms=[stub], axiom_policy=policy))
 
 
 class AssumedSpecOrderTest(_FaultMixin):
@@ -513,6 +548,39 @@ class WordMappingTest(_FaultMixin):
         self.rejected('word-aggregate-manifest', bad, word_spec=self._word_spec())
 
 
+class ResumeEmbeddedSpecIdentityTest(unittest.TestCase):
+    """reaudit4 §7: resume identity must re-hash the *embedded* specification.
+
+    ``identity_matches`` used to compare only the recorded ``spec_sha256``, so a
+    record could embed a contradictory ``spec`` (e.g. a flipped ``b.signed``)
+    while keeping the original hash, or drop both identity fields and fall back
+    to the legacy path.  The embedded spec is now re-hashed and checked, and the
+    legacy fallback requires a genuinely legacy record (no embedded ``spec``).
+    """
+
+    _RAW = 'e1c510458a707e1f16c75255fe44895f585cb56d29e3d4e4b87d4c244bf3c5e9'
+
+    def _signed(self):
+        return mac_signed(2, 2, 2, True, True, 2, 0, signed_c=True)
+
+    def test_genuine_embedded_spec_is_accepted(self):
+        spec = self._signed()
+        record = dict(proof_identity(self._RAW, spec), spec=spec.obj())
+        self.assertTrue(identity_matches(record, self._RAW, spec))
+
+    def test_embedded_signedness_flip_with_retained_hash_is_rejected(self):
+        spec = self._signed()
+        flipped = mac_signed(2, 2, 2, True, False, 2, 0, signed_c=True)
+        self.assertNotEqual(flipped.spec_sha256(), spec.spec_sha256())
+        record = dict(proof_identity(self._RAW, spec), spec=flipped.obj())
+        self.assertFalse(identity_matches(record, self._RAW, spec))
+
+    def test_identity_fields_removed_with_embedded_spec_is_rejected(self):
+        spec = self._signed()
+        record = {'raw_sha256': self._RAW, 'spec': spec.obj()}
+        self.assertFalse(identity_matches(record, self._RAW, spec))
+
+
 _CADICAL = os.environ.get('CADICAL') or shutil.which('cadical')
 _RESUME_AIG = REPO / 'examples/signed_mac/signed-mac-2x2-c2.aig'
 _RESUME_SPEC = REPO / 'examples/signed_mac/spec-signed-mac-2x2-c2.json'
@@ -585,6 +653,41 @@ class ConditionalResumeIdentityTest(unittest.TestCase):
             # the stub Lean toolchain cannot compile the generated proof.
             self.assertNotIn('not linked', proc.stdout + proc.stderr)
             self.assertNotIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def _mutate_status(self, base, mutate):
+        status = base / 'run/search/status.json'
+        doc = json.loads(status.read_text())
+        mutate(doc)
+        status.write_text(json.dumps(doc, indent=2))
+
+    def test_embedded_signedness_flip_with_retained_hash_is_refused(self):
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-spec-', dir='/tmp'))
+        try:
+            self._setup(base)
+
+            def flip(doc):
+                doc['spec']['b']['signed'] = not doc['spec']['b']['signed']
+            self._mutate_status(base, flip)
+            proc = self._resume(base, self._stub_lean(base))
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn('different specification', proc.stdout + proc.stderr)
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+
+    def test_identity_fields_removed_with_embedded_spec_is_refused(self):
+        base = Path(tempfile.mkdtemp(prefix='ae-resume-noid-', dir='/tmp'))
+        try:
+            self._setup(base)
+
+            def strip(doc):
+                doc.pop('spec_sha256', None)
+                doc.pop('spec_version', None)
+            self._mutate_status(base, strip)
+            proc = self._resume(base, self._stub_lean(base))
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn('different specification', proc.stdout + proc.stderr)
         finally:
             shutil.rmtree(base, ignore_errors=True)
 

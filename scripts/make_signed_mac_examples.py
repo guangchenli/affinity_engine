@@ -58,8 +58,11 @@ def main():
                      'signed_a': True, 'signed_b': True, 'signed_c': signed_c,
                      'model': model, 'product_bit_0_based': bit, 'po_index_0_based': 0,
                      'fixed': ';'.join(fixed), 'result_width': spec.result_width})
+    # An explicit ``\n`` line terminator: the default CSV dialect writes CRLF,
+    # which git flags as trailing whitespace on the checked-in manifest
+    # (``git diff --check``).  Keep the corpus file LF-clean and regenerable.
     with (a.out / 'manifest.csv').open('w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
     print(f'wrote {len(rows)} cases to {a.out}')

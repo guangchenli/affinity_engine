@@ -224,20 +224,29 @@ full/hard budgets.
 
 ### Budget / environment readback
 
-Every candidate record carries `meta` (bit, model, cert_mode, conflicts,
-solver_seconds, recovery_rounds, jobs, cpus, `budget_source`,
-`budget_requested_fields`, search_seconds, lean_seconds).  The seconds come from
-the child (`status.steps` and the Lean `proof_artifacts`, or the per-bit
-`word-report.json`); `budget_source` records where the cpu/thread budget came
-from: `report` for a word case whose `word-report.json` budget block carried both
-`cpus` and `jobs`, `status` when a status reports its own budget, and
+A record produced by `tests/regression.py` carries `meta` (bit, model,
+cert_mode, conflicts, solver_seconds, recovery_rounds, jobs, cpus,
+`budget_source`, `budget_requested_fields`, search_seconds, lean_seconds).  The
+seconds come from the child (`status.steps` and the Lean `proof_artifacts`, or
+the per-bit `word-report.json`); `budget_source` records where the cpu/thread
+budget came from: `report` for a word case whose `word-report.json` budget block
+carried both `cpus` and `jobs`, `status` when a status reports its own budget,
 `report+requested` / `status+requested` when a cpu/thread field was *not* read
-back.  The single-bit entry point records neither cpu nor jobs, and
-`search/run_word.py`'s budget block omits `jobs`, so the harness's requested
-`--cpus`/`--jobs` is kept only where it could not be read back and is *labelled*
-as requested (listed in `budget_requested_fields`) rather than presented as a
-child read-back.  The candidate document carries the `environment` block (source
-SHA, python/cadical/lean, cpu_count, RAM, thread counts).
+back, and plain `requested` when no child artifact was read back at all.  The
+single-bit entry point records neither cpu nor jobs, and `search/run_word.py`'s
+budget block omits `jobs`, so the harness's requested `--cpus`/`--jobs` is kept
+only where it could not be read back and is *labelled* as requested (listed in
+`budget_requested_fields`) rather than presented as a child read-back.  The
+candidate document carries the `environment` block (source SHA,
+python/cadical/lean, cpu_count, RAM, thread counts).
+
+> **Frozen-summary caveat.** The checked-in `tests/baseline_summary.json` is a
+> frozen historical snapshot generated *before* the `budget_source` /
+> `budget_requested_fields` labelling was added.  Its 64 `meta` records carry the
+> read-back fields above (`bit` … `lean_seconds`) but **not** the two labelling
+> fields; re-running `tests/regression.py --update-baseline` on the reviewed
+> revision is what emits them.  This note replaces the earlier claim that the
+> checked-in records already carried `budget_source`.
 
 The evidence table commands above each carry the `--cpus` that the recorded
 metadata used (22 audited cases at `--cpus 4`, 13 at `--cpus 1`), so the table can

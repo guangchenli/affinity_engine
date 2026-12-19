@@ -375,38 +375,49 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=Non
     requested_fields = []
     if result.get('kind') == 'word':
         report = result.get('report') or {}
-        budget = report.get('budget') or {}
-        bit = report.get('result_width', bit)
-        model = budget.get('model', model)
-        cert_mode = budget.get('cert_mode', cert_mode)
-        search_seconds = _sum_seconds(report.get('bits'), 'search_seconds')
-        lean_seconds = _sum_seconds(report.get('bits'), 'lean_seconds')
-        conflicts = budget.get('conflicts', conflicts)
-        solver_seconds = budget.get('solver_seconds', solver_seconds)
-        recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
-        for field in ('cpus', 'jobs'):
-            if field in budget:
-                if field == 'cpus':
-                    cpus = budget['cpus']
+        if report:
+            budget = report.get('budget') or {}
+            bit = report.get('result_width', bit)
+            model = budget.get('model', model)
+            cert_mode = budget.get('cert_mode', cert_mode)
+            search_seconds = _sum_seconds(report.get('bits'), 'search_seconds')
+            lean_seconds = _sum_seconds(report.get('bits'), 'lean_seconds')
+            conflicts = budget.get('conflicts', conflicts)
+            solver_seconds = budget.get('solver_seconds', solver_seconds)
+            recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
+            for field in ('cpus', 'jobs'):
+                if field in budget:
+                    if field == 'cpus':
+                        cpus = budget['cpus']
+                    else:
+                        jobs = budget['jobs']
                 else:
-                    jobs = budget['jobs']
-            else:
-                requested_fields.append(field)
-        source = 'report+requested' if requested_fields else 'report'
+                    requested_fields.append(field)
+            source = 'report+requested' if requested_fields else 'report'
+        else:
+            # No word report was read back at all: neither cpu/thread field came
+            # from a child artifact, so the budget is plainly the harness request.
+            requested_fields = ['cpus', 'jobs']
+            source = 'requested'
     else:
-        model = status.get('model', model)
-        cert_mode = status.get('cert_mode', cert_mode)
-        search_seconds = _search_seconds(status)
-        lean_seconds = _lean_seconds(status)
-        for field in ('cpus', 'jobs'):
-            if field in status:
-                if field == 'cpus':
-                    cpus = status['cpus']
+        if status:
+            model = status.get('model', model)
+            cert_mode = status.get('cert_mode', cert_mode)
+            search_seconds = _search_seconds(status)
+            lean_seconds = _lean_seconds(status)
+            for field in ('cpus', 'jobs'):
+                if field in status:
+                    if field == 'cpus':
+                        cpus = status['cpus']
+                    else:
+                        jobs = status['jobs']
                 else:
-                    jobs = status['jobs']
-            else:
-                requested_fields.append(field)
-        source = 'status' if not requested_fields else 'status+requested'
+                    requested_fields.append(field)
+            source = 'status' if not requested_fields else 'status+requested'
+        else:
+            # No status was read back at all: the budget is plainly the request.
+            requested_fields = ['cpus', 'jobs']
+            source = 'requested'
     return {'bit': bit, 'model': model, 'cert_mode': cert_mode, 'conflicts': conflicts,
             'solver_seconds': solver_seconds, 'recovery_rounds': recovery_rounds,
             'jobs': jobs, 'cpus': cpus, 'budget_source': source,

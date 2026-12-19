@@ -185,6 +185,16 @@ def load_axiom_policy():
     return _load()
 
 
+# The boundary fields of the approved repository policy that an audit index must
+# record *and* agree on.  ``native_decide_provenance_required`` is included: an
+# independently audited index may not keep the approved policy hash while
+# dropping (or flipping) the requirement that every native_decide stub prove its
+# origin.  ``lean_build_graph.py`` records the same projection.
+APPROVED_POLICY_FIELDS = ('policy_version', 'core_axioms', 'native_decide_approved',
+                          'native_decide_axiom_pattern', 'native_decide_provenance_required',
+                          'forbidden_axioms')
+
+
 def approved_axiom_policy_summary():
     """The approved repository axiom policy exactly as an audit index records it.
 
@@ -196,10 +206,7 @@ def approved_axiom_policy_summary():
     """
     from lean_build_graph import load_axiom_policy as _load
     policy = _load()
-    summary = {k: policy[k] for k in
-               ('policy_version', 'core_axioms', 'native_decide_approved',
-                'native_decide_axiom_pattern', 'forbidden_axioms')
-               if k in policy}
+    summary = {k: policy[k] for k in APPROVED_POLICY_FIELDS if k in policy}
     if policy.get('_sha256'):
         summary['sha256'] = policy['_sha256']
     return summary
@@ -668,11 +675,32 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
         check(policy.get('sha256') == approved['sha256'],
               f'{label}: axiom_policy.sha256 {policy.get("sha256")!r} is not the approved '
               f'repository policy {approved["sha256"]!r}')
-        for field in ('policy_version', 'core_axioms', 'native_decide_approved',
-                      'native_decide_axiom_pattern', 'forbidden_axioms'):
-            if field in policy:
-                check(policy[field] == approved.get(field),
-                      f'{label}: axiom_policy.{field} disagrees with the approved repository policy')
+        for field in APPROVED_POLICY_FIELDS:
+            check(field in policy,
+                  f'{label}: axiom_policy is missing the approved boundary field {field!r}')
+            check(policy[field] == approved.get(field),
+                  f'{label}: axiom_policy.{field} disagrees with the approved repository policy')
+        # The applied policy's ``native_decide_provenance_required`` is a boundary
+        # field: an index may not record the approved policy hash while silently
+        # dropping the requirement (see the field loop above).  When the approved
+        # policy requires provenance, the index must also record the origin verdict
+        # for *every* native_decide stub in its verified axiom set, and every
+        # verdict must be ``ok`` -- an empty map or a ``fail``/``missing`` verdict
+        # is a provenance bypass, not evidence of a genuine evaluator origin.
+        if approved.get('native_decide_provenance_required'):
+            from lean_build_graph import native_pattern_axioms
+            candidates = native_pattern_axioms(axioms, load_axiom_policy())
+            provenance = policy.get('native_provenance')
+            check(isinstance(provenance, dict),
+                  f'{label}: independently_audited without the native provenance record '
+                  f'required by the approved policy')
+            check(set(provenance) == set(candidates),
+                  f'{label}: native provenance {sorted(provenance)} does not cover exactly '
+                  f'the native_decide stubs {sorted(candidates)} of the verified axiom set')
+            bad_verdicts = sorted(n for n, v in provenance.items() if v != 'ok')
+            check(not bad_verdicts,
+                  f'{label}: native provenance verdict(s) are not ok: '
+                  f'{[(n, provenance[n]) for n in bad_verdicts]}')
     return obj
 
 
