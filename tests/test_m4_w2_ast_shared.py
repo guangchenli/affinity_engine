@@ -12,8 +12,10 @@ opt-in Lean tests replay the audit's two counterexamples:
 * the repo ``examples/signed_mac/signed-mac-2x2-c2.aig`` conditional MAC
   (``--assume c:1=1``) now audits; and
 * the synthetic wide radix2 MAC *generates* its certificate without the old
-  ``size cap`` ValueError (its full Lean audit is a documented heavy-cone
-  blocker -- see docs/M4-W2-fixes.md).
+  ``size cap`` ValueError.  (M4 W6 later replaces the ``let``-shared ``Expr``
+  with a memoized ``Dag`` certificate whose check is O(#distinct gates), so the
+  full audit is no longer blocked; the certified replay is in
+  ``tests/test_m4_w6_dag.py``.)
 
     AE_M4_AST_AUDIT=1 PAC_SAT_LEAN_DIR=... LEAN=... \\
         python3 -m unittest tests.test_m4_w2_ast_shared
@@ -120,8 +122,11 @@ class AstCapAuditTest(unittest.TestCase):
 
     def test_radix2_wide_mac_generates_shared_certificate(self):
         # Counterexample A: generation must no longer raise the size cap.  The
-        # full Lean audit of this radix2 reference is a documented heavy-cone
-        # blocker, so pin the audit to one second and only require generation.
+        # heavy cone is emitted as a linear payload instead of a giant term.
+        # M4 W6 supersedes the W2 ``let``-shared ``Expr`` with the memoized
+        # ``Dag`` certificate (whose check is O(#distinct gates), so the full
+        # audit is no longer a blocker); generation is pinned here, and the
+        # certified replay lives in tests/test_m4_w6_dag.py.
         from tests.test_signed_mac import _synthetic_aig
         with tempfile.TemporaryDirectory(dir='/tmp') as d:
             directory = Path(d)
@@ -133,11 +138,11 @@ class AstCapAuditTest(unittest.TestCase):
             self.assertNotIn('size cap', p.stdout + p.stderr)
             self.assertNotIn('exceeds the 250000', p.stdout + p.stderr)
             # Generation ran prepare_lean and the edge rows, and produced a
-            # shared (let-bound) certificate instead of a giant term.
+            # compact (Dag) certificate instead of a giant term.
             modules = list((out / 'proof-source').glob('CheckedBound_*.lean'))
             self.assertTrue(modules)
             text = '\n'.join(m.read_text() for m in modules)
-            self.assertIn('(let ', text)
+            self.assertIn('AffinityEngine.AffineCertificate.DagRel', text)
 
 
 if __name__ == '__main__':
