@@ -20,7 +20,8 @@ import json
 from pathlib import Path
 
 from aigio import read
-from input_spec import operand_literals, operand_roles, operand_is_contiguous
+from input_spec import (InputSpec, operand_literals, operand_roles,
+                        operand_is_contiguous)
 from partial_product_model import row_kinds
 import module_prefix as mp
 from word_spec import load_word_spec
@@ -54,6 +55,91 @@ def bit_meta(run_dir):
             tuple(summary.get('math_sign_rows', [])))
 
 
+def module_name(entry, roots):
+    """The generated module name of ``entry`` relative to one of the manifest roots."""
+    entry = Path(entry).resolve()
+    for root in roots:
+        root = Path(root).resolve()
+        if entry.is_relative_to(root):
+            return '.'.join(entry.relative_to(root).with_suffix('').parts)
+    raise SystemExit(f'{entry} is outside the manifest roots {roots}')
+
+
+def verify_bit_evidence(run_dir, prefix, per, raw_sha):
+    """Bind one per-bit certificate to the requested specification before reuse.
+
+    A per-bit certificate is only folded into the aggregate when every link in
+    the chain request -> saved status -> emitted manifest -> audited index ->
+    imported olean agrees with the *logic* specification.  In particular
+    ``status.spec`` must re-hash to the requested per-bit spec, so editing a
+    ``spec_sha256`` field can no longer re-point an old certificate (for example
+    a signed-C proof) at a new specification (an unsigned-C one).  Returns
+    ``(manifest_path, manifest)``; any disagreement raises ``SystemExit``.
+    """
+    run_dir = Path(run_dir)
+    status_path = run_dir / 'status.json'
+    if not status_path.is_file():
+        raise SystemExit(f'{prefix}: no status.json under {run_dir}')
+    status = json.loads(status_path.read_text())
+    if status.get('lean_end_to_end') != 'audited':
+        raise SystemExit(f'{prefix}: not audited ({status.get("lean_end_to_end")})')
+    if status.get('raw_sha256') != raw_sha:
+        raise SystemExit(f'{prefix}: raw_sha256 disagrees with the aggregate AIG')
+    if 'spec' not in status:
+        raise SystemExit(f'{prefix}: the status carries no saved specification')
+    # Recompute the identity from the saved status spec rather than trusting the
+    # stored hash fields (the counterexample only edited those fields).
+    status_spec = InputSpec.from_obj(status['spec'])
+    if status_spec.canonical_json() != per.canonical_json():
+        raise SystemExit(f'{prefix}: status.spec disagrees with the word spec')
+    if status_spec.spec_sha256() != per.spec_sha256():
+        raise SystemExit(f'{prefix}: status.spec re-hash disagrees with the word spec')
+    if status_spec.spec_version != per.spec_version:
+        raise SystemExit(f'{prefix}: status.spec version disagrees with the word spec')
+    if status.get('spec_sha256') != per.spec_sha256():
+        raise SystemExit(f'{prefix}: spec_sha256 disagrees with the word spec')
+    if status.get('spec_version') != per.spec_version:
+        raise SystemExit(f'{prefix}: spec_version disagrees with the word spec')
+    manifest_path, manifest = find_manifest(run_dir, prefix)
+    if manifest.get('audit_theorem') != status.get('audit_theorem'):
+        raise SystemExit(f'{prefix}: manifest and status theorem names disagree')
+    for field in ('raw_sha256', 'spec_sha256', 'spec_version'):
+        if field in manifest and manifest[field] != status.get(field):
+            raise SystemExit(f'{prefix}: manifest {field} disagrees with the status')
+    if manifest.get('status') != 'sources_generated_not_audited':
+        raise SystemExit(f'{prefix}: the manifest is not a freshly generated source index')
+    if not manifest.get('entry') or not manifest.get('roots'):
+        raise SystemExit(f'{prefix}: the manifest has no entry/roots')
+    entry = Path(manifest['entry'])
+    if not entry.is_file():
+        raise SystemExit(f'{prefix}: the manifest entry {entry} is missing')
+    entry_module = module_name(entry, manifest['roots'])
+    theorem = str(status.get('audit_theorem', ''))
+    if not theorem.startswith(f'AffinityEngine.{entry_module}.'):
+        raise SystemExit(f'{prefix}: the audited theorem {theorem!r} does not belong to {entry_module}')
+    # The audit index proves the imported entry module, and the installed olean
+    # must be the one that index audited.
+    if not status.get('lean_audit'):
+        raise SystemExit(f'{prefix}: the status carries no audit index path')
+    audit_path = Path(status['lean_audit'])
+    if not audit_path.is_file():
+        raise SystemExit(f'{prefix}: the audit index {audit_path} is missing')
+    audit = json.loads(audit_path.read_text())
+    if not audit.get('independently_audited'):
+        raise SystemExit(f'{prefix}: the audit index is not independently audited')
+    if audit.get('entry') != entry_module:
+        raise SystemExit(f'{prefix}: the audit index entry disagrees with the manifest')
+    artifact = audit.get('proof_artifacts', {}).get(entry_module)
+    if not artifact or artifact.get('status') != 'pass':
+        raise SystemExit(f'{prefix}: the audit index did not pass the entry module {entry_module}')
+    if artifact.get('source_sha256') != hashlib.sha256(entry.read_bytes()).hexdigest():
+        raise SystemExit(f'{prefix}: the audited source differs from the proof source on disk')
+    olean = run_dir / 'oleans' / Path(*entry_module.split('.')).with_suffix('.olean')
+    if not olean.is_file():
+        raise SystemExit(f'{prefix}: the audited olean {olean} is missing')
+    return manifest_path, manifest
+
+
 def ref_equality(prefix, ref, top_ref, spec):
     """Unsigned per-bit reference equality (``InputSpec.{product,result}``).
 
@@ -79,18 +165,26 @@ def ref_equality(prefix, ref, top_ref, spec):
     lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
     for p in (prefix, ref):
         unfold += [f'AffinityEngine.{p}.FreshWord.wordOf',
-                   f'AffinityEngine.{p}.FreshWord.inputNat',
-                   f'AffinityEngine.{p}.InputSpec.cNat']
+                   f'AffinityEngine.{p}.FreshWord.inputNat']
+        # ``emit_math_join`` only defines ``cNat`` when an addend is present, so
+        # an unsigned fixed/sparse word *without* C must never unfold it.
+        if spec.c is not None:
+            unfold.append(f'AffinityEngine.{p}.InputSpec.cNat')
     shared = ['AffinityEngine.FreshBoothBase.wh', 'AffinityEngine.FreshBoothBase.val',
               'Aig.denote_zero', 'Aig.denote_one', 'List.map_cons', 'List.map_nil']
     pi = [f'AffinityEngine.{p}.FreshWord.pi i {l} (by decide) (by decide) (by decide)'
           for p in (prefix, ref) for l in lits]
     body = ',\n    '.join(unfold + shared + pi)
+    # With an addend the sparse goal keeps a residual arithmetic component, so
+    # ``ring`` is required (this path is byte-compatible with the pre-M4 emitter).
+    # Without an addend ``simp`` already closes the goal, where a bare ``ring``
+    # would fail with "No goals to be solved"; ``try ring`` covers both.
+    finish = '  ring\n' if spec.c is not None else '  try ring\n'
     return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
             f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
             f'  simp only [\n    {body}]\n'
-            f'  ring\n')
+            f'{finish}')
 
 
 def _pi_facts(prefix, lits):
@@ -136,6 +230,23 @@ def signed_aInput_eq(prefix, ref, spec, swap):
     fact_list = ',\n      '.join(facts)
     p = f'AffinityEngine.{prefix}.FreshWord'
     r = f'AffinityEngine.{ref}.FreshWord'
+    if recoder.signed:
+        tail = (f'  funext k\n'
+                f'  by_cases hk : k < {nr}\n'
+                f'  · simp only [{p}.aInput, {r}.aInput, hk, if_true]\n'
+                f'    rw [hrec]\n'
+                f'    exact hd k\n'
+                f'  · simp only [{p}.aInput, {r}.aInput, hk, if_false]\n'
+                f'    rw [hrec]\n'
+                f'    exact hd ({nr} - 1)\n')
+    else:
+        # An *unsigned* sparse recoder reads ``F.denote i (recoderLits.getD k 0)``
+        # for every k (there is no sign-extension branch), so the read agrees at
+        # the same ``k``, never at ``nr - 1``.
+        tail = (f'  funext k\n'
+                f'  simp only [{p}.aInput, {r}.aInput]\n'
+                f'  rw [hrec]\n'
+                f'  exact hd k\n')
     return (f'private theorem aInputEq{prefix} (i : Nat → Bool) :\n'
             f'    {p}.aInput i = {r}.aInput i := by\n'
             f'  have hrec : {r}.recoderLits = {p}.recoderLits := by decide\n'
@@ -145,14 +256,7 @@ def signed_aInput_eq(prefix, ref, spec, swap):
             f'      Aig.denote_zero, Aig.denote_one,\n      {fact_list}]\n'
             f'  have hd := read_getD_congr _ _ {p}.recoderLits hm '
             f'(by simp only [Aig.denote_zero])\n'
-            f'  funext k\n'
-            f'  by_cases hk : k < {nr}\n'
-            f'  · simp only [{p}.aInput, {r}.aInput, hk, if_true]\n'
-            f'    rw [hrec]\n'
-            f'    exact hd k\n'
-            f'  · simp only [{p}.aInput, {r}.aInput, hk, if_false]\n'
-            f'    rw [hrec]\n'
-            f'    exact hd ({nr} - 1)\n')
+            f'{tail}')
 
 
 def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='resultNat'):
@@ -267,17 +371,13 @@ def main():
     for e in entries:
         prefix = f'Bit{e.result_bit}'
         run_dir = a.runs / prefix
+        per = spec.per_bit(e.result_bit)
+        # Bind the saved status, the per-bit manifest, the audit index and the
+        # imported olean to the requested per-bit spec *before* any rebuild
+        # directory is created, so an old certificate cannot be re-pointed at a
+        # different specification by editing a hash field.
+        manifest_path, manifest = verify_bit_evidence(run_dir, prefix, per, raw_sha)
         status = json.loads((run_dir / 'status.json').read_text())
-        if status.get('lean_end_to_end') != 'audited':
-            raise SystemExit(f'{prefix}: not audited ({status.get("lean_end_to_end")})')
-        if status['raw_sha256'] != raw_sha:
-            raise SystemExit(f'{prefix}: raw_sha256 disagrees with the aggregate AIG')
-        if status['spec_sha256'] != spec.per_bit(e.result_bit).spec_sha256():
-            raise SystemExit(f'{prefix}: spec_sha256 disagrees with the word spec')
-        if status['spec_version'] != spec.per_bit(e.result_bit).spec_version:
-            raise SystemExit(f'{prefix}: spec_version disagrees with the word spec')
-        if not (run_dir / 'oleans' / f'Bit{e.result_bit}').is_dir():
-            raise SystemExit(f'{prefix}: the per-bit oleans are missing')
         sig = operand_signature(status['spec'])
         if signature is None:
             signature = sig
@@ -285,7 +385,6 @@ def main():
             raise SystemExit(f'{prefix}: operand specification differs from the reference bit')
         here = bit_meta(run_dir)
         metas.append(here)
-        manifest_path, manifest = find_manifest(run_dir, prefix)
         bits.append({'result_bit': e.result_bit, 'output_index': e.output_index,
                      'module_prefix': prefix, 'literal': outputs[e.output_index],
                      'manifest': str(manifest_path), 'roots': manifest['roots'],
