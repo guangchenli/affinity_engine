@@ -64,7 +64,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | `word-report.schema.json` | `ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6` |
 | `word-aggregate-manifest.schema.json` | `58848cab6d731cf231aa074984c83a87b6271f1a606974f3b641473cd4b7cc93` |
 | `status.schema.json` | `0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f` |
-| `axiom-policy.json`（新增，非 JSON Schema） | `0bbbe092843fe74a0a26d003b0551a6c9f8240b7583657a19a3d63b342011afc` |
+| `axiom-policy.json`（新增，非 JSON Schema） | `95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81` |
 
 语义 validator 与 golden fixture：
 
@@ -72,7 +72,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | --- | --- |
 | `tests/schema/validator.py` | `e724e95934b1a5a356d5f87382b89058eab6f1f8551c333bd2140486773692f7` |
 | `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `6e1b4db7eae83ec8fad0be2e727faadc03a16aa5cd857f63490476221b493eb1` |
-| `search/lean_build_graph.py`（修订：公理白名单） | `f9199cd91b4077830b53d16d9828bfe7f93669670deea151ecc8b4bec0ca1351` |
+| `search/lean_build_graph.py`（修订：公理白名单） | `ed59060f33141a8245f9426ccef05a6f840030184d93a941993c4a48c666f172` |
 | `tests/differential/test_contract_faults.py`（F2 变异夹具） | `22492ae57a02888d69d1ded55e347a9bfd5128ea9343e0c3d79bd022c4aebee7` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
