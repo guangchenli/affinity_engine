@@ -1,11 +1,15 @@
-"""M4 signed x assume x MAC contract (M4 P7).
+"""M4 signed x assume x MAC contract (M4 P7) -- SEARCH-ONLY front-end check.
 
 Scenario B (``--assume``) with signed operands and an addend is delivered by P4:
 the transfer RHS must read the original signed A/B/C semantics and a good-outer
 counterexample must exist.  Until the ``examples/assumed_bits/assumed-signed-*``
-corpus exists this suite skips; once it does it checks that the signed guard is
-lifted, that the conditional top theorem is ``macAssuming`` when an addend is
-present, and (AE_M4_CERT=1) that the transfer audits.
+corpus exists this suite skips with an explicit reason.
+
+NOTE: this file only exercises the **search/cofactor front end** (it is run with
+``--no-cert`` and never claims ``audited``).  The certified ``macAssuming``
+Lean replay lives in ``tests/test_conditional_end_to_end.py`` (opt-in
+``AE_SIGNED_ASSUME=1``, e.g. ``test_signed_mac_assuming_audits``); the certified
+regression case is ``m4-signed-assumed-2x2-c2`` (tag ``m4-signed-assume``).
 """
 import json
 import os
@@ -24,9 +28,13 @@ ASSUMED_DIR = REPO / 'examples/assumed_bits'
 CORPORA = sorted(ASSUMED_DIR.glob('assumed-signed-*.aig')) if ASSUMED_DIR.is_dir() else []
 
 
-@unittest.skipUnless(CORPORA, 'signed assumed-bits corpora are not present yet (P4)')
+@unittest.skipUnless(CORPORA, 'signed assumed-bits corpora are not present yet (P4); '
+                              'certified coverage: '
+                              'tests/test_conditional_end_to_end.py '
+                              'test_signed_mac_assuming_audits (AE_SIGNED_ASSUME=1)')
 class SignedAssumedMacTest(unittest.TestCase):
-    def test_signed_assume_is_not_rejected(self):
+    def test_signed_assume_search_only_is_admitted(self):
+        """Search/cofactor front end only -- this does not certify ``macAssuming``."""
         cadical = os.environ.get('CADICAL') or shutil.which('cadical')
         if cadical is None:
             self.skipTest('cadical is not available')

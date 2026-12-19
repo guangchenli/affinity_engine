@@ -63,10 +63,10 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 - **G2 signed MAC 证书**：simple/radix2/4/8、mixed/swap、signed C、宽结果，LRAT + 独立 Lean 审计。
 - **G3 M2 清偿**：fixed/sparse×各模型×MAC 代表例审计；keep/compact、符号常量、C 固定位。
 - **G4 条件组合**：signed `multAssuming`/`macAssuming` 引用原始 A/B/C；符号位 assume 0/1；C 普通位与符号位 assume；mixed swap（`swap_operands=True`）；无 good 有反例且 good 可满足；错误假设非一律失败；prefix/resume 拒绝。`AE_SIGNED_ASSUME=1` 下 `tests.test_conditional_end_to_end` 全绿。
-- **G5 整字/acc**：signed/fixed word 与 wordMac、全 W 位含最高进位、partial 仅 `conjunction`、错误映射拒绝。`AE_WORD_E2E=1` → 7 tests OK；6 例 signed/fixed **full word** 全部 `independently_audited`（`word`×3 / `wordMac`×3），partial 类以代表性一例证 `conjunction`（A4 早前已验证全部 partial 类型）；blocked 0。
+- **G5 整字/acc**：signed/fixed word 与 wordMac、全 W 位含最高进位、partial 仅 `conjunction`、错误映射拒绝。`AE_WORD_E2E=1` → 7 tests OK；**6 例 signed/fixed full word + 6 例 partial 全部 `independently_audited`（`word`×3 / `wordMac`×3 / `conjunction`×6）**，均有留存 `word-report.json`（每位的 search/lean 秒见 [D 报告 G5 表](M4-D-baseline-report.md)）；blocked 0。（此前本文件与 D 报告曾写作"6 full + 1 representative partial"，与冻结 summary 的 12/12 不一致，此处按实际证据统一。）`acc-next-u-4x4-a8` 为**单 bit** `End2End.mac`，非整字 `wordMac`。
 - **G6 集成回归**：旧 unsigned l1/l2 不变（唯 `simple-area-p8:po0` 为 fast 180s 预算 wart，full 预算下 audited，非回归）；M3 E 高位 **16-bit PO31 / 32-bit PO63 均 audited**；legacy unsigned Lean 文本 13/13 文件字节一致。
-- **G7 F2**：见 [F2 冻结记录](M4-F2-freeze.md)；schema+语义套件、`AE_F2_REPLAY` 干净重放 6/6（含 signed-MAC）、未知版本拒绝。
-- **G8 基线**：`tests/baseline_summary.json`（candidate）—— 分母 **339**，`counts closed=59 / terminal=2 / budget=2 / search=1`，`proof_outcome audited=35`，**blocked 0**；搜索表（no-cert）与审计表分开，预算/环境回读齐全。
+- **G7 F2**：见 [F2 冻结记录](M4-F2-freeze.md)；schema+语义套件、`AE_F2_REPLAY` 干净重放 **6/6 测试通过**（其中 **4 项为 no-cert producer→validator 校验**，仅后 2 项 `test_certified_lean_audit_replay` / `test_certified_signed_mac_replay` 是 Lean 证书重放，**不是 6 份 Lean 证书**）、未知版本拒绝。
+- **G8 基线**：`tests/baseline_summary.json`（candidate）—— 分母 **339**，`counts closed=59 / terminal=2 / budget=2 / search=1`，`proof_outcome audited=35`，**blocked 0**；搜索表（no-cert）与审计表分开，预算/环境回读齐全。**边界**：`blocked=0` 仅覆盖实际运行的 49 条记录，20 条 l3 标记用例本轮未运行、15 条为冻结历史记录（无独立维度）；分母 339≠已验证，见 D 报告的对账小节。
 
 **端到端独立审计要点**（顶层定理、无 `sorryAx`、公理为 `propext/Classical.choice/Quot.sound` + **显式批准**的 `native_decide` 信任边界，见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md)；审计器现解析 `#print axioms` 的实际公理集并强制 `schemas/axiom-policy.json`，非白名单公理判失败）：
 
@@ -136,7 +136,8 @@ f786547 docs: M4 plan (integration gate, proof-semantics closure and F2 contract
 
 - `simple-area-p8:po0` 在 fast 180s 预算下超时、full 预算下 audited（预算 wart）。
 - main 中**无**专门的 E「翻转增强 literal」负例测试（机制由 RUP 重认证 + P6 LRAT-tamper golden 覆盖）。
-- signed simple 整字在 `a_width > b_width` 命中 `prepare_lean.py` 中间行补行缺口（语料规避）。
+- ~~signed simple 整字在 `a_width > b_width` 命中 `prepare_lean.py` 中间行补行缺口（语料规避）~~ —— **已由 W2 M1 修复**：`prepare_lean.reconstruct_rows` 按真实 row ID 重建完整行列表（`tests/test_m4_w2_row_geometry.py`）。
+- **unsigned sparse 整字最高进位的 `RawTerminal.closedFromCarry` 最终 `omega`**（`emit_terminal_bound.py:107`）仍不闭合（`sorryAx`）；属 foundation 线，见 [D 报告 W4 复核](M4-D-baseline-report.md)。
 - full/hard-tier legacy unsigned l3 语料本轮未重跑（显式排除，历史分类保留在冻结 `tests/baseline.json`）。
 - 回归 catalog 的 word 用例在 fast 180s 预算下不可靠，已置 full 级。
 

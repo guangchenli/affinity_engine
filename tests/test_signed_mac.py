@@ -363,13 +363,17 @@ sys.path.insert(0, str(REPO / 'search'))
 
 from aigio import read  # noqa: E402
 from booth_candidates import signed_eval  # noqa: E402
-from input_spec import mac_signed, result_value  # noqa: E402
+from input_spec import load_input_spec, result_value  # noqa: E402
 
 SIGNED_MAC_DIR = REPO / 'examples/signed_mac'
+# The cases actually shipped in examples/signed_mac/manifest.csv.  Each is paired
+# with spec-<name>.json; the netlist is compared to ``load_input_spec`` (the
+# independent oracle), never to ``make_rows`` (the construction under test).
 CASES = [
-    # name, a_width, b_width, c_width, signed_a, signed_b, signed_c, product_bit, output_index
-    ('signed-mac-4x4-c8', 4, 4, 8, True, True, False, 8, 8),
-    ('signed-mac-wide-radix4-4x4-c4', 4, 4, 4, True, True, True, 8, 8),
+    'signed-mac-2x2-c2',
+    'signed-mac-3x2-c2',
+    'signed-mac-2x2-c2-radix4',
+    'signed-mac-fixed-3x2-c2',
 ]
 corpora = sorted(SIGNED_MAC_DIR.glob('*.aig')) if SIGNED_MAC_DIR.is_dir() else []
 
@@ -385,23 +389,29 @@ def _vectors(n):
 @unittest.skipUnless(corpora, 'signed-MAC corpora are not present yet (P2)')
 class SignedMacModelLayerTest(unittest.TestCase):
     def test_netlist_matches_inputspec_oracle(self):
-        for name, na, nb, nc, sa, sb, sc, bit, order in CASES:
+        for name in CASES:
             aig = SIGNED_MAC_DIR / f'{name}.aig'
-            if not aig.is_file():
-                continue
+            spec_path = SIGNED_MAC_DIR / f'spec-{name}.json'
             with self.subTest(case=name):
+                # A registered corpus entry that is absent must skip with an
+                # explicit reason, never fall through the loop and pass vacuously.
+                if not aig.is_file():
+                    self.skipTest(f'{aig} is not present')
+                if not spec_path.is_file():
+                    self.skipTest(f'{spec_path} is not present')
+                spec = load_input_spec(spec_path)
                 n, gates, outputs = read(aig)
                 self.assertLessEqual(1 << n, 1 << 16, 'exhaustive only for small widths')
-                spec = mac_signed(na, nb, nc, sa, sb, bit, order, signed_c=sc)
                 vectors = _vectors(n)
                 mask = (1 << (1 << n)) - 1
                 values = signed_eval(n, gates, vectors, mask)
-                observed = [values[lit // 2] ^ (mask if lit & 1 else 0) for lit in outputs]
+                observed = values[outputs[spec.output_index] // 2] ^ \
+                    (mask if outputs[spec.output_index] & 1 else 0)
                 expected = 0
                 for s in range(1 << n):
                     assignment = {i: (vectors[i] >> s) & 1 for i in range(n)}
-                    expected |= ((result_value(spec, assignment) >> bit) & 1) << s
-                self.assertEqual(observed[order], expected)
+                    expected |= ((result_value(spec, assignment) >> spec.result_bit) & 1) << s
+                self.assertEqual(observed, expected)
 
 
 @unittest.skipUnless(corpora, 'signed-MAC corpora are not present yet (P2)')
@@ -410,16 +420,16 @@ class SignedMacGuardTest(unittest.TestCase):
         cadical = os.environ.get('CADICAL') or shutil.which('cadical')
         if cadical is None:
             self.skipTest('cadical is not available')
-        aig = SIGNED_MAC_DIR / 'signed-mac-4x4-c8.aig'
-        if not aig.is_file():
-            self.skipTest('the 4x4 signed-MAC corpus is not present')
+        aig = SIGNED_MAC_DIR / 'signed-mac-2x2-c2.aig'
+        spec_path = SIGNED_MAC_DIR / 'spec-signed-mac-2x2-c2.json'
+        if not aig.is_file() or not spec_path.is_file():
+            self.skipTest('the signed-MAC corpus is not present')
         import tempfile
         out = Path(tempfile.mkdtemp(prefix='ae-signed-mac-', dir='/tmp')) / 'out'
         env = dict(os.environ, PYTHONPATH=str(REPO / 'search') + os.pathsep + str(REPO))
         proc = subprocess.run(
             [sys.executable, str(REPO / 'search/run_with_lean.py'), str(aig),
-             '--a-width', '4', '--b-width', '4', '--c-width', '8', '--output-index', '8',
-             '--product-bit', '8', '--signed-a', '--signed-b', '--model', 'simple',
+             '--input-spec', str(spec_path), '--model', 'simple',
              '--no-cert', '--jobs', '1', '--out', str(out)],
             cwd=str(REPO), env=env, capture_output=True, text=True, timeout=900)
         self.assertEqual(proc.returncode, 0, proc.stderr[-800:])

@@ -96,7 +96,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 ## 5. 验证证据（G7）
 
 - **schema + 语义套件**：`python3 -m unittest discover -s tests/schema` → **OK**（含 `test_contract`、`test_artifacts`、`test_f2_bindings`、`test_aiger_cnf`、`test_affine_rewrite`、`test_rup_lrat`、`test_python_cpp_diff`）；`tests/differential/test_contract_faults.py` → 17 OK。
-- **干净目录重放**：`AE_F2_REPLAY=1` 的 producer→validator→Lean audit 重放 **6/6 OK**，含一条 signed-MAC 证书（空前缀，`End2End.mac`）。认证重放同样通过修订后的 `validate_status` / `validate_build_manifest` / `validate_audit_index(+axiom_policy)`。
+- **干净目录重放**：`AE_F2_REPLAY=1` 的 schema 套件 `tests/schema/test_artifacts.py` 重放 **6/6 测试通过**。**注意**：此 6 项并非 6 份 Lean 证书——前 4 项（`test_unsigned_search_artifacts`、`test_terminal_receipt_reconstructs_root_relation`、`test_assumed_spec_and_status`、`test_word_report_and_underlying_specs`）只做 **no-cert** producer→validator 校验，只有后 2 项（`test_certified_lean_audit_replay`、`test_certified_signed_mac_replay`，含一条 signed-MAC 证书，空前缀，`End2End.mac`）执行真正的 Lean 审计重放。认证重放同样通过修订后的 `validate_status` / `validate_build_manifest` / `validate_audit_index(+axiom_policy)`。
 - **结构+语义**：M4 新产物经 schema + validator 全绿——`examples/signed_mac/spec-*.json`、`examples/word/word-s-*.spec.json`（signedness 与 full/partial 都在）、各 receipt 变体（direct/guard/terminal split、transfer、word aggregate）。
 - **公理白名单（B3 修订）**：`lean_build_graph.py` 解析 `#print axioms` 的**实际依赖公理集**并强制 `schemas/axiom-policy.json`；审计索引保存 `audit_theorem`/`audit_theorem_type`/`verified_axioms`/`axiom_violations`/`axiom_policy`。手写 `axiom extraTrust` 负例被拒（`independently_audited=false`）；`native_decide` 桩为显式批准的信任边界（见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md)）。
 - **未知版本拒绝**，历史无版本格式只按明确 legacy profile 接收。

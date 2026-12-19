@@ -25,14 +25,19 @@ FIXED_DIR = REPO / 'examples/signed_fixed'
 corpora = sorted(FIXED_DIR.glob('*.aig')) if FIXED_DIR.is_dir() else []
 
 
-@unittest.skipUnless(corpora, 'signed fixed/sparse corpora are not present yet (P3)')
+@unittest.skipUnless(corpora, 'signed fixed/sparse corpora are not present yet (P3); '
+                              'the fixed signed MAC case is covered by '
+                              'tests/test_signed_mac.py SignedMacModelLayerTest and the '
+                              'm4-signed-mac-fixed-3x2-c2 regression case')
 class FixedMacModelLayerTest(unittest.TestCase):
     def test_netlist_matches_inputspec_oracle(self):
         for aig in corpora:
             spec_path = aig.with_name('spec-' + aig.stem + '.json')
-            if not spec_path.is_file():
-                continue
             with self.subTest(case=aig.stem):
+                # A registered corpus entry without its paired spec must skip with
+                # an explicit reason, never be silently dropped.
+                if not spec_path.is_file():
+                    self.skipTest(f'{spec_path} is not present')
                 spec = load_input_spec(spec_path)
                 n, gates, outputs = read(aig)
                 self.assertLessEqual(1 << n, 1 << 16, 'exhaustive only for small widths')

@@ -806,8 +806,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 306.655,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 15.777,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -828,8 +830,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 219.656,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 10.64,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -850,8 +854,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 205.888,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 8.724,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -872,8 +878,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 143.013,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 5.9,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -894,8 +902,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 388.906,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 19.753,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -916,8 +926,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 296.649,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 14.369,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -938,8 +950,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 277.432,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 12.899,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -960,8 +974,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 203.711,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 8.519,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -982,8 +998,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 271.111,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 11.784,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -1004,8 +1022,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 199.565,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 8.062,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -1026,8 +1046,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 507.609,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 26.505,
         "solver_seconds": 16,
         "word_claim": "word"
       },
@@ -1048,8 +1070,10 @@
         "conflicts": 5000000,
         "cpus": 4,
         "jobs": 1,
+        "lean_seconds": 173.307,
         "model": "simple",
         "recovery_rounds": 4,
+        "search_seconds": 9.887,
         "solver_seconds": 16,
         "word_claim": "conjunction"
       },
@@ -1298,6 +1322,7 @@
     "pythonpath": "search:.",
     "ram_kib": 31810628,
     "source_sha": "2dcd60a2ab83ff6ea5998900a46e73aee42d146c",
+    "source_sha_note": "environment.source_sha=2dcd60a is the literal HEAD recorded by regression.environment_info() when this candidate summary was generated; the D3 merge tip is 7857071 and the D2 measurement base is bd14b05. No core search code differs between 2dcd60a and 7857071 (both are the D3 branch before merge into main); the earlier report prose citing bd14b05 was the D2 base and is fixed.",
     "threads": {
       "MKL_NUM_THREADS": null,
       "OMP_NUM_THREADS": null,
@@ -1311,13 +1336,76 @@
     "unknown": 60
   },
   "generated": "2026-12-19T14:25:40",
-  "note": "M4 P9 sign-off REOPENED: the independent audit (docs/M4-audit-codex.md) found identity/version/theorem binding gaps and false-'audited' paths; the baseline and sign-off must be redone after the fixes. Denominator 339; blocked 0 is a candidate metric only.",
+  "note": "M4 P9 sign-off REOPENED: the independent audit (docs/M4-audit-codex.md) found identity/version/theorem binding gaps and false-audited paths; the baseline and sign-off must be redone after the fixes. denominator=339; summary holds 64 records (49 measured this pass + 15 history-only records without search/proof dims). blocked=0 is a candidate metric over the 49 measured records only and is NOT a claim that all 339 denominator cases were verified or that every necessary capability is closed. Signed-word per-bit search/lean seconds were re-read from the preserved D3 word-report.json artifacts (d3-w-* / d3-wp-*) and filled into meta.search_seconds / meta.lean_seconds (W4).",
   "proof_outcome": {
     "audited": 35,
     "none": 3,
     "solver_only": 10,
     "timeout": 1,
     "unknown": 15
+  },
+  "reconciliation": {
+    "denominator_count": 339,
+    "denominator_l3_marked": 68,
+    "frozen_baseline_records": 46,
+    "history_only_meta_missing_jobs_cpus": {
+      "count": 15,
+      "ids": [
+        "assumed-simple-8x8-a0",
+        "bridge-radix8-area-high-b63",
+        "irr-and-64x64-b127",
+        "signed-bms_signed_multipliers_16bit-BP-AR-BL:po16",
+        "signed-genmul_4x4_signed:po7",
+        "word-u-2x2-c3-full",
+        "word-u-2x2-c3-order",
+        "word-u-2x2-c3-partial",
+        "word-u-2x2-c4-full",
+        "word-u-2x2-c4-order",
+        "word-u-2x2-c4-partial",
+        "word-u-2x2-c5-full",
+        "word-u-2x2-c5-order",
+        "word-u-2x2-c5-partial",
+        "word-u-2x3-order"
+      ],
+      "reason": "these records predate the jobs/cpus fields in regression.case_meta; the frozen tests/baseline.json meta carries no jobs/cpus key, and they were not re-run in the candidate pass"
+    },
+    "l3_marked_not_in_summary": {
+      "count": 20,
+      "ids": [
+        "acc-next-u-4x4-a8:po8",
+        "fixed-constpo-one-4x3-b0",
+        "fixed-hard-16x16-b0-a15-b31",
+        "fixed-hard-32x32-a31-b63",
+        "fixed-hard-multi-ab-16x16-b31",
+        "fixed-hard-multi-ab-32x32-b63",
+        "fixed-multi-ab-8x8-b15",
+        "fixed-multi-low-8x8-b15",
+        "fixed-opt-a0fixed-16x16-b31",
+        "fixed-opt-a0fixed-32x32-b63",
+        "fixed-opt-multi-ab-16x16-b31",
+        "fixed-opt-multi-ab-32x32-b63",
+        "fixed-simple-16x16-a0-b31",
+        "fixed-simple-32x32-a0-b63",
+        "fixed-simple-8x8-a0-b15",
+        "mac-fixed-radix4-4x4-c8-b8",
+        "mac-fixed-radix8-4x4-c8-b8",
+        "mac_unsigned_16x16_UB2_DT_RP:po15",
+        "mac_unsigned_16x16_UB2_DT_RP:po31",
+        "mac_unsigned_16x16_USP_c42_RP:po32"
+      ]
+    },
+    "note": "blocked=0 counts only the independently_audited/proof layer of the cases that were actually run; it is NOT a claim that all 339 denominator cases were verified, nor that every necessary capability is closed. 20 l3-marked denominator cases were not run this pass (listed above).",
+    "proof_outcome_counts": {
+      "audited": 35,
+      "none": 3,
+      "solver_only": 10,
+      "timeout": 1,
+      "unknown": 15
+    },
+    "summary_history_only_no_dims": 15,
+    "summary_measured_this_pass": 49,
+    "summary_records": 64,
+    "summary_records_new_vs_frozen_baseline": 18
   },
   "search_outcome": {
     "screened": 45,

@@ -215,6 +215,8 @@ class AggregateCertifiedTest(unittest.TestCase):
     def test_unsigned_sparse_recoder_without_addend(self):
         # M2: an unsigned sparse recoder under a signed data word (the fixed bit
         # makes the recoder sparse) and M3's no-C aggregate path in one run.
+        # W4 re-verified: this *full* word (all result_width=4 bits, incl. the top
+        # bit) now audits after W2's M1 row-geometry fix.
         from input_spec import fixed_signed
         spec = fixed_signed(2, 2, ['a:1=0'], False, True)
         aig, word = self.write_case('m2', spec, 'simple')
@@ -222,11 +224,14 @@ class AggregateCertifiedTest(unittest.TestCase):
 
     def test_unsigned_sparse_without_addend(self):
         # M3: unsigned fixed/sparse word with *no* addend must not unfold cNat.
-        # The top carry bit of an unsigned sparse word hits a separate
-        # ``emit_terminal_bound`` boundary (the raw-terminal carry route emits
-        # ``sorryAx`` for this geometry, outside this line), so the map is the
-        # partial word 0..3: the reference equality -- the M3 fix -- is exercised
-        # for every non-reference bit and the conjunction audited.
+        # The top carry bit (bit 4 of fixed_unsigned(2,3,['a:1=0']), result_width 5)
+        # still hits the emit_terminal_bound boundary: the final ``omega`` in
+        # RawTerminal.closedFromCarry (search/emit_terminal_bound.py:107, emitted
+        # RawTerminal.lean) does not close and leaves ``sorryAx`` (W4 re-verified;
+        # see docs/M4-D-baseline-report.md "W4 re-verification").  The map is the
+        # partial word 0..3 so the reference equality -- the M3 fix -- is exercised
+        # for every non-reference bit and the conjunction audited.  Do NOT widen
+        # this to the full word until the foundation line closes that step.
         from input_spec import fixed_unsigned
         spec = fixed_unsigned(2, 3, ['a:1=0'])
         aig, word = self.write_case('m3', spec, 'simple', bits=range(4))

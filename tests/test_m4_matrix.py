@@ -158,7 +158,10 @@ class CertificateLayerTest(unittest.TestCase):
             proc = subprocess.run(cmd, cwd=str(REPO), env=env, capture_output=True, text=True,
                                   timeout=1800)
             if proc.returncode != 0:
-                self.skipTest(f'certified run did not close: {proc.stderr[-400:]}')
+                # A certified run that does not close is a real failure, not a
+                # skip: only missing tools/cadical may skip (handled above).
+                self.fail(f'certified run did not close (rc={proc.returncode}): '
+                          f'{proc.stderr[-800:]}')
             V.validate_status(json.loads((base / 'out/status.json').read_text()),
                               raw_sha256=V.sha256_file(SIGNED_4X4))
             manifest = json.loads((base / 'out/proof-source/build-manifest.json').read_text())
