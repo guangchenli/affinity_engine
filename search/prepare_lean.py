@@ -20,6 +20,24 @@ HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
 def invoke(name,*arguments):
     subprocess.run([sys.executable,str(HERE/name),*(str(x)for x in arguments)],check=True)
+def reconstruct_rows(rows,references):
+    """Rebuild the *complete* row list indexed by the real row ID.
+
+    The alias search only records the rows that contribute below the selected
+    bit; a signed correction row's shift is *not* monotone (a ``corr_recoder``
+    at shift ``na`` can be skipped while a later ``corr_data`` at shift ``nd`` is
+    kept, and a Booth ``corr_data`` may precede a skipped data row), so the
+    recorded set is not necessarily a contiguous prefix of ``references``. Fill
+    the rows that vanish modulo 2^(bit+1) from the reference (their reference
+    words stay for the full product identity) and keep the recorded aliases.
+    """
+    by_id={row['row']:row for row in rows}
+    if len(rows)!=len(by_id):
+        raise ValueError('row-aliases.json has duplicate row ids')
+    if any(j<0 or j>=len(references) for j in by_id):
+        raise ValueError('row-aliases.json names a row outside the reference geometry')
+    return [by_id.get(j) or dict(row=j,sign=sign,reference_bits=bits,aliases=[])
+            for j,(sign,bits) in enumerate(references)]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('aig',type=Path);p.add_argument('evidence',type=Path)
@@ -98,11 +116,11 @@ def main():
     references=make_rows(builder,spec,swapped,math_rows,model)
     if builder.gates!=gates:
         raise ValueError('Booth reference gates are missing from the augmented AIG')
-    # Rows above the selected bit vanish modulo 2^(bit+1). Keep their
-    # reference words for the full product identity without finding aliases.
-    for j in range(len(rows),len(references)):
-        sign,bits=references[j]
-        rows.append(dict(row=j,sign=sign,reference_bits=bits,aliases=[]))
+    # The alias search only records the rows that contribute below the selected
+    # bit; a signed correction row's shift is *not* monotone, so the recorded
+    # set is not necessarily a contiguous prefix of ``references``. Rebuild the
+    # complete list indexed by the real row ID.
+    rows=reconstruct_rows(rows,references)
     ir.write_text(json.dumps(rows))
     fi,wide=affine_rule_files(E/'frontier')
     prefix_args=['--module-prefix',P] if P else []

@@ -72,8 +72,11 @@ def main():
     ws=json.loads((d/'weighted-frontiers.json').read_text())
     sup=supports(n,G)
     orig=[]
-    for j,row in enumerate(rows):
-        k=shifts[j]; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
+    # The recorded rows are keyed by their *real* row ID, not by list position:
+    # a signed correction row may be omitted while a later row is present, so
+    # ``enumerate`` would read the wrong shift (and drop a contributed row).
+    for row in rows:
+        k=shifts[row['row']]; sign=row['sign']; bits=row['reference_bits']; alt=dict(row['aliases'])
         if k>=width:continue
         if sign:orig.append((k,sign))
         for col in range(k,width):
