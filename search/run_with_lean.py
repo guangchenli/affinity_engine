@@ -11,7 +11,7 @@ from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
                         identity_matches, load_input_spec, fixed_unsigned, fixed_signed,
-                        apply_fixed_bits, parse_fixed_assignment, InputSpec, operand_is_contiguous)
+                        apply_fixed_bits, InputSpec, operand_is_contiguous)
 from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
 from cofactor import cofactor_aig_bytes
 import nocert
@@ -153,7 +153,19 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
             p.error('the --assume flags do not match the saved search (a different assumption was proven)')
         if saved.cofactor_sha256!=cof_sha:
             p.error('the saved cofactor AIG has changed since the proof was produced')
+        cached_spec=cof_dir/'input-spec.json'
+        if not cached_spec.is_file() or load_input_spec(cached_spec).canonical_json()!=cofactor_spec.canonical_json():
+            p.error('the saved cofactor specification has changed since the proof was produced')
         evidence=json.loads((search_out/'status.json').read_text())
+        # A resumed conditional run must re-check the *cofactor search* identity
+        # exactly as a fresh run does (lines below): the cofactor search status is
+        # the arithmetic evidence the conditional transfer is built on, so a
+        # zeroed/edited sha256/raw_sha256/spec_sha256 in the saved status must be
+        # refused rather than trusted just because a completed run exists on disk.
+        if evidence['sha256']!=cof_sha:
+            p.error('the saved cofactor search was not linked to the generated cofactor AIG')
+        if not identity_matches(evidence,cof_sha,cofactor_spec):
+            p.error('the saved cofactor search was produced for a different specification')
         cof_terminal=evidence['external_terminal']
     else:
         d.mkdir(exist_ok=False,parents=True);cof_dir.mkdir()
@@ -313,20 +325,17 @@ def main():
             p.error('--signed-c needs --c-width (a signed addend C must be present)')
         reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed),
                                   signed_c=a.signed_c)
-    # ``--fixed`` and ``--assume`` are explicitly allowed together (a fixed bit
-    # constrains the search, an assumed bit is proved external on the raw AIG);
-    # only a *contradictory* position is rejected, and it is rejected here at
-    # parse time so no tool is resolved and no search runs.  This closes the
-    # deferred item where ``--fixed --assume --no-cert`` could reach execution.
+    # The fixed+assumed *sparse* layout (``--fixed`` together with ``--assume``) is
+    # a deferred capability (docs/M4-final-result.md §6): the cofactor front end
+    # cannot carry an external assumption back to a fixed/sparse operand layout, so
+    # the entry point rejects the combination at parse time.  This is done before
+    # any tool is resolved (no search runs), and it is never bypassed by --no-cert;
+    # previously a disjoint ``--fixed a:0=0 --assume b:0=0 --no-cert`` reached
+    # execution, closed the cofactor search and silently skipped the transfer, which
+    # contradicted the documented deferral.
     if a.fixed and a.assume:
-        fixed_positions={}
-        for item in a.fixed:
-            name,bit,value=parse_fixed_assignment(item)
-            fixed_positions[(name,bit)]=value
-        for item in a.assume:
-            name,bit,value=parse_fixed_assignment(item)
-            if (name,bit) in fixed_positions:
-                p.error(f'cannot assume {name}:{bit}: the bit is already fixed to a constant')
+        p.error('--fixed and --assume cannot be combined: the fixed+assumed sparse '
+                'layout is deferred and rejected at parse time (see docs/M4-final-result.md)')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)

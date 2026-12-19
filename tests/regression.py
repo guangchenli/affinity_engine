@@ -354,15 +354,25 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=Non
     Values are read back from the child artifact wherever the child records its
     own budget (the word report's ``budget`` block, or a status that carries the
     field).  The single-bit entry point does not record its cpu/thread
-    confinement in ``status.json``, so for those cases the *requested* value is
-    kept but tagged ``budget_source='requested'`` -- it is never presented as a
-    child read-back.  A word case reads back from the report (``report``); a
-    status that reports its own budget yields ``status``.
+    confinement in ``status.json`` and the word report's ``budget`` block omits
+    ``jobs`` (search/run_word.py), so the ``cpus``/``jobs`` value falls back to
+    the harness's request for those cases.  ``budget_source`` names the strongest
+    origin actually used (``report``, ``status``, or ``report+requested`` /
+    ``status+requested`` when a field fell back, or plain ``requested`` when
+    nothing was read back) and ``budget_requested_fields`` lists exactly the
+    cpu/thread fields kept from the request -- a requested value is never
+    presented as a child read-back.
     """
     status = result.get('status') or {}
     bit, model = case.get('product_bit'), case.get('model')
     cert_mode, search_seconds, lean_seconds = None, None, None
     source = 'requested'
+    # Fields whose value was taken from the harness's request rather than read
+    # back from a child artifact.  The single-bit entry point records neither
+    # cpus nor jobs in ``status.json``, and the word report's ``budget`` block
+    # omits ``jobs`` (search/run_word.py), so those fall back to the requested
+    # value and must be *labelled* as such rather than as a child read-back.
+    requested_fields = []
     if result.get('kind') == 'word':
         report = result.get('report') or {}
         budget = report.get('budget') or {}
@@ -374,23 +384,33 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=Non
         conflicts = budget.get('conflicts', conflicts)
         solver_seconds = budget.get('solver_seconds', solver_seconds)
         recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
-        cpus = budget.get('cpus', cpus)
-        jobs = budget.get('jobs', jobs)
-        source = 'report'
+        for field in ('cpus', 'jobs'):
+            if field in budget:
+                if field == 'cpus':
+                    cpus = budget['cpus']
+                else:
+                    jobs = budget['jobs']
+            else:
+                requested_fields.append(field)
+        source = 'report+requested' if requested_fields else 'report'
     else:
         model = status.get('model', model)
         cert_mode = status.get('cert_mode', cert_mode)
         search_seconds = _search_seconds(status)
         lean_seconds = _lean_seconds(status)
-        if 'cpus' in status or 'jobs' in status:
-            cpus = status.get('cpus', cpus)
-            jobs = status.get('jobs', jobs)
-            source = 'status'
-        # solver_seconds/conflicts/recovery_rounds are the values passed on the
-        # command line for this run; they are recorded as requested, not read back.
+        for field in ('cpus', 'jobs'):
+            if field in status:
+                if field == 'cpus':
+                    cpus = status['cpus']
+                else:
+                    jobs = status['jobs']
+            else:
+                requested_fields.append(field)
+        source = 'status' if not requested_fields else 'status+requested'
     return {'bit': bit, 'model': model, 'cert_mode': cert_mode, 'conflicts': conflicts,
             'solver_seconds': solver_seconds, 'recovery_rounds': recovery_rounds,
             'jobs': jobs, 'cpus': cpus, 'budget_source': source,
+            'budget_requested_fields': requested_fields,
             'search_seconds': search_seconds, 'lean_seconds': lean_seconds}
 
 def _sum_seconds(bits, field):

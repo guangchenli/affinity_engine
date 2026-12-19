@@ -155,13 +155,16 @@ class ParseTimeRejectionTest(unittest.TestCase):
             return subprocess.run(cmd, cwd=str(REPO), capture_output=True, text=True,
                                   timeout=180)
 
-    def test_overlapping_fixed_and_assume_is_rejected_at_parse_time(self):
-        # A position tied by both --fixed and --assume is contradictory and is
-        # rejected before any tool is resolved (no search runs); disjoint
-        # combinations stay explicitly allowed.
-        proc = self._run('--fixed', 'a:0=0', '--assume', 'a:0=0', '--no-cert')
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn('already fixed', proc.stderr + proc.stdout)
+    def test_fixed_and_assume_is_rejected_at_parse_time(self):
+        # The fixed+assumed sparse layout is deferred (docs/M4-final-result.md §6):
+        # *any* --fixed+--assume combination is rejected before a tool is resolved
+        # (no search runs) and is never bypassed by --no-cert.  Both the original
+        # disjoint counterexample and an overlapping position are refused.
+        for fixed, assume in ((('a:0=0'), ('b:0=0')), (('a:0=0'), ('a:0=0'))):
+            with self.subTest(fixed=fixed, assume=assume):
+                proc = self._run('--fixed', fixed, '--assume', assume, '--no-cert')
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn('cannot be combined', proc.stderr + proc.stdout)
 
 
 class MissingModelMetadataTest(unittest.TestCase):

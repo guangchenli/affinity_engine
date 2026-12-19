@@ -62,7 +62,7 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 - **G1 参考数学**：`tests/test_signed_mac.py` 小位宽**全输入穷举**对照 `InputSpec.result_value`；`minneg*minneg`、C-only signed、交叉项高位反例。
 - **G2 signed MAC 证书**：simple/radix2/4/8、mixed/swap、signed C、宽结果，LRAT + 独立 Lean 审计。
 - **G3 M2 清偿**：fixed/sparse×各模型×MAC 代表例审计；keep/compact、符号常量、C 固定位。
-- **G4 条件组合**：signed `multAssuming`/`macAssuming` 引用原始 A/B/C；符号位 assume 0/1；C 普通位与符号位 assume；mixed swap（`swap_operands=True`）；无 good 有反例且 good 可满足；错误假设非一律失败；prefix/resume 拒绝。`AE_SIGNED_ASSUME=1` 下 `tests.test_conditional_end_to_end` 全绿。
+- **G4 条件组合**：signed `multAssuming`/`macAssuming` 引用原始 A/B/C；符号位 assume 0/1；C 普通位与符号位 assume；mixed swap（`swap_operands=True`）；无 good 有反例且 good 可满足；错误假设非一律失败；prefix/resume 拒绝。**条件 resume 现复用 fresh 路径的完整身份校验**（`search/run_with_lean.py` 对保存的 cofactor 搜索状态重算并比对 `sha256/raw_sha256/spec_sha256`；清零任一即 rc=2，回归见 `tests/schema/test_f2_bindings.py::ConditionalResumeIdentityTest`）。`AE_SIGNED_ASSUME=1` 下 `tests.test_conditional_end_to_end` 全绿。
 - **G5 整字/acc**：signed/fixed word 与 wordMac、全 W 位含最高进位、partial 仅 `conjunction`、错误映射拒绝。`AE_WORD_E2E=1` → 7 tests OK；**6 例 signed/fixed full word + 6 例 partial 全部 `independently_audited`（`word`×3 / `wordMac`×3 / `conjunction`×6）**，均有留存 `word-report.json`（每位的 search/lean 秒见 [D 报告 G5 表](M4-D-baseline-report.md)）；blocked 0。（此前本文件与 D 报告曾写作"6 full + 1 representative partial"，与冻结 summary 的 12/12 不一致，此处按实际证据统一。）`acc-next-u-4x4-a8` 为**单 bit** `End2End.mac`，非整字 `wordMac`。
 - **G6 集成回归**：旧 unsigned l1/l2 不变（唯 `simple-area-p8:po0` 为 fast 180s 预算 wart，full 预算下 audited，非回归）；M3 E 高位 **16-bit PO31 / 32-bit PO63 均 audited**；legacy unsigned Lean 文本 13/13 文件字节一致。
 - **G7 F2**：见 [F2 冻结记录](M4-F2-freeze.md)；schema+语义套件、`AE_F2_REPLAY` 干净重放 **6/6 测试通过**（其中 **4 项为 no-cert producer→validator 校验**，仅后 2 项 `test_certified_lean_audit_replay` / `test_certified_signed_mac_replay` 是 Lean 证书重放，**不是 6 份 Lean 证书**）、未知版本拒绝。
@@ -129,7 +129,7 @@ f786547 docs: M4 plan (integration gate, proof-semantics closure and F2 contract
 **明确推迟（解析期精确拒绝，非缺口）**
 
 - 条件整字（multi-PO under `--assume`）：本期不交付，入口拒绝，不得降级为无条件聚合。
-- `--fixed` + `--assume` 的原始 sparse 布局：精确拒绝。
+- `--fixed` + `--assume` 的原始 sparse 布局：**精确拒绝**（`search/run_with_lean.py` 在解析期、任何工具解析之前拒绝**任何** `--fixed`+`--assume` 组合，且不被 `--no-cert` 绕过；先前的 disjoint 反例 `--fixed a:0=0 --assume b:0=0 --no-cert` 已不再 reach 执行/静默跳过 transfer）。回归见 `tests/test_m4_w7_bypasses.py::ParseTimeRejectionTest`。
 - signed 跨 model/swap 整字聚合：要求统一 model/swap，否则拒绝。
 
 **已知边界（已记录，非阻塞）**

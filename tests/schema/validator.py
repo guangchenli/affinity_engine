@@ -119,6 +119,20 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(',', ':'))
 
 
+def _is_real_hash(value):
+    """A recorded identity hash must be a well-formed, non-zero sha256.
+
+    A standalone manifest carries the proof identity copied from the frontier
+    summary and cannot recompute ``spec_sha256`` on its own; without this check a
+    "unsigned standalone manifest with zero specification hash" is accepted
+    purely because the field is present.  The all-zero sentinel (and any
+    non-sha256 string) is not a produced identity, so it is rejected.
+    """
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in '0123456789abcdef' for c in value)
+            and any(c != '0' for c in value))
+
+
 def recompute_spec_sha256(spec_obj):
     return sha256_bytes(canonical(spec_obj).encode())
 
@@ -169,6 +183,26 @@ def _agree_spec(embedded, spec, label):
 def load_axiom_policy():
     from lean_build_graph import load_axiom_policy as _load
     return _load()
+
+
+def approved_axiom_policy_summary():
+    """The approved repository axiom policy exactly as an audit index records it.
+
+    ``lean_build_graph.py`` writes the applied policy (its version, core/forbidden
+    sets and native-decide pattern) plus the sha256 of the checked-in
+    ``schemas/axiom-policy.json`` it was loaded from.  Returning the same
+    projection lets the validator compare a recorded policy against the *approved
+    repository* policy rather than trusting whatever an index happened to carry.
+    """
+    from lean_build_graph import load_axiom_policy as _load
+    policy = _load()
+    summary = {k: policy[k] for k in
+               ('policy_version', 'core_axioms', 'native_decide_approved',
+                'native_decide_axiom_pattern', 'forbidden_axioms')
+               if k in policy}
+    if policy.get('_sha256'):
+        summary['sha256'] = policy['_sha256']
+    return summary
 
 
 def is_approved_axiom(name):
@@ -236,6 +270,15 @@ def validate_identity(obj, *, raw_sha256=None, spec=None, require=False, label='
     if require:
         missing = [f for f in IDENTITY_TRIPLE if obj.get(f) is None]
         check(not missing, f'{label}: incomplete proof identity; missing {missing}')
+        # The complete identity must be a *real* identity, not the all-zero
+        # sentinel filled in to satisfy the presence check (which no producer
+        # writes).  Both hashes are validated here; ``spec_version`` is a small
+        # integer checked separately.
+        for field in ('raw_sha256', 'spec_sha256'):
+            value = obj.get(field)
+            if value is not None:
+                check(_is_real_hash(value),
+                      f'{label}: {field} is not a real non-zero sha256 hash')
     check_version(obj, field='spec_version', expected=current_input_spec_version(), label=label)
     if spec is not None:
         if obj.get('spec_sha256') is not None:
@@ -349,18 +392,28 @@ def validate_row_aliases(obj, *, augmented_aig=None, spec=None, model=None,
             for pair in entry['aliases']:
                 for lit in pair:
                     check(lit < limit, f'{label}: alias literal {lit} exceeds augmented graph')
-    if spec is not None and model is not None and model == 'simple':
-        # Rebuild the reference geometry from the frozen model authority.  A
-        # *search* artifact records only the rows that contribute below the
-        # selected bit (``run_raw_frontier`` omits the rest), while a *proof*
-        # artifact fills every row; both are increasing subsets of the geometry.
-        # Only the 'simple' model is reconstructed here: the radix/Booth layouts
-        # also depend on the math-sign row selection, which row-aliases.json does
-        # not carry, so a full reconstruction needs that additional context.
+    if spec is not None and model is not None:
+        # Rebuild the reference geometry from the frozen model authority for *every*
+        # model: the row ids must name real geometry rows, and the rows that
+        # contribute below the selected result bit must all be present.  A *search*
+        # artifact records only those contributing rows (``run_raw_frontier`` omits
+        # the rest), while a *proof* artifact fills every row.
+        #
+        # The required set is exactly the rows whose shift is at or below the
+        # selected bit -- the rows ``column_peel.frontier_tokens`` emits for a
+        # search artifact.  A sparse *search* subset (``complete=False``) must
+        # still contain every required row, so an empty list can no longer stand in
+        # for a case that genuinely needs contributing rows; when the caller
+        # declares a complete geometry the rows must name every geometry row.
         from partial_product_model import row_geometry
         layout = row_geometry(model, spec, swap_operands)
         check(all(0 <= row < len(layout) for row in rows),
               f'{label}: a row id is outside the {model} geometry ({len(layout)} rows)')
+        required = {j for j, (shift, _) in enumerate(layout) if shift <= spec.result_bit}
+        present = set(rows)
+        missing = sorted(r for r in required if r not in present)
+        check(not missing,
+              f'{label}: required contributing row(s) {missing} missing from the {model} geometry')
         if complete:
             check(rows == list(range(len(layout))),
                   f'{label}: complete row set disagrees with the {model} geometry {len(layout)}')
@@ -600,6 +653,26 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
         check(not violations, f'{label}: independently_audited with recorded axiom violations')
         bad = [a for a in axioms if not is_approved_axiom(a)]
         check(not bad, f'{label}: verified axiom set contains unapproved axioms {bad}')
+        # The trust boundary an index records must be the *approved repository*
+        # policy, not merely whatever policy an audit happened to run with: the
+        # recorded ``axiom_policy.sha256`` is compared against the checked-in
+        # ``schemas/axiom-policy.json``, and the recorded boundary fields must
+        # agree with it.  Replacing the hash with 64 zeroes (or omitting the
+        # record) is rejected even when the axiom names themselves are approved.
+        approved = approved_axiom_policy_summary()
+        check(isinstance(approved.get('sha256'), str) and approved['sha256'],
+              f'{label}: the approved repository axiom policy has no sha256')
+        policy = obj.get('axiom_policy')
+        check(isinstance(policy, dict),
+              f'{label}: independently_audited without the applied axiom policy record')
+        check(policy.get('sha256') == approved['sha256'],
+              f'{label}: axiom_policy.sha256 {policy.get("sha256")!r} is not the approved '
+              f'repository policy {approved["sha256"]!r}')
+        for field in ('policy_version', 'core_axioms', 'native_decide_approved',
+                      'native_decide_axiom_pattern', 'forbidden_axioms'):
+            if field in policy:
+                check(policy[field] == approved.get(field),
+                      f'{label}: axiom_policy.{field} disagrees with the approved repository policy')
     return obj
 
 

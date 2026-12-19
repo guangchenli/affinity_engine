@@ -23,6 +23,17 @@
 > 四项哈希已按实际 HEAD 重新计算（见下表）。**重冻结仍以协调者在最终 SHA 上
 > 重跑验收后的哈希为基线。**
 
+> **W11 哈希刷新（修复第三次复审 M5/M6 的冻结不一致）。** 第三次复审
+> （`docs/M4-reaudit3-codex.md` §4）指出 §2 中 `schemas/axiom-policy.json`
+> （记录 `ff84142d…` vs 实际 `0bbbe092…`）与 `search/lean_build_graph.py`
+> （记录 `4767d244…` vs 实际 `f9199cd9…`）两项已过期（由 W7 的公理策略修订
+> 引入）；W11 另外修订了 `tests/schema/validator.py`、`tests/schema/
+> test_f2_bindings.py`、`tests/differential/test_contract_faults.py` 三项。
+> 本表已按 W11 工作树 HEAD 重算全部 27 项哈希（见下表 §2）。
+> **注意**：`schemas/axiom-policy.json` 与 `search/lean_build_graph.py` 归
+> W10；若 W10 随后落地修改其中任一，须再次重算本表。重冻结仍以协调者在最终
+> SHA 上重跑验收后的哈希为基线。
+
 工具链与机器：
 
 ```
@@ -53,16 +64,16 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | `word-report.schema.json` | `ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6` |
 | `word-aggregate-manifest.schema.json` | `58848cab6d731cf231aa074984c83a87b6271f1a606974f3b641473cd4b7cc93` |
 | `status.schema.json` | `0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f` |
-| `axiom-policy.json`（新增，非 JSON Schema） | `ff84142d2af5142a3f80d1a853b94b176a673db0112299d9e3c6393c04b15bf7` |
+| `axiom-policy.json`（新增，非 JSON Schema） | `0bbbe092843fe74a0a26d003b0551a6c9f8240b7583657a19a3d63b342011afc` |
 
 语义 validator 与 golden fixture：
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `f2a8d99dac63928afabcf2b5a02bf91db44ca60a328828c8f64859b5662cc8f5` |
-| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `80e53b00262fcad8d31864b5a7a50a07c5c626e1fc99ac7c812309acdd7167bb` |
-| `search/lean_build_graph.py`（修订：公理白名单） | `4767d244ed4fe2dc048b1ee4fa7a547bd85003e02de79d2ba2e07a51473fd8d9` |
-| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `bf9288f07b8a221b140b21d7f56fcea6a8c9e53135207c6738eecec0fc9d29ca` |
+| `tests/schema/validator.py` | `e724e95934b1a5a356d5f87382b89058eab6f1f8551c333bd2140486773692f7` |
+| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `6e1b4db7eae83ec8fad0be2e727faadc03a16aa5cd857f63490476221b493eb1` |
+| `search/lean_build_graph.py`（修订：公理白名单） | `f9199cd91b4077830b53d16d9828bfe7f93669670deea151ecc8b4bec0ca1351` |
+| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `22492ae57a02888d69d1ded55e347a9bfd5128ea9343e0c3d79bd022c4aebee7` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
 | `tests/schema/golden/affine_rules.jsonl` | `235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c` |
@@ -130,16 +141,19 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | status 内嵌 spec 换成 unsigned、另传 signed spec | 内嵌 spec 与传入 spec 必须逐字节一致（status 与 manifest 同） | `StatusEmbeddedSpecTest`、`ManifestIdentityRequiredTest` |
 | transfer 仅改 `good_chain`/`good`/`root` 为无关 literal | 由 `good_lits` 按 producer 的（反转）顺序重建整条链与 `good`，并核对图实际输出根 | `TransferGoodChainTest` |
 | row-aliases 省略（稀疏）低位行 / 合法 `reference_sign` literal | 行集改为“几何内的有序无重复子集”（`complete=True` 时才要求全行）；`reference_sign`/`sign` 放宽为 literal | `RowAliasesGeometryTest` |
+| audit index 替换 `axiom_policy.sha256`（64 个 0）/ 缺 `axiom_policy` 记录 | 已审计 index 记录的策略须与**已批准仓库策略** `schemas/axiom-policy.json` 逐字段及 sha256 一致 | `AuditIndexBindingTest.test_replaced_policy_sha256_is_rejected`、`…test_missing_policy_record_is_rejected`、`…test_policy_boundary_field_mismatch_is_rejected` |
+| 真实简单例应为 `[0,1,2,4]` 却传空行集 / radix4 命名行 999 | 对**所有 model**校验行号在几何范围内，且“必填贡献行”（`shift ≤ result_bit`）必须存在；稀疏合法子集仅当 `complete=False` | `RowAliasesGeometryTest` |
+| unsigned 独立 manifest `spec_sha256`（或 `raw_sha256`）为 64 个 0 | 完整身份三元组的哈希必须是真实非零 sha256（不能仅凭字段存在） | `ManifestBindingTest.test_standalone_zero_identity_is_rejected` |
 
 ### 5.2 精确限制（不再过度承诺）
 
 - **unsigned build-manifest 无内嵌 `spec`**（`prepare_lean.py` 仅 signed 内嵌）：此时 `spec_sha256` 无法仅由该 artifact 重算；修订通过并列 `status` 的交叉绑定（`validate_build_manifest(..., status=…)`）覆盖。身份三元组**恒必需**（删任一字段即拒绝），单文件尚不能重算 `spec_sha256`；替代方案是让 producer 一律内嵌 `spec`（属 emitter 变更，超出本次范围）。
-- **row-aliases 行几何**：`row-aliases.json`（搜索产物）按目标位**省略**不贡献的行，`prepare_lean.py` 的 `arithmetic-rows.json`（证明产物）才补齐完整行。修订据此接受任何“几何内的有序无重复子集”，仅在调用方声明 `complete=True` 时要求完整几何；`model='simple'` 且提供 `spec` 时才可重算几何。其余模型因缺少 math-sign 行选择仍不重建（需把该选择写入 artifact）。`reference_sign`/`sign` 为 AIG 控制 literal（真实值如 10/521/2），schema 已放宽为 `integer≥0`。
+- **row-aliases 行几何**：`row-aliases.json`（搜索产物）按目标位**省略**不贡献的行，`prepare_lean.py` 的 `arithmetic-rows.json`（证明产物）才补齐完整行。修订据此接受任何“几何内的有序无重复子集”，仅在调用方声明 `complete=True` 时要求完整几何；提供 `spec`+`model` 时对**所有** model（`simple`/`radix2`/`radix4`/`radix8`）用 `partial_product_model.row_geometry` 重算几何：行号须在几何范围内，且“必填贡献行”（`shift ≤ result_bit`，即 `column_peel.frontier_tokens` 为搜索产物写出的行）必须存在——空行集不再被接受。`reference_sign`/`sign` 为 AIG 控制 literal（真实值如 10/521/2），schema 已放宽为 `integer≥0`。
 - **native_decide 白名单按名字**：见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md) §3.1 的残余限制与替代方案。
 
 ## 6. 冻结后的变更策略
 
 - 冻结后新增/修改 schema 必须走**新契约版本**（`contract_version` 递增或新文件名 + 显式 reader），不得就地改旧 schema 或回填旧 payload。
-- **本次变更说明**：原冻结被独立审计判定不通过后即已作废（本文件头部状态），W3 的修订发生在**重冻结之前**，因此就地修订允许。修订内容为：`audit-index.schema.json` 增加**可选**字段（`audit_theorem`/`audit_theorem_type`/`verified_axioms`/`axiom_violations`/`axiom_policy`），对已有合法文档向后兼容；新增的 `axiom-policy.json` 为契约相邻的可审计文件。已重新计算本文件 §1/§2 的全部哈希，重冻结时以之为基线。
+- **本次变更说明**：原冻结被独立审计判定不通过后即已作废（本文件头部状态），W3/W8/W11 的修订均发生在**重冻结之前**，因此就地修订允许。修订内容为：`audit-index.schema.json` 增加**可选**字段（`audit_theorem`/`audit_theorem_type`/`verified_axioms`/`axiom_violations`/`axiom_policy`），对已有合法文档向后兼容；新增的 `axiom-policy.json` 为契约相邻的可审计文件。W11 不新增 schema 字段，只在语义 validator 收紧（策略身份、行几何、独立 manifest 零哈希）；W10 对 `axiom-policy.json`/`lean_build_graph.py` 的改动亦属就地修订（库外策略文件切分按名字）。已按 W11 HEAD 重新计算本文件 §1/§2 的全部 27 项哈希，重冻结时以之为基线（见上 W11 注）。
 - 逻辑规格（`InputSpec` 字段/canonical/哈希）与 `WordSpec`/`AssumedSpec` 版本及 hash 输入保持不变。
 - C++ 移植（阶段 5）以本冻结包为行为契约：同一输入须生成**有效且可被库外 Lean 独立审计的等价证明**；不要求中间产物逐字节一致。
