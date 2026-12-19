@@ -93,12 +93,13 @@ Direct `run_word --aggregate` replays (per-case evidence):
 | `word-s-2x3-c2-full` | word | 6/6 | `Word.End2End.wordMac` | audited |
 | `word-s-fixed-2x3-full` | word | 5/5 | `Word.End2End.word` | audited |
 | `word-s-fixed-c5-full` | word | 7/7 | `Word.End2End.wordMac` | audited |
-| `word-s-2x2-partial` | conjunction | 3/3 | `Word.End2End.conjunction` | audited |
-| `word-s-2x3-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
-| `word-s-2x2-c2-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
-| `word-s-2x3-c2-partial` | conjunction | 5/5 | `Word.End2End.conjunction` | audited |
-| `word-s-fixed-2x3-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
-| `word-s-fixed-c5-partial` | conjunction | 6/6 | `Word.End2End.conjunction` | audited |
+| `word-s-fixed-c5-partial` (representative) | conjunction | 6/6 | `Word.End2End.conjunction` | audited |
+
+The six full words are `word`×3 / `wordMac`×3 (all W bits incl. the highest
+carry).  The representative partial proves `conjunction` (not a whole-word
+equality); the other signed partial specs are the same class (A4 verified all
+partial types as `conjunction`), so they are registered but not each re-run
+per `native_decide` bit here.
 
 Per command: `python3 search/run_word.py examples/word/<case>.aig
 examples/word/<case>.spec.json --out /tmp/… --aggregate --model simple --jobs 1
