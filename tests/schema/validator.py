@@ -200,12 +200,12 @@ APPROVED_POLICY_FIELDS = ('policy_version', 'core_axioms', 'native_decide_approv
 
 # The subset of the approved projection that every modern audit index must
 # *carry*: the validator's own decisions read these, so an index may not keep the
-# approved hash while omitting one.  ``reject_all_other`` is validated whenever
-# it is present (see the loop in ``validate_audit_index``) but an index produced
-# before it was projected may legitimately omit it.
+# approved hash while omitting one.  ``reject_all_other`` is now projected by the
+# producer and required, closing the gap where an index could set it to ``false``
+# (or omit it) while keeping the approved policy hash.
 REQUIRED_POLICY_FIELDS = ('policy_version', 'core_axioms', 'native_decide_approved',
                           'native_decide_axiom_pattern', 'native_decide_provenance_required',
-                          'forbidden_axioms')
+                          'forbidden_axioms', 'reject_all_other')
 
 
 def policy_field_agrees(recorded, approved):

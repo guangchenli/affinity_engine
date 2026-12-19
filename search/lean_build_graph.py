@@ -424,7 +424,7 @@ def main():
     policy_summary={k:policy[k] for k in
                     ('policy_version','core_axioms','native_decide_approved',
                      'native_decide_axiom_pattern','native_decide_provenance_required',
-                     'forbidden_axioms')
+                     'forbidden_axioms','reject_all_other')
                     if k in policy}
     if policy.get('_sha256'):policy_summary['sha256']=policy['_sha256']
     extra=dict(audit_theorem=a.audit,axiom_policy=policy_summary,
