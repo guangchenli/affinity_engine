@@ -99,12 +99,9 @@ theorem closedFromCarry (i : Nat → Bool)
     total G i wordTerms / {1<<d} % 2 := by omega
   norm_num only [Nat.reducePow] at m
   rw [m]
-  have A (b : Bool) : bitN b ≤ 1 := by cases b <;> decide
-  simp only [wordTerms,total,weightAt,Nat.reducePow,Nat.add_zero,one_mul]
-'''
-    for j,l in wc:
-        S+=f'  have h{j} := A (G.denote i {l})\n'
-    S+=f'''  omega
+  have hlen : {d} < ({r['word']} : List Nat).length := by decide
+  have h := AffinityEngine.WeightedTraceGeneric.total_mapIdx_digit G i ({r['word']} : List Nat) {d} hlen
+  simpa [wordTerms, List.mapIdx_cons] using h
 #print axioms closedFromCarry
 end {mod}
 '''
