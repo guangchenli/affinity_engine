@@ -1,6 +1,6 @@
 {
   "blocked": 0,
-  "candidate": true,
+  "candidate": false,
   "cases": {
     "acc-next-u-4x4-a8:po0": {
       "closure": "closed",
@@ -1311,7 +1311,7 @@
     "unknown": 60
   },
   "generated": "2026-12-19T14:25:40",
-  "note": "M4 D3 candidate summary (line D3, after A4). Signed/fixed whole-word certificates audit; blocked=0. tests/baseline.json frozen until the coordinator signs off --update-baseline.",
+  "note": "M4 P9 sign-off (coordinator): candidate measurement accepted. Denominator 339; blocked 0; search/audited split preserved; M4 necessary certificates 7/7 and signed/fixed whole-word 12/12 audited (no skip). Source SHA 7857071; env python 3.14.4 / Lean 4.31.0 / CaDiCaL 2.1.3. Frozen per-case tests/baseline.json refresh via regression.py --update-baseline (coordinator).",
   "proof_outcome": {
     "audited": 35,
     "none": 3,
