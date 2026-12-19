@@ -4,7 +4,7 @@
   "description": "The approved axiom (trust) boundary for the independent Lean audit performed by search/lean_build_graph.py. The auditor parses the real '#print axioms' dependency set of the audited entry theorem and rejects the module/audit whenever any axiom falls outside the approved set. The policy is deliberately a separate, auditable file: changing the trust boundary is a reviewable change to this document, not an implicit side effect of generated proof sources.",
   "core_axioms": ["propext", "Classical.choice", "Quot.sound"],
   "native_decide_approved": true,
-  "native_decide_axiom_pattern": "^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*\\._native\\.native_decide\\.[A-Za-z0-9_.]+$",
+  "native_decide_axiom_pattern": "^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*\\._native\\.native_decide\\.ax_[0-9]+_[0-9]+$",
   "forbidden_axioms": ["sorryAx"],
   "native_decide_trust": "Approved trust boundary: axioms emitted by Lean's native_decide elaborator (names of the form <decl>._native.native_decide.<suffix>). native_decide replaces kernel reduction of a closed Boolean/decidable proposition by a compiled evaluator; its correctness is trusted like the toolchain, not proved in the kernel. This boundary was explicitly approved for M4 (see docs/M4-audit-native-decide-policy.md). Extending it is a change to this file.",
   "reject_all_other": true

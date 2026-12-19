@@ -11,7 +11,7 @@ from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
                         identity_matches, load_input_spec, fixed_unsigned, fixed_signed,
-                        apply_fixed_bits, InputSpec, operand_is_contiguous)
+                        apply_fixed_bits, parse_fixed_assignment, InputSpec, operand_is_contiguous)
 from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
 from cofactor import cofactor_aig_bytes
 import nocert
@@ -29,29 +29,54 @@ def _tool(name,env):
 
 def reject_unsupported_signed(p,signed_a,signed_b,has_c,sparse=False,no_cert=False,signed_c=False,
                               a_width=None,b_width=None,result_width=None):
-    """Parse-time guard for signed specifications that are not yet justifiable.
+    """Parse-time guard for signed specifications, keyed on the full operand triple.
 
-    A signed specification must never silently flow into the unsigned reference
-    construction (that would only prove the unsigned product). Signedness is
-    detected across every operand, including the addend ``C`` (which has its own
-    ``signed`` flag and no CLI operand-edge flag), so a C-only signed spec is
-    rejected instead of being treated as unsigned. Signed MAC (the cross term
-    ``2^(a+b) s_a s_b`` survives a wider result) and signed sparse/fixed layouts
-    (the Booth/fixed M2 boundary) stay rejected; signed simple and signed Booth
-    are certified by the signed Lean flow.
+    Signedness is detected across every operand, including the addend ``C`` (which
+    has its own ``signed`` flag and no CLI operand-edge flag), so a C-only signed
+    spec is recognised instead of being treated as unsigned.  Every signed
+    combination that once had to be rejected here is now certified by the signed
+    P2/P3 Lean flow -- signed ``C``, signed MAC (whose cross term ``2^(a+b) s_a s_b``
+    survives a wider result), signed sparse/fixed layouts and a signed wide
+    product -- so this guard currently rejects nothing and returns immediately.
+
+    It is kept as the single, deliberately central place to re-introduce a
+    parse-time rejection should a signed combination stop being justifiable, and
+    all callers keep routing every signed specification through it.  It must
+    never be bypassed by ``--no-cert``.
     """
-    if not (signed_a or signed_b or signed_c):
-        return
-    # Signed C, signed MAC (the cross term 2^(a+b) s_a s_b no longer vanishes for
-    # a wider result) and signed fixed/sparse layouts are certified by the P2/P3
-    # signed Lean flow. Only combinations whose emitters are not yet audited keep
-    # an explicit parse-time rejection here.
     return
 
 def request_signedness(request):
     """The ``(a, b, c)`` signedness triple of a resolved request (absent C -> False)."""
     return (request.a.signed, request.b.signed,
             bool(request.c is not None and request.c.signed))
+
+def legacy_resume_rejects_signed(saved, signed_a, signed_b, signed_c):
+    """True when a legacy (no embedded spec) receipt is resumed with signedness flags.
+
+    A legacy receipt was produced by the old unsigned pipeline and carries no
+    specification identity; supplying ``--signed-*`` would build the request from
+    the flags and re-point the (still unsigned) proof at signed semantics, so it
+    must be refused.
+    """
+    return 'spec' not in saved and bool(signed_a or signed_b or signed_c)
+
+def proof_spec_from_floor(floor):
+    """The specification ``prepare_lean`` will actually emit from a search summary.
+
+    A modern summary embeds the resolved ``spec``; a legacy summary has only the
+    old width/bit fields and is reconstructed unsigned by ``prepare_lean``.
+    Comparing this with the request before an ``audited`` status is written
+    catches a legacy receipt that was silently upgraded to a different
+    signedness (the request would claim signed while the emitted proof is
+    unsigned).
+    """
+    if 'spec' in floor:
+        return InputSpec.from_obj(floor['spec'])
+    na,nb=floor['input_widths']
+    nc=floor.get('c_width',0)
+    bit,order=floor['product_bit'],floor['output_index']
+    return mac_unsigned(na,nb,nc,bit,order) if nc else legacy_unsigned(na,nb,bit,order)
 
 def signedness_flags_conflict(request, signed_a, signed_b, signed_c):
     """True when CLI signedness flags contradict the resolved request.
@@ -225,7 +250,9 @@ def main():
                    help='tie an operand bit to a constant, e.g. --fixed a:0=0 (repeatable)')
     p.add_argument('--assume',action='append',default=[],metavar='OP:BIT=VAL',
                    help='assume an operand primary input is fixed to 0/1 externally, '
-                        'e.g. --assume a:0=0 (repeatable); proves good -> PO = result bit')
+                        'e.g. --assume a:0=0 (repeatable); proves good -> PO = result bit. '
+                        'May be combined with --fixed on disjoint positions; a position '
+                        'tied by both --fixed and --assume is rejected at parse time')
     p.add_argument('--signed-a',action='store_true',
                    help='interpret operand A as a two\'s-complement (signed) word')
     p.add_argument('--signed-b',action='store_true',
@@ -286,6 +313,20 @@ def main():
             p.error('--signed-c needs --c-width (a signed addend C must be present)')
         reject_unsupported_signed(p,a.signed_a,a.signed_b,a.c_width is not None, bool(a.fixed),
                                   signed_c=a.signed_c)
+    # ``--fixed`` and ``--assume`` are explicitly allowed together (a fixed bit
+    # constrains the search, an assumed bit is proved external on the raw AIG);
+    # only a *contradictory* position is rejected, and it is rejected here at
+    # parse time so no tool is resolved and no search runs.  This closes the
+    # deferred item where ``--fixed --assume --no-cert`` could reach execution.
+    if a.fixed and a.assume:
+        fixed_positions={}
+        for item in a.fixed:
+            name,bit,value=parse_fixed_assignment(item)
+            fixed_positions[(name,bit)]=value
+        for item in a.assume:
+            name,bit,value=parse_fixed_assignment(item)
+            if (name,bit) in fixed_positions:
+                p.error(f'cannot assume {name}:{bit}: the bit is already fixed to a constant')
     if a.no_cert:
         nocert.enable()
     resolve_tools(a,p)
@@ -305,6 +346,15 @@ def main():
         if 'spec' in saved:
             request=InputSpec.from_obj(saved['spec'])
         else:
+            # A legacy receipt carries no specification identity and was, by
+            # definition of the legacy producer, unsigned.  It must never be
+            # upgraded by supplying ``--signed-*`` flags: those would only build
+            # the request from the flags and re-point the (still unsigned) proof
+            # at signed semantics.
+            if legacy_resume_rejects_signed(saved,a.signed_a,a.signed_b,a.signed_c):
+                p.error('the saved search is a legacy unsigned receipt with no embedded '
+                        'specification; it cannot be resumed with --signed-a/--signed-b/'
+                        '--signed-c (which cannot upgrade its unsigned proof)')
             na,nb=saved['input_widths']
             nc=saved.get('c_width')
             target=saved['product_bit'];order=saved['output_index']
@@ -447,6 +497,13 @@ def main():
     proof=replay/'proof-source'
     command('prepare_lean.py',raw,search_out,proof,'--solver',a.solver.resolve(),
             *(['--module-prefix',P] if P else []))
+    # Re-check the specification the emitter actually produced against the request
+    # *before* any audited status is written: a receipt whose proof is unsigned
+    # can never be relabelled signed (nor the reverse).
+    floor=json.loads((search_out/'frontier/summary.json').read_text())
+    if proof_spec_from_floor(floor).canonical_json()!=request.canonical_json():
+        p.error('the generated proof specification does not match the request; '
+                'this receipt cannot be upgraded to a different signedness or layout')
     m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),

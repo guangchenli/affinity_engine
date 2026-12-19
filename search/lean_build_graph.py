@@ -22,12 +22,18 @@ BAD=re.compile(r'(\bsorryAx\b|error[:(]|declaration uses .sorry.)')
 # widening it is a reviewable change to that file, not a silent side effect.
 AXIOM_DEPENDS=re.compile(r"'([^']+)'\s+depends on axioms:\s*\[(.*?)\]",re.S)
 AXIOM_NONE=re.compile(r"'([^']+)'\s+does not depend on any axioms")
-NAME_TOKEN=re.compile(r'[A-Za-z0-9_.]+')
+# The ``#print axioms`` body is a comma-separated list of *complete* declaration
+# names (which may contain Unicode, e.g. ``α``, or a prime, e.g. ``propext'``).
+# Each token is kept verbatim (matched against the approved set) except for the
+# printer's trailing annotation ``✝`` (U+271D), which Lean appends to some names
+# and is not part of the declaration name; matching a *prefix* or dropping a
+# genuinely unparsable token would silently widen the trust boundary.
+AXIOM_MARKER='✝'
 DEFAULT_AXIOM_POLICY={
     'policy_version':1,
     'core_axioms':['propext','Classical.choice','Quot.sound'],
     'native_decide_approved':True,
-    'native_decide_axiom_pattern':r'^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\._native\.native_decide\.[A-Za-z0-9_.]+$',
+    'native_decide_axiom_pattern':r'^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\._native\.native_decide\.ax_[0-9]+_[0-9]+$',
     'forbidden_axioms':['sorryAx'],
     'reject_all_other':True,
 }
@@ -36,16 +42,30 @@ def default_policy_path():
     return Path(__file__).resolve().parent.parent/'schemas'/'axiom-policy.json'
 
 def load_axiom_policy(path=None):
-    """The approved axiom whitelist.
+    """The approved axiom whitelist, fixed to the repository policy.
 
-    Reads the external, auditable ``schemas/axiom-policy.json`` (overridable by
-    an explicit path or ``AE_AXIOM_POLICY``); a missing/invalid file falls back
-    to the built-in default of the same policy so the audit never silently
-    proceeds with *no* policy.
+    The trust boundary is the checked-in ``schemas/axiom-policy.json``.  The
+    ``AE_AXIOM_POLICY`` environment variable is deliberately *ignored*: an
+    environment-controlled policy would let the trust boundary be replaced at
+    audit time.  An explicit ``path`` is accepted only when it reproduces the
+    repository policy byte for byte; any other replacement is refused.  The
+    loaded file's sha256 is recorded so a reader can verify the exact approved
+    policy identity.  A missing/invalid repository file falls back to the
+    built-in default of the same policy so the audit never silently proceeds
+    with *no* policy.
     """
-    candidate=path or os.environ.get('AE_AXIOM_POLICY') or default_policy_path()
+    repo=default_policy_path()
+    candidate=repo if path is None else Path(path)
+    if candidate != repo:
+        try:
+            override=candidate.read_bytes()
+        except OSError as exc:
+            raise ValueError(f'cannot read the axiom policy override {candidate}: {exc}')
+        if override!=repo.read_bytes():
+            raise ValueError('axiom policy overrides are refused: the approved policy is '
+                             f'the repository {repo}')
     try:
-        loaded=json.loads(Path(candidate).read_text())
+        loaded=json.loads(candidate.read_text())
     except (OSError,ValueError):
         loaded=None
     policy=dict(DEFAULT_AXIOM_POLICY)
@@ -55,7 +75,7 @@ def load_axiom_policy(path=None):
     policy['forbidden_axioms']=list(policy.get('forbidden_axioms') or DEFAULT_AXIOM_POLICY['forbidden_axioms'])
     policy['_source']=str(candidate)
     try:
-        policy['_sha256']=info(Path(candidate))
+        policy['_sha256']=info(repo)
     except (OSError,NameError):
         policy['_sha256']=None
     return policy
@@ -78,17 +98,28 @@ def classify_axioms(axioms,policy):
     return sorted(axioms),violations
 
 def parse_axiom_report(text):
-    """Parse the ``#print axioms``/``#check`` output of the audit module.
+    """Parse the ``#print axioms`` output of the audit module.
 
     Returns ``(reported_name, axioms, theorem_type_text)``; ``axioms`` is a
-    frozenset of the marker-stripped axiom names, or ``None`` when the output
-    carries no '#print axioms' report at all (which cannot be verified).
+    frozenset of the *complete* axiom names, or ``None`` when the output carries
+    no parsable '#print axioms' report at all (which cannot be verified).  Every
+    comma-separated token is kept verbatim (whitespace and the printer's ``✝``
+    annotation stripped): a name outside the approved set must fail rather than
+    be truncated (``propext'`` -> ``propext``) or silently dropped (a Unicode
+    name such as ``α``).
     """
     dep=AXIOM_DEPENDS.search(text)
     none=AXIOM_NONE.search(text)
     if dep and (not none or dep.start()<none.start()):
-        body=dep.group(2).split(',')
-        axioms=frozenset(m.group(0) for m in (NAME_TOKEN.match(t.strip()) for t in body) if m)
+        body=dep.group(2)
+        if not body.strip():
+            return None,None,''  # a "depends on []" form is not a Lean report
+        def clean(token):
+            token=token.strip()
+            while token.endswith(AXIOM_MARKER):
+                token=token[:-len(AXIOM_MARKER)].rstrip()
+            return token
+        axioms=frozenset(clean(token) for token in body.split(','))
         return dep.group(1),axioms,text[:dep.start()].strip()
     if none:
         return none.group(1),frozenset(),text[:none.start()].strip()

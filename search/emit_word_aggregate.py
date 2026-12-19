@@ -17,15 +17,20 @@ identity, so it can be compiled and axiom-audited by ``lean_build_graph.py``.
 import argparse
 import hashlib
 import json
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from aigio import read
 from input_spec import (InputSpec, operand_literals, operand_roles,
                         operand_is_contiguous)
-from partial_product_model import row_kinds
+from partial_product_model import MODELS, row_kinds
 import module_prefix as mp
 from word_spec import load_word_spec
 
+HERE = Path(__file__).resolve().parent
 IDENTITY = ('raw_sha256', 'spec_sha256', 'spec_version')
 
 
@@ -46,12 +51,21 @@ def operand_signature(spec_obj):
 
 
 def bit_meta(run_dir):
-    """The search's ``(model, swap, math_sign_rows)`` for one proven bit."""
+    """The search's ``(model, swap, math_sign_rows)`` for one proven bit.
+
+    The search model is a semantic parameter: a missing or unknown model is
+    rejected instead of silently defaulting to ``radix8``, because a default
+    would let a proof built for one partial-product model be folded into an
+    aggregate that re-derives its reference from a different one.
+    """
     path = run_dir / 'search' / 'frontier' / 'summary.json'
     if not path.is_file():
-        return ('radix8', False, ())
+        raise SystemExit(f'{run_dir}: no search summary; cannot bind the search model metadata')
     summary = json.loads(path.read_text())
-    return (summary.get('model', 'radix8'), bool(summary.get('swap_operands', False)),
+    model = summary.get('model')
+    if model not in MODELS:
+        raise SystemExit(f'{run_dir}: missing or unknown search model {model!r}')
+    return (model, bool(summary.get('swap_operands', False)),
             tuple(summary.get('math_sign_rows', [])))
 
 
@@ -65,7 +79,88 @@ def module_name(entry, roots):
     raise SystemExit(f'{entry} is outside the manifest roots {roots}')
 
 
-def verify_bit_evidence(run_dir, prefix, per, raw_sha):
+def _emitter(cmd, prefix, what):
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f'{prefix}: could not regenerate {what} for the requested '
+                         f'spec ({result.stderr.strip()[-500:]})')
+
+
+def bind_imported_sources(run_dir, prefix, per, meta, audit):
+    """Bind the *actual imported* proof dependencies to the requested spec.
+
+    The audit index records the sha256 of every generated source it compiled.
+    Regenerating the spec-dependent modules (``FreshWord``, every ``FreshRow``
+    and ``InputSpec``) from the requested per-bit spec, with the run's own saved
+    arithmetic rows and augmented AIG, must reproduce those sources byte for byte;
+    otherwise the imported proof was built for a different specification and the
+    certificate is refused.  This is a *content* binding, not an editable JSON
+    hash: the requested specification deterministically regenerates the audited
+    bytes, so a synchronised relabel of ``status.spec``/``spec_sha256`` and the
+    per-bit manifest cannot re-point an old proof at a new specification.
+    """
+    model, swap, math_sign_rows = meta
+    ar = run_dir / 'search' / 'frontier' / 'augmented.aig'
+    ir = run_dir / 'proof-source' / prefix / 'arithmetic-rows.json'
+    if not ar.is_file() or not ir.is_file():
+        return  # no saved search evidence to bind against; the Lean equation still binds
+    tmp = Path(tempfile.mkdtemp(prefix='ae-regen-', dir='/tmp'))
+    try:
+        d = mp.prefixed_dir(tmp, prefix)
+        spec_file = d / 'input-spec.json'
+        spec_file.write_text(per.canonical_json() + '\n')
+        cmd = [sys.executable, str(HERE / 'emit_booth_math.py'), str(ar), str(ir), str(d),
+               '--input-spec', str(spec_file), '--base-module', 'FreshRawInput',
+               '--base-field', 'F', '--model', model,
+               '--math-sign-rows', *map(str, math_sign_rows), '--module-prefix', prefix]
+        if swap:
+            cmd.append('--swap-operands')
+        _emitter(cmd, prefix, 'the generated word/row modules')
+        _emitter([sys.executable, str(HERE / 'emit_math_join.py'), str(d / 'InputSpec.lean'),
+                  '--input-spec', str(spec_file), '--fresh-input-module', 'FreshRawInput',
+                  '--product-bit', str(per.result_bit), '--model', model,
+                  '--module-prefix', prefix] + (['--swap-operands'] if swap else []),
+                 prefix, 'the generated specification module')
+        modules = ['FreshWord'] + [p.stem for p in sorted(d.glob('FreshRow*.lean'))] + ['InputSpec']
+        artifacts = audit.get('proof_artifacts', {})
+        for name in modules:
+            digest = hashlib.sha256((d / f'{name}.lean').read_bytes()).hexdigest()
+            key = f'{prefix}.{name}'
+            if key not in artifacts:
+                raise SystemExit(f'{prefix}: the audit index does not cover the spec module {name}')
+            if artifacts[key].get('source_sha256') != digest:
+                raise SystemExit(f'{prefix}: the audited {name} source was built for a '
+                                 f'different specification than the requested word spec')
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def generate_request_spec(out_root, ref, per, model, swap):
+    """Generate the requested-spec reference module and return its import name.
+
+    Produced by the same emitter that generates the per-bit ``InputSpec``, but
+    from the *requested* WordSpec's per-bit specification.  It lives under the
+    non-colliding top-level module directory ``ReqSpec`` (so the aggregate's own
+    olean directory never shadows the imported ``{ref}`` oleans) while its
+    namespace stays ``AffinityEngine.{ref}.ReqInputSpec`` (selected by
+    ``--module-prefix``), so the aggregate can prove the imported reference
+    agrees with it (see ``req_equality``).  A requested-spec relabel that does
+    not match the audited proof leaves no such proof, so the kernel audit fails.
+    """
+    dest = mp.dest(out_root / 'ReqSpec', 'ReqInputSpec', ref)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    spec_file = dest.with_suffix('.spec.json')
+    spec_file.write_text(per.canonical_json() + '\n')
+    cmd = [sys.executable, str(HERE / 'emit_math_join.py'), str(dest),
+           '--input-spec', str(spec_file), '--fresh-input-module', 'FreshRawInput',
+           '--product-bit', str(per.result_bit), '--model', model, '--module-prefix', ref]
+    if swap:
+        cmd.append('--swap-operands')
+    _emitter(cmd, ref, 'the requested-spec reference module')
+    return f'ReqSpec.{ref}.ReqInputSpec'
+
+
+def verify_bit_evidence(run_dir, prefix, per, raw_sha, meta):
     """Bind one per-bit certificate to the requested specification before reuse.
 
     A per-bit certificate is only folded into the aggregate when every link in
@@ -73,8 +168,13 @@ def verify_bit_evidence(run_dir, prefix, per, raw_sha):
     imported olean agrees with the *logic* specification.  In particular
     ``status.spec`` must re-hash to the requested per-bit spec, so editing a
     ``spec_sha256`` field can no longer re-point an old certificate (for example
-    a signed-C proof) at a new specification (an unsigned-C one).  Returns
-    ``(manifest_path, manifest)``; any disagreement raises ``SystemExit``.
+    a signed-C proof) at a new specification (an unsigned-C one).  Beyond the
+    editable JSON identity the *actual imported* proof dependencies are bound by
+    regenerating the spec-dependent modules from the requested spec and
+    requiring byte-identity with the audited sources (``bind_imported_sources``),
+    and the aggregate separately proves the requested semantics equals the
+    imported one in Lean (``req_equality``).  Returns ``(manifest_path,
+    manifest)``; any disagreement raises ``SystemExit``.
     """
     run_dir = Path(run_dir)
     status_path = run_dir / 'status.json'
@@ -137,22 +237,27 @@ def verify_bit_evidence(run_dir, prefix, per, raw_sha):
     olean = run_dir / 'oleans' / Path(*entry_module.split('.')).with_suffix('.olean')
     if not olean.is_file():
         raise SystemExit(f'{prefix}: the audited olean {olean} is missing')
+    bind_imported_sources(run_dir, prefix, per, meta, audit)
     return manifest_path, manifest
 
 
-def ref_equality(prefix, ref, top_ref, spec):
+def ref_equality(prefix, ref, top_ref, spec, ref_leaf='InputSpec'):
     """Unsigned per-bit reference equality (``InputSpec.{product,result}``).
 
     Contiguous operands unfold to ``inputNat`` reads; a sparse/fixed operand
     unfolds ``wordOf`` and rewrites each ``F.denote i l`` back to ``i l`` (the
-    operand bits are primary inputs or 0/1 constants).
+    operand bits are primary inputs or 0/1 constants).  ``ref_leaf`` selects the
+    module the ``ref`` side is read from: the whole-word aggregate points the
+    reference at the freshly generated requested-spec module (``ReqInputSpec``)
+    rather than the imported one, so the transported statement is stated in the
+    requested semantics.
     """
     names = ['product'] + (['addend'] if top_ref == 'result' else [])
     unfold = [f'AffinityEngine.{prefix}.InputSpec.{top_ref}',
-              f'AffinityEngine.{ref}.InputSpec.{top_ref}']
+              f'AffinityEngine.{ref}.{ref_leaf}.{top_ref}']
     for n in names:
         unfold.append(f'AffinityEngine.{prefix}.InputSpec.{n}')
-        unfold.append(f'AffinityEngine.{ref}.InputSpec.{n}')
+        unfold.append(f'AffinityEngine.{ref}.{ref_leaf}.{n}')
     sparse = any(bit.kind == 'const' for op in spec.operands() for bit in op.bits) \
         or any(not operand_is_contiguous(op) for op in spec.operands())
     if not sparse:
@@ -160,16 +265,16 @@ def ref_equality(prefix, ref, top_ref, spec):
         unfold.append(f'AffinityEngine.{ref}.FreshWord.inputNat')
         return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
                 f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
-                f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
+                f'AffinityEngine.{ref}.{ref_leaf}.{top_ref} i := by\n'
                 f'  simp only [{", ".join(unfold)}]\n')
     lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
-    for p in (prefix, ref):
+    for p, leaf in ((prefix, 'InputSpec'), (ref, ref_leaf)):
         unfold += [f'AffinityEngine.{p}.FreshWord.wordOf',
                    f'AffinityEngine.{p}.FreshWord.inputNat']
         # ``emit_math_join`` only defines ``cNat`` when an addend is present, so
         # an unsigned fixed/sparse word *without* C must never unfold it.
         if spec.c is not None:
-            unfold.append(f'AffinityEngine.{p}.InputSpec.cNat')
+            unfold.append(f'AffinityEngine.{p}.{leaf}.cNat')
     shared = ['AffinityEngine.FreshBoothBase.wh', 'AffinityEngine.FreshBoothBase.val',
               'Aig.denote_zero', 'Aig.denote_one', 'List.map_cons', 'List.map_nil']
     pi = [f'AffinityEngine.{p}.FreshWord.pi i {l} (by decide) (by decide) (by decide)'
@@ -182,7 +287,7 @@ def ref_equality(prefix, ref, top_ref, spec):
     finish = '  ring\n' if spec.c is not None else '  try ring\n'
     return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
-            f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
+            f'AffinityEngine.{ref}.{ref_leaf}.{top_ref} i := by\n'
             f'  simp only [\n    {body}]\n'
             f'{finish}')
 
@@ -259,7 +364,8 @@ def signed_aInput_eq(prefix, ref, spec, swap):
             f'{tail}')
 
 
-def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='resultNat'):
+def signed_ref_equality(prefix, ref, spec, model, swap, with_addend,
+                        top_ref='resultNat', ref_leaf='InputSpec'):
     """``resultNat`` is definitionally equal across the per-bit modules.
 
     The per-bit modules are generated from the same AIG with the same spec
@@ -269,6 +375,8 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
     primary-input reads and rewrites every ``F.denote i l`` back to ``i l``.
     For a sparse/fixed recoder it instead rewrites ``aInput`` through the
     extensional ``aInputEq`` lemma (never unfolding the variable ``getD`` index).
+    ``ref_leaf`` selects the ``ref`` side module, so the aggregate can transport
+    each bit onto the freshly generated requested-spec semantics.
     """
     recoder, data = operand_roles(spec, swap)
     sparse = not operand_is_contiguous(recoder)
@@ -277,10 +385,10 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
     ab_signed = spec.a.signed or spec.b.signed
     lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
     opens, unfolds, pi = [], [], []
-    for p in (prefix, ref):
-        opens += [f'AffinityEngine.{p}.InputSpec.{top_ref}',
-                  f'AffinityEngine.{p}.InputSpec.resultS',
-                  f'AffinityEngine.{p}.InputSpec.productS',
+    for p, leaf in ((prefix, 'InputSpec'), (ref, ref_leaf)):
+        opens += [f'AffinityEngine.{p}.{leaf}.{top_ref}',
+                  f'AffinityEngine.{p}.{leaf}.resultS',
+                  f'AffinityEngine.{p}.{leaf}.productS',
                   f'AffinityEngine.{p}.FreshWord.w1']
         if ab_signed:
             opens.append(f'AffinityEngine.{p}.FreshWord.wRec')
@@ -288,9 +396,9 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
             opens += [f'AffinityEngine.{p}.FreshRow{corr_data}.control',
                       f'AffinityEngine.{p}.FreshRow{corr_data}.ctlLit']
         if with_addend:
-            opens += [f'AffinityEngine.{p}.InputSpec.addendS',
-                      f'AffinityEngine.{p}.InputSpec.cLinear',
-                      f'AffinityEngine.{p}.InputSpec.cNat']
+            opens += [f'AffinityEngine.{p}.{leaf}.addendS',
+                      f'AffinityEngine.{p}.{leaf}.cLinear',
+                      f'AffinityEngine.{p}.{leaf}.cNat']
         if not sparse:
             unfolds.append(f'AffinityEngine.{p}.FreshWord.aInput')
         for l in lits:
@@ -316,16 +424,105 @@ def signed_ref_equality(prefix, ref, spec, model, swap, with_addend, top_ref='re
             else f'  unfold {" ".join(unfolds)}\n  ring\n')
     return (f'private theorem refEq{prefix} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{prefix}.InputSpec.{top_ref} i = '
-            f'AffinityEngine.{ref}.InputSpec.{top_ref} i := by\n'
+            f'AffinityEngine.{ref}.{ref_leaf}.{top_ref} i := by\n'
             f'  simp only [\n    {body}]\n'
             f'{tail}')
 
 
-def bit_theorem(prefix, ref, k, order, literal, top_name, top_ref):
+def req_equality(ref, spec, model, swap, with_addend, top_ref):
+    """The imported reference semantics equals the freshly generated requested one.
+
+    The aggregate folds every per-bit proof onto ``AffinityEngine.{ref}.ReqInputSpec``
+    -- the reference module freshly generated from the requested WordSpec -- and
+    must prove it agrees with the *imported* ``AffinityEngine.{ref}.InputSpec``
+    the per-bit proof was audited against.  Both modules share the generated
+    ``FreshWord``/``FreshRow`` definitions of the reference prefix, so the
+    equality is the same definitional unfolding as the cross-bit ``refEq``
+    bridges (``simp``/``ring`` closes when the requested spec is the one the
+    proof was built for).  A synchronised relabel that changes the requested
+    signedness (or layout/model) while keeping the old proof makes the two spec
+    definitions disagree, so no proof of this equality exists and the kernel
+    audit fails.
+    """
+    if spec.any_signed():
+        recoder, _ = operand_roles(spec, swap)
+        kinds = row_kinds(model, spec, swap)
+        corr_data = kinds.index('corr_data') if 'corr_data' in kinds else None
+        ab_signed = spec.a.signed or spec.b.signed
+        lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
+        opens = []
+        for leaf in ('InputSpec', 'ReqInputSpec'):
+            opens += [f'AffinityEngine.{ref}.{leaf}.{top_ref}',
+                      f'AffinityEngine.{ref}.{leaf}.resultS',
+                      f'AffinityEngine.{ref}.{leaf}.productS']
+            if with_addend:
+                opens += [f'AffinityEngine.{ref}.{leaf}.addendS',
+                          f'AffinityEngine.{ref}.{leaf}.cLinear',
+                          f'AffinityEngine.{ref}.{leaf}.cNat']
+        opens.append(f'AffinityEngine.{ref}.FreshWord.w1')
+        if ab_signed:
+            opens.append(f'AffinityEngine.{ref}.FreshWord.wRec')
+        if corr_data is not None:
+            opens += [f'AffinityEngine.{ref}.FreshRow{corr_data}.control',
+                      f'AffinityEngine.{ref}.FreshRow{corr_data}.ctlLit']
+        shared = ['AffinityEngine.FiniteMux.QuadLit.read',
+                  'AffinityEngine.SignedArithmetic.codeNeg',
+                  'AffinityEngine.FreshBoothBase.wh',
+                  'AffinityEngine.FreshBoothBase.val',
+                  'AffinityEngine.FreshBoothBase.bi',
+                  'Aig.denote_zero', 'Aig.denote_one',
+                  'List.map_cons', 'List.map_nil']
+        if with_addend:
+            shared += ['AffinityEngine.LinearTrace.valuation',
+                       'AffinityEngine.LinearTrace.eval',
+                       'AffinityEngine.LinearTrace.wpSound',
+                       'AffinityEngine.LinearTrace.evalAppend',
+                       'AffinityEngine.FreshBoothBase.cols',
+                       'AffinityEngine.WeightedTraceGeneric.total',
+                       'AffinityEngine.WeightedTraceGeneric.weightAt']
+        pi = [f'AffinityEngine.{ref}.FreshWord.pi i {l} '
+              '(by decide) (by decide) (by decide)' for l in lits]
+        body = ',\n    '.join(opens + shared + pi)
+    else:
+        names = ['product'] + (['addend'] if top_ref == 'result' else [])
+        unfold = []
+        for leaf in ('InputSpec', 'ReqInputSpec'):
+            unfold.append(f'AffinityEngine.{ref}.{leaf}.{top_ref}')
+            for n in names:
+                unfold.append(f'AffinityEngine.{ref}.{leaf}.{n}')
+        sparse = any(bit.kind == 'const' for op in spec.operands() for bit in op.bits) \
+            or any(not operand_is_contiguous(op) for op in spec.operands())
+        pi = []
+        if sparse:
+            lits = sorted({l for op in spec.operands() for l in operand_literals(op) if l > 1})
+            unfold += [f'AffinityEngine.{ref}.FreshWord.wordOf',
+                       f'AffinityEngine.{ref}.FreshWord.inputNat']
+            for leaf in ('InputSpec', 'ReqInputSpec'):
+                if spec.c is not None:
+                    unfold.append(f'AffinityEngine.{ref}.{leaf}.cNat')
+            unfold += ['AffinityEngine.FreshBoothBase.wh', 'AffinityEngine.FreshBoothBase.val',
+                       'Aig.denote_zero', 'Aig.denote_one',
+                       'List.map_cons', 'List.map_nil']
+            pi = [f'AffinityEngine.{ref}.FreshWord.pi i {l} '
+                  '(by decide) (by decide) (by decide)' for l in lits]
+        else:
+            unfold.append(f'AffinityEngine.{ref}.FreshWord.inputNat')
+        body = ',\n    '.join(unfold + pi)
+    return (f'private theorem reqEq (i : Nat → Bool) :\n'
+            f'    AffinityEngine.{ref}.InputSpec.{top_ref} i = '
+            f'AffinityEngine.{ref}.ReqInputSpec.{top_ref} i := by\n'
+            f'  simp only [\n    {body}]\n'
+            f'  try ring\n')
+
+
+def bit_theorem(prefix, ref, k, order, literal, top_name, top_ref, ref_leaf):
     src = f'AffinityEngine.{prefix}.WeightedChain.source'
     refsrc = f'AffinityEngine.{ref}.WeightedChain.source'
-    rhs = f'AffinityEngine.{ref}.InputSpec.{top_ref} i'
-    ref_line = f'  rw [refEq{prefix} i] at d\n' if prefix != ref else ''
+    rhs = f'AffinityEngine.{ref}.{ref_leaf}.{top_ref} i'
+    if prefix == ref:
+        ref_line = '  rw [reqEq i] at d\n'
+    else:
+        ref_line = f'  rw [refEq{prefix} i] at d\n'
     return (f'private theorem bit{k} (i : Nat → Bool) :\n'
             f'    AffinityEngine.{ref}.WeightedChain.source.denote i {literal} =\n'
             f'      decide (({rhs} / 2^{k}) % 2 = 1) := by\n'
@@ -372,19 +569,20 @@ def main():
         prefix = f'Bit{e.result_bit}'
         run_dir = a.runs / prefix
         per = spec.per_bit(e.result_bit)
-        # Bind the saved status, the per-bit manifest, the audit index and the
-        # imported olean to the requested per-bit spec *before* any rebuild
-        # directory is created, so an old certificate cannot be re-pointed at a
-        # different specification by editing a hash field.
-        manifest_path, manifest = verify_bit_evidence(run_dir, prefix, per, raw_sha)
+        meta = bit_meta(run_dir)
+        # Bind the saved status, the per-bit manifest, the audit index, the
+        # imported olean and the regenerated spec-dependent sources to the
+        # requested per-bit spec *before* any rebuild directory is created, so
+        # an old certificate cannot be re-pointed at a different specification
+        # by editing a hash field.
+        manifest_path, manifest = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta)
         status = json.loads((run_dir / 'status.json').read_text())
         sig = operand_signature(status['spec'])
         if signature is None:
             signature = sig
         elif sig != signature:
             raise SystemExit(f'{prefix}: operand specification differs from the reference bit')
-        here = bit_meta(run_dir)
-        metas.append(here)
+        metas.append(meta)
         bits.append({'result_bit': e.result_bit, 'output_index': e.output_index,
                      'module_prefix': prefix, 'literal': outputs[e.output_index],
                      'manifest': str(manifest_path), 'roots': manifest['roots'],
@@ -393,10 +591,14 @@ def main():
 
     with_addend = spec.base.c is not None
     signed = spec.base.any_signed()
-    if signed and any(m != metas[0] for m in metas):
-        raise SystemExit('signed whole-word aggregation needs one search model/swap for '
-                         'every bit (pass an explicit --model); cross-model aggregation is '
-                         'not audited yet')
+    # Validate the cross-bit model/swap agreement up front (an input-validation
+    # failure, not something to discover while assembling Lean): the reference
+    # re-derivation and every cross-bit bridge assume one partial-product model
+    # and one Booth operand order shared by all bits.
+    if any((m[0], m[1]) != (metas[0][0], metas[0][1]) for m in metas):
+        raise SystemExit('whole-word aggregation needs one search model and operand swap '
+                         'for every bit (pass an explicit --model); cross-model aggregation '
+                         'is not audited')
     model, swap, _math_sign = metas[0]
     top_name = 'mac' if with_addend else 'mult'
     top_ref = 'resultNat' if signed else ('result' if with_addend else 'product')
@@ -404,7 +606,17 @@ def main():
     full = spec.is_full_word()
     theorem = 'wordMac' if (full and with_addend) else ('word' if full else 'conjunction')
 
-    imports = '\n'.join(f'import {b["module_prefix"]}.End2End' for b in bits)
+    # The reference semantics is re-derived from *this* build's requested spec,
+    # not read from the imported per-bit proof: ``ReqInputSpec`` is generated
+    # under the reference module prefix from the requested WordSpec and the
+    # aggregate proves the imported reference agrees with it (``reqEq``), so a
+    # synchronised identity relabel that changes the requested signedness (or
+    # layout/model) cannot be proved and the kernel audit fails.
+    req_module = generate_request_spec(a.out, ref, spec.per_bit(entries[0].result_bit),
+                                       model, swap)
+    ref_leaf = 'ReqInputSpec'
+    imports = '\n'.join([f'import {b["module_prefix"]}.End2End' for b in bits]
+                        + [f'import {req_module}'])
     plits = ', '.join(str(b['literal']) for b in bits)
     if signed:
         recoder, _ = operand_roles(spec.base, swap)
@@ -415,16 +627,20 @@ def main():
             head += [signed_aInput_eq(b['module_prefix'], ref, spec.base, swap)
                      for b in bits if b['module_prefix'] != ref]
         head += [signed_ref_equality(b['module_prefix'], ref, spec.base, model, swap,
-                                     with_addend, top_ref)
+                                     with_addend, top_ref, ref_leaf=ref_leaf)
                  for b in bits if b['module_prefix'] != ref]
+        head.append(req_equality(ref, spec.base, model, swap, with_addend, top_ref))
         refeqs = '\n'.join(head)
     else:
-        refeqs = '\n'.join(ref_equality(b['module_prefix'], ref, top_ref, spec.base)
-                           for b in bits if b['module_prefix'] != ref)
+        refeqs = '\n'.join(
+            [ref_equality(b['module_prefix'], ref, top_ref, spec.base, ref_leaf=ref_leaf)
+             for b in bits if b['module_prefix'] != ref]
+            + [req_equality(ref, spec.base, model, swap, with_addend, top_ref)])
     bittheorems = '\n'.join(bit_theorem(b['module_prefix'], ref, b['result_bit'],
-                                        b['output_index'], b['literal'], top_name, top_ref)
+                                         b['output_index'], b['literal'], top_name, top_ref,
+                                         ref_leaf)
                             for b in bits)
-    rhs = f'AffinityEngine.{ref}.InputSpec.{top_ref} i'
+    rhs = f'AffinityEngine.{ref}.{ref_leaf}.{top_ref} i'
     names = [f'bit{b["result_bit"]}' for b in bits]
 
     if full:

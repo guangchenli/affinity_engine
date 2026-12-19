@@ -72,6 +72,12 @@ class AggregateBindingTest(unittest.TestCase):
         for e in requested.po_map:
             k = e.result_bit
             rd = runs / f'Bit{k}'
+            # The emitter binds the search model/swap metadata (and must refuse a
+            # missing summary rather than default to radix8), so a well-formed
+            # per-bit tree carries a summary.
+            (rd / 'search' / 'frontier').mkdir(parents=True)
+            (rd / 'search' / 'frontier' / 'summary.json').write_text(
+                json.dumps({'model': 'simple', 'swap_operands': False, 'math_sign_rows': []}))
             proof = rd / 'proof-source'
             (proof / f'Bit{k}').mkdir(parents=True)
             entry = proof / f'Bit{k}' / 'End2End.lean'
@@ -237,6 +243,43 @@ class AggregateCertifiedTest(unittest.TestCase):
         aig, word = self.write_case('m3', spec, 'simple', bits=range(4))
         self.run_word(aig, word, 'm3', 'simple',
                       'AffinityEngine.Word.End2End.conjunction')
+
+    def test_synchronised_identity_relabel_is_rejected(self):
+        # B1 end-to-end: take a real audited signed word, change the requested
+        # signedness and *synchronously* rewrite every ``status.spec``/
+        # ``spec_sha256``/``spec_version`` and every per-bit build-manifest
+        # ``spec``/``spec_sha256`` while keeping the audited signed proof.  The
+        # aggregate must refuse: the emitter regenerates the spec modules from the
+        # requested spec and the audited bytes no longer match, and the Lean
+        # ``reqEq`` equation (spec vs imported proof) can no longer be proved.
+        from input_spec import fixed_signed
+        spec = fixed_signed(2, 2, ['a:1=0'], False, True, c_width=2, signed_c=True)
+        aig, word = self.write_case('b1', spec, 'simple')
+        self.run_word(aig, word, 'b1', 'simple', 'AffinityEngine.Word.End2End.wordMac')
+        run = self.base / 'out-b1'
+        tampered = self.base / 'b1-tampered'
+        shutil.copytree(run, tampered)
+        new = unsigned_c(WordSpec.from_json(word.read_text()))
+        new_path = self.base / 'b1-tampered.spec.json'
+        new_path.write_text(new.canonical_json() + '\n')
+        for e in new.po_map:
+            k = e.result_bit
+            rd = tampered / f'Bit{k}'
+            st = json.loads((rd / 'status.json').read_text())
+            st['spec'] = new.per_bit(k).obj()
+            st['spec_sha256'] = new.per_bit(k).spec_sha256()
+            st['spec_version'] = new.per_bit(k).spec_version
+            (rd / 'status.json').write_text(json.dumps(st))
+            mpath = rd / 'proof-source' / f'Bit{k}' / 'build-manifest.json'
+            m = json.loads(mpath.read_text())
+            m.update(spec=st['spec'], spec_sha256=st['spec_sha256'])
+            mpath.write_text(json.dumps(m))
+        proc = subprocess.run(
+            [sys.executable, str(SEARCH / 'emit_word_aggregate.py'), str(aig),
+             str(new_path), '--runs', str(tampered), '--out', str(self.base / 'b1-agg')],
+            cwd=str(REPO), capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('built for a different specification', proc.stderr + proc.stdout)
 
 
 if __name__ == '__main__':

@@ -63,7 +63,11 @@ def aggregate_word(a, out, aig, ok):
         cmd += ['--lean-path', path]
     proc = subprocess.run(cmd)
     index = out / 'aggregate-logs' / 'index.json'
-    audited = index.is_file() and json.loads(index.read_text()).get('independently_audited', False)
+    # The aggregate is audited only when *this* build succeeded and its freshly
+    # written index is independently audited; a non-zero builder return code must
+    # never be reported as audited (which would let a stale index be reused).
+    audited = (proc.returncode == 0 and index.is_file()
+               and json.loads(index.read_text()).get('independently_audited', False))
     return {'status': 'audited' if audited else 'failed',
             'theorem': manifest['aggregate_theorem'], 'claim': manifest['claim'],
             'manifest': str(aggdir / 'word-aggregate-manifest.json'),
