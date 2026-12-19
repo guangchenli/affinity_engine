@@ -425,6 +425,116 @@ end {namespace}
     return src
 
 
+def _legacy_operand_bridge(name, base, cof, transfer_ns):
+    """Frozen M3 ``good -> cofactorWord = originalWord`` bridge.
+
+    Kept verbatim so the empty-prefix *unsigned* ``A*B`` conditional template
+    stays byte-identical to the frozen legacy output (``docs/M4-plan.md`` §144).
+    The newer ``_word_bridge`` generalises this per ``BitSource`` (fixed/sparse,
+    signed); it is not byte-compatible and must not replace this path.
+    """
+    if lean_operand_word(cof) == lean_operand_word(base):
+        return '', ''
+    off = base.bits[0].index
+    w = base.width
+    lits = operand_literals(cof)
+    lits_lean = '[' + ', '.join(str(l) for l in lits) + ']'
+    facts, enames, hvnames = [], [], []
+    for k, lit in enumerate(lits):
+        pos = off + k + 1
+        if lit in (0, 1):
+            value = lit
+            if value:
+                facts.append('  have e%d : F.denote i 1 = true := Aig.denote_one F i' % k)
+                facts.append(
+                    '  have hv%d : i %d = true := by\n'
+                    '    have hm := hmem %d (by decide)\n'
+                    '    rwa [Aig.denote_input graph i (by norm_num) (by norm_num) '
+                    '(by native_decide)] at hm' % (k, 2 * pos, 2 * pos))
+            else:
+                facts.append('  have e%d : F.denote i 0 = false := Aig.denote_zero F i' % k)
+                facts.append(
+                    '  have hv%d : i %d = false := by\n'
+                    '    have hm := hmem %d (by decide)\n'
+                    '    rw [Aig.denote_odd graph i (by norm_num), show %d - 1 = %d by rfl,\n'
+                    '        Aig.denote_input graph i (by norm_num) (by norm_num) '
+                    '(by native_decide)] at hm\n'
+                    '    cases hb : i %d\n'
+                    '    · rfl\n'
+                    '    · simp [hb] at hm'
+                    % (k, 2 * pos, 2 * pos + 1, 2 * pos + 1, 2 * pos, 2 * pos))
+            enames.append('e%d' % k)
+            hvnames.append('hv%d' % k)
+        else:
+            facts.append('  have e%d : F.denote i %d = i %d := '
+                         'Aig.denote_input F i (by norm_num) (by norm_num) (by native_decide)'
+                         % (k, lit, lit))
+            enames.append('e%d' % k)
+    e_list = ', '.join(enames)
+    hv_list = (', ' + ', '.join(hvnames)) if hvnames else ''
+    thm = (f'''private theorem bridge_{name} (i : Nat → Bool) (h : good i = true) :
+    wordOf i {lits_lean} = inputNat i {off} {w} := by
+  have hmem : ∀ l ∈ goodLits, graph.denote i l = true := by
+    have hm : goodLits.all (fun l => graph.denote i l) = true := by simpa only [good] using h
+    exact List.all_eq_true.mp hm
+{chr(10).join(facts)}
+  simp only [wordOf, inputNat, Finset.sum_range_succ, Finset.sum_range_zero,
+             {e_list}{hv_list}, bitN, Bool.false_eq_true]
+  norm_num
+  split_ifs <;> ring
+''')
+    return thm, f'\n  rw [bridge_{name} i h]'
+
+
+def _legacy_unsigned_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix,
+                         base_a, base_b, cof_a, cof_b):
+    """Frozen M3 unsigned ``multAssuming`` template (byte-identical output).
+
+    Only reached for the empty-prefix unsigned ``A*B`` conditional (the exact
+    configuration the M3 emitter supported), so the legacy bytes survive while
+    the signed/``macAssuming``/prefixed paths use the generalised emitters.
+    """
+    original_product = f'{lean_operand_word(base_a)} * {lean_operand_word(base_b)}'
+    bridges = [_legacy_operand_bridge('a', base_a, cof_a, transfer_ns),
+               _legacy_operand_bridge('b', base_b, cof_b, transfer_ns)]
+    bridge_thms = '\n'.join(t for t, _ in bridges if t)
+    bridge_rws = ''.join(r for _, r in bridges if r)
+    src = mp.dest(out, 'End2EndAssuming', prefix)
+    src.write_text(f'''import {mp.module_name('CofactorTransfer', prefix)}
+import {mp.module_name('End2End', prefix)}
+import {mp.module_name('WeightedChain', prefix)}
+import {mp.module_name('InputSpec', prefix)}
+open PacSat AffinityEngine.Original AffinityEngine.PairCheck AffinityEngine.FreshWord AffinityEngine.FreeCutTruth
+open {transfer_ns}
+namespace {namespace}
+set_option maxHeartbeats 0
+set_option maxRecDepth 100000
+abbrev cofactor : Aig := AffinityEngine.WeightedChain.source
+abbrev originalProduct (i : Nat → Bool) := {original_product}
+theorem cofPrefix : prefixCheck cofactor graph = true := by native_decide
+private theorem cofactorEnd (i : Nat → Bool) :
+    cofactor.denote i {cof_po} = decide ((AffinityEngine.InputSpec.product i / {1 << bit}) % 2 = 1) := by
+  have E := AffinityEngine.End2End.mult i
+  rw [show cofactor.outputs[{order}]? = some {cof_po} by native_decide] at E
+  simpa only [Option.map_some, Option.some.injEq] using E
+{bridge_thms}theorem productBridge (i : Nat → Bool) (h : good i = true) :
+    AffinityEngine.InputSpec.product i = originalProduct i := by
+  simp only [AffinityEngine.InputSpec.product, originalProduct]{bridge_rws}
+theorem multAssuming (i : Nat → Bool) (h : good i = true) :
+    (source.outputs[{order}]?).map (source.denote i) =
+      some (decide (originalProduct i / {1 << bit} % 2 = 1)) := by
+  rw [show source.outputs[{order}]? = some {orig_po} by native_decide]
+  simp only [Option.map_some, Option.some.injEq]
+  rw [cofactorTransfer i h]
+  rw [← prefixDenote cofPrefix i {cof_po} (by native_decide)]
+  rw [cofactorEnd i]
+  rw [productBridge i h]
+#print axioms multAssuming
+end {namespace}
+''')
+    return src
+
+
 def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix, base, cof,
              model=None, swap=False):
     """The conditional top theorem ``multAssuming``/``macAssuming``.
@@ -437,6 +547,10 @@ def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix, b
         return _signed_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns,
                            prefix, base, cof, model, swap)
     with_c = base.c is not None
+    if not prefix and not with_c:
+        # Frozen legacy bytes for the empty-prefix unsigned A*B conditional.
+        return _legacy_unsigned_top(out, order, bit, orig_po, cof_po, namespace,
+                                    transfer_ns, prefix, base.a, base.b, cof.a, cof.b)
     top_ref = 'result' if with_c else 'product'
     assuming = 'macAssuming' if with_c else 'multAssuming'
     inp = mp.namespace('InputSpec', prefix)

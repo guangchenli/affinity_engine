@@ -20,17 +20,96 @@ def gates_builder(n,g):
     b.gates=g[:];b.canon={v:2*(n+i+1) for i,v in enumerate(g)}
     return b
 # A boolean ``Expr`` is a *tree*; expanding a shared AIG DAG unfolds it into a
-# (potentially) exponentially sized expression. This cap makes that failure loud
-# and memory-bounded instead of an unbounded RSS blow-up. Real multiplier rules
-# are far below it; budgeted callers keep their own node budget.
+# (potentially) exponentially sized expression. The cap keeps that failure inside
+# a bounded budget, but an over-cap cone is not rejected outright: when the
+# *projected* tree length exceeds it we switch to a shared ``let`` encoding (a
+# DAG whose distinct gate nodes are bound once and referenced by name), so a
+# necessary small certificate (a small AIG whose cone reconverges heavily) still
+# emits a linear-size term instead of a giant one. The tree path is byte-identical
+# to the legacy output for every cone that stays under the cap. Budgeted callers
+# (their own node budget) never take the shared path.
 AST_CHAR_CAP=250000
+
+def _ast_gate(N,G,l,pins):
+    """The two gate operands of ``l`` (validating the local cut)."""
+    a,b=G[l//2-N-1] if l//2>N else (None,None)
+    if a is None:
+        raise ValueError(f'Incomplete local cut at {l} and pins {pins}')
+    return a,b
+
+def _ast_len(N,G,pins,l,memo,denot):
+    """Projected character length of the (unshared) expansion at ``l``.
+
+    Computed on the DAG (memoized per literal), so it is exact and cheap even
+    when the tree it describes is huge (Python big integers).
+    """
+    v=memo.get(l)
+    if v is not None: return v
+    if l==0: v=len('false') if denot else len('.ff')
+    elif l==1: v=len('true') if denot else len('(.neg .ff)')
+    elif l in pins:
+        v=len(f'(F.denote i {l})') if denot else len(f'(.arg {pins.index(l)})')
+    elif l^1 in pins:
+        j=pins.index(l^1)
+        v=len(f'(!F.denote i {l^1})') if denot else len(f'(.invArg {j})')
+    elif l&1:
+        v=len('(!')+_ast_len(N,G,pins,l^1,memo,denot)+1 if denot else \
+          len('(.neg ')+_ast_len(N,G,pins,l^1,memo,denot)+1
+    else:
+        a,b=_ast_gate(N,G,l,pins)
+        kid=_ast_len(N,G,pins,a,memo,denot)+_ast_len(N,G,pins,b,memo,denot)
+        # ``(f && h)`` / ``(.and x y)``
+        v=(kid+len('( && )') if denot else kid+len('(.and  )'))
+    memo[l]=v
+    return v
+
+def _shared_ast(N,G,pins,l,denot):
+    """A ``let``-shared encoding of the ``Expr``/denotation cone at ``l``.
+
+    Every even gate literal gets one ``let`` binding (children first) that names
+    its node; terminal literals inline their direct ``Expr``/denotation. The
+    resulting term is linear in the number of distinct gate nodes, so a heavily
+    reconvergent (but small) cone no longer unfolds into an exponential tree.
+    """
+    bindings=[]; memo={}
+    ty='Bool' if denot else 'Expr'
+    def ref(x):
+        if x in memo: return memo[x]
+        if x==0: memo[x]='false' if denot else '.ff'; return memo[x]
+        if x==1: memo[x]='true' if denot else '(.neg .ff)'; return memo[x]
+        if x in pins:
+            memo[x]=f'(F.denote i {x})' if denot else f'(.arg {pins.index(x)})'
+            return memo[x]
+        if x^1 in pins:
+            memo[x]=f'(!F.denote i {x^1})' if denot else f'(.invArg {pins.index(x^1)})'
+            return memo[x]
+        if x&1:
+            memo[x]=f'(!{ref(x^1)})' if denot else f'(.neg {ref(x^1)})'
+            return memo[x]
+        a,b=_ast_gate(N,G,x,pins)
+        ca,cb=ref(a),ref(b)
+        name=('b%d' if denot else 'e%d')%x
+        bindings.append((name,ca,cb))
+        memo[x]=name
+        return name
+    root=ref(l)
+    if not bindings: return root
+    if denot:
+        body=''.join(f'let {n} : {ty} := ({a} && {b}); ' for n,a,b in bindings)
+    else:
+        body=''.join(f'let {n} : {ty} := (.and {a} {b}); ' for n,a,b in bindings)
+    return f'({body}{root})'
 
 def ast(N,G,pins,l,budget=None,_memo=None):
     # Memoize the *unbudgeted* case (identical results, same emitted text) so a
     # shared DAG is not recomputed, while keeping the budget decrement semantics
-    # of the budgeted callers (their byte-exact output is unchanged).
+    # of the budgeted callers (their byte-exact output is unchanged). A cone whose
+    # *projected* tree exceeds ``AST_CHAR_CAP`` is emitted with a shared ``let``
+    # DAG (linear term) instead of an exponential tree.
     if budget is None and _memo is None:
         _memo={}
+        if _ast_len(N,G,pins,l,{},False)>AST_CHAR_CAP:
+            return _shared_ast(N,G,pins,l,False),_shared_ast(N,G,pins,l,True)
     if budget is not None:
         budget[0]-=1
         if budget[0]<0:
