@@ -96,7 +96,12 @@ def _registry():
 def validate_structure(file_type_id, obj, label=''):
     """Validate ``obj`` against the registered JSON schema for ``file_type_id``."""
     if not _HAVE_JSONSCHEMA:
-        return  # schema validation is available in the test environment
+        # Never silently accept an unvalidated document: without jsonschema the
+        # structural contract cannot be checked, so the whole validation fails
+        # loudly rather than passing a document that may violate the schema.
+        raise ContractError(
+            'jsonschema is required for structural validation but is not importable; '
+            'install it (pip install jsonschema) before validating artifacts')
     schema = load_json(schema_for(file_type_id))
     validator = jsonschema.Draft202012Validator(schema, registry=_registry())
     errors = sorted(validator.iter_errors(obj), key=lambda e: list(e.path))
@@ -116,6 +121,44 @@ def canonical(obj):
 
 def recompute_spec_sha256(spec_obj):
     return sha256_bytes(canonical(spec_obj).encode())
+
+
+IDENTITY_TRIPLE = ('raw_sha256', 'spec_sha256', 'spec_version')
+
+
+def current_input_spec_version():
+    from input_spec import SPEC_VERSION
+    return SPEC_VERSION
+
+
+def current_word_spec_version():
+    from word_spec import WORD_VERSION
+    return WORD_VERSION
+
+
+def check_version(record, *, field, expected, label):
+    """Reject an unknown payload version whenever the field is present."""
+    if record.get(field) is None:
+        return
+    check(int(record[field]) == expected,
+          f'{label}: unsupported {field} {record[field]!r}; expected {expected}')
+
+
+def _embed_spec(obj, field, label):
+    """Validate an embedded InputSpec under ``label`` when present."""
+    if obj.get(field) is None:
+        return None
+    return validate_input_spec(obj[field], f'{label}.{field}')
+
+
+def load_axiom_policy():
+    from lean_build_graph import load_axiom_policy as _load
+    return _load()
+
+
+def is_approved_axiom(name):
+    from lean_build_graph import approved_axiom
+    return approved_axiom(name, load_axiom_policy())
 
 
 # --------------------------------------------------------------------------
@@ -138,6 +181,7 @@ def validate_input_spec(obj, label='input-spec'):
 def validate_word_spec(obj, label='word-spec'):
     validate_structure('word-spec', obj, label)
     from word_spec import WordSpec
+    check_version(obj, field='word_version', expected=current_word_spec_version(), label=label)
     raw_bits = [e['result_bit'] for e in obj['po_map']]
     check(raw_bits == sorted(raw_bits),
           f'{label}: po_map is not ordered by result_bit (strict loader would reject)')
@@ -149,18 +193,41 @@ def validate_word_spec(obj, label='word-spec'):
 def validate_assumed_spec(obj, label='assumed-spec'):
     validate_structure('assumed-spec', obj, label)
     from assumed_spec import AssumedSpec, forced_pi_values
+    # The AssumedSpec constructor normalises (sorts) the picks, so the canonical
+    # order must be checked on the raw document *before* construction; otherwise
+    # an out-of-order payload would be silently accepted.
+    raw_picks = obj.get('picks')
+    check(isinstance(raw_picks, list), f'{label}: picks must be a JSON array')
+    ordered = [(str(p[0]), int(p[1]), int(p[2])) for p in raw_picks]
+    check(ordered == sorted(ordered),
+          f'{label}: picks are not in canonical (name,bit,value) order')
     aspec = AssumedSpec.from_obj(obj)
     forced_pi_values(aspec.base, aspec.picks)  # rejects a non-PI or contradictory pick
     check(list(aspec.picks) == sorted(aspec.picks), f'{label}: picks not in canonical order')
     return aspec
 
 
-def validate_identity(obj, *, raw_sha256=None, spec=None, label='identity'):
-    """Confirm the identity triple carried by ``obj`` against the requested spec."""
+def validate_identity(obj, *, raw_sha256=None, spec=None, require=False, label='identity'):
+    """Confirm the proof identity triple carried by ``obj`` against ``spec``.
+
+    ``require=True`` demands the complete ``raw_sha256/spec_sha256/spec_version``
+    triple (missing fields are rejected); a partial identity is tolerated only
+    for the explicit legacy profiles (``require=False``).  An unknown
+    ``spec_version`` is always rejected.  When ``spec`` is supplied the
+    recomputed ``spec_sha256`` (and embedded ``spec_version``) must agree; when
+    ``raw_sha256`` is supplied the raw AIG bytes must agree
+    (``raw_sha256``/``sha256``/``original_sha256``).
+    """
+    if require:
+        missing = [f for f in IDENTITY_TRIPLE if obj.get(f) is None]
+        check(not missing, f'{label}: incomplete proof identity; missing {missing}')
+    check_version(obj, field='spec_version', expected=current_input_spec_version(), label=label)
     if spec is not None:
         if obj.get('spec_sha256') is not None:
             check(obj['spec_sha256'] == spec.spec_sha256(),
                   f'{label}: spec_sha256 does not match the requested specification')
+        elif require:
+            check(False, f'{label}: missing spec_sha256 for the requested specification')
         if obj.get('spec_version') is not None:
             check(int(obj['spec_version']) == spec.spec_version,
                   f'{label}: spec_version does not match the requested specification')
@@ -178,7 +245,28 @@ def validate_status(obj, *, raw_sha256=None, spec=None, label='status'):
         embedded = validate_input_spec(obj['spec'], f'{label}.spec')
         if spec is None:
             spec = embedded
-    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, label=label)
+    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
+    if obj.get('scenario') == 'B':
+        # The conditional (scenario B) status must bind its assumption and
+        # cofactor identities to the embedded objects: a stale/zeroed hash is
+        # rejected by recomputation rather than trusted.
+        aspec_obj = obj.get('assumption')
+        check(aspec_obj is not None, f'{label}: scenario B status needs an embedded assumption')
+        aspec = validate_assumed_spec(aspec_obj, f'{label}.assumption')
+        check(obj.get('assumption_sha256') == aspec.assumption_sha256(),
+              f'{label}: assumption_sha256 does not match the embedded assumption')
+        cof = obj.get('cofactor')
+        check(obj.get('cofactor_sha256') is not None,
+              f'{label}: scenario B status needs cofactor_sha256')
+        if cof is not None:
+            cspec = _embed_spec(cof, 'spec', f'{label}.cofactor')
+            check(cspec is not None, f'{label}: scenario B cofactor needs an embedded spec')
+            check(cof.get('raw_sha256') == obj.get('cofactor_sha256'),
+                  f'{label}: cofactor_sha256 disagrees with cofactor.raw_sha256')
+            check(cof.get('spec_sha256') == cspec.spec_sha256(),
+                  f'{label}: cofactor spec_sha256 does not match its embedded spec')
+            check(cof.get('spec_version') == cspec.spec_version,
+                  f'{label}: cofactor spec_version does not match its embedded spec')
     cert = obj.get('cert_mode')
     lean = obj.get('lean_end_to_end')
     if lean == 'audited':
@@ -206,11 +294,11 @@ def validate_frontier_summary(obj, *, raw_sha256=None, label='frontier-summary')
         expected_c = spec.c.width if spec.c is not None else None
         if obj.get('c_width') is not None or expected_c is not None:
             check(obj.get('c_width') == expected_c, f'{label}: c_width disagrees with spec')
-        validate_identity(obj, raw_sha256=raw_sha256, spec=spec, label=label)
+        validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
     else:
-        # legacy unsigned summary: flat fields only, no embedded spec (legacy profile)
+        # legacy unsigned summary: flat fields only, no embedded spec (legacy
+        # profile).  A partial or unknown identity is still rejected.
         check('input_widths' in obj, f'{label}: legacy summary needs input_widths')
-    if raw_sha256 is not None:
         validate_identity(obj, raw_sha256=raw_sha256, label=label)
     return spec
 
@@ -225,7 +313,8 @@ def validate_weighted_frontiers(obj, label='weighted-frontiers'):
     return obj
 
 
-def validate_row_aliases(obj, *, augmented_aig=None, label='row-aliases'):
+def validate_row_aliases(obj, *, augmented_aig=None, spec=None, model=None,
+                         swap_operands=False, label='row-aliases'):
     validate_structure('row-aliases', obj, label)
     check([e['row'] for e in obj] == list(range(len(obj))),
           f'{label}: rows are not numbered 0..n-1 in order')
@@ -239,6 +328,16 @@ def validate_row_aliases(obj, *, augmented_aig=None, label='row-aliases'):
             for pair in entry['aliases']:
                 for lit in pair:
                     check(lit < limit, f'{label}: alias literal {lit} exceeds augmented graph')
+    if spec is not None and model is not None:
+        # Rebuild the row geometry count from the frozen model authority.  Only
+        # the 'simple' model is reconstructed here: the radix/Booth layouts also
+        # depend on the math-sign row selection, which row-aliases.json does not
+        # carry, so a full reconstruction needs that additional context.
+        if model == 'simple':
+            from partial_product_model import row_geometry
+            layout = row_geometry(model, spec, swap_operands)
+            check(len(obj) == len(layout),
+                  f'{label}: row count {len(obj)} disagrees with the {model} geometry {len(layout)}')
     return obj
 
 
@@ -316,11 +415,34 @@ def validate_edge_receipt(obj, *, label='edge-receipt'):
     return obj
 
 
-def validate_transfer_receipt(obj, *, graph_path=None, spec=None, label='transfer-receipt'):
+def validate_transfer_receipt(obj, *, graph_path=None, spec=None, assumption=None,
+                              raw_sha256=None, label='transfer-receipt'):
     validate_structure('transfer-receipt', obj, label)
     check(obj['status'] in ('rup_checked', 'failed', 'timeout', 'unchecked'),
           f'{label}: unexpected status {obj["status"]!r}')
-    validate_identity(obj, spec=spec, label=label)
+    if assumption is not None:
+        # Bind the receipt to the referenced AssumedSpec: the assumption and
+        # cofactor hashes are recomputed, and the good cube must be the exact
+        # conjunction of the assumed primary inputs (LSB-first literal layout).
+        from assumed_spec import AssumedSpec, forced_pi_values
+        if not isinstance(assumption, AssumedSpec):
+            assumption = validate_assumed_spec(assumption, f'{label}.assumption')
+        if spec is None:
+            spec = assumption.base
+        if raw_sha256 is not None:
+            check(raw_sha256 == assumption.raw_sha256,
+                  f'{label}: raw AIG hash disagrees with the referenced assumption')
+        check(obj['assumption_sha256'] == assumption.assumption_sha256(),
+              f'{label}: assumption_sha256 does not match the referenced assumption')
+        check(obj['cofactor_sha256'] == assumption.cofactor_sha256,
+              f'{label}: cofactor_sha256 does not match the referenced assumption')
+        forced = forced_pi_values(assumption.base, assumption.picks)
+        expected_lits = [(2 * (p + 1)) ^ (0 if value else 1)
+                         for p, value in sorted(forced.items())]
+        check(list(obj['good_lits']) == expected_lits,
+              f'{label}: good_lits do not reconstruct the assumption picks')
+        raw_sha256 = assumption.raw_sha256
+    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
     if graph_path is not None:
         builder, n, gates, _ = _builder_over(graph_path)
         p = builder.land(obj['orig_po'], obj['cof_po'] ^ 1)
@@ -344,7 +466,7 @@ def validate_transfer_receipt(obj, *, graph_path=None, spec=None, label='transfe
     return obj
 
 
-def validate_build_manifest(obj, *, label='build-manifest'):
+def validate_build_manifest(obj, *, spec=None, raw_sha256=None, status=None, label='build-manifest'):
     validate_structure('build-manifest', obj, label)
     entry = Path(obj['entry'])
     roots = [Path(r) for r in obj['roots']]
@@ -366,6 +488,20 @@ def validate_build_manifest(obj, *, label='build-manifest'):
     namespace = theorem.rsplit('.', 1)[0]
     check(namespace == 'AffinityEngine.' + module_path,
           f'{label}: audit theorem {theorem} is not in namespace AffinityEngine.{module_path}')
+    if spec is None:
+        spec = _embed_spec(obj, 'spec', label)
+    any_identity = any(obj.get(f) is not None for f in IDENTITY_TRIPLE)
+    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=any_identity, label=label)
+    if spec is not None and obj.get('spec_sha256') is not None:
+        check(obj['spec_sha256'] == spec.spec_sha256(),
+              f'{label}: spec_sha256 does not match the embedded specification')
+    if status is not None:
+        # Cross-file binding: a manifest paired with its sibling status must
+        # carry the same proof identity / assumption / cofactor hashes.
+        for field in IDENTITY_TRIPLE + ('assumption_sha256', 'cofactor_sha256'):
+            if obj.get(field) is not None and status.get(field) is not None:
+                check(obj[field] == status[field],
+                      f'{label}: {field} disagrees with the sibling status')
     return obj
 
 
@@ -383,6 +519,10 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
                 continue
         check(module is not None and obj['entry'] == module,
               f'{label}: index entry {obj["entry"]!r} does not name the manifest module {module!r}')
+        if manifest.get('audit_theorem') is not None:
+            check(obj.get('audit_theorem') == manifest['audit_theorem'],
+                  f'{label}: index audit_theorem {obj.get("audit_theorem")!r} does not match '
+                  f'the manifest audit theorem {manifest["audit_theorem"]!r}')
     if obj['independently_audited']:
         check(not obj['blocked'], f'{label}: independently_audited with blocked modules')
         artifacts = obj['proof_artifacts']
@@ -390,12 +530,28 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
               f'{label}: entry module did not pass but is marked audited')
         check(artifacts.get('audit', {}).get('status') == 'pass',
               f'{label}: audit theorem did not pass but is marked audited')
+        # The audit result must carry the parsed axiom record so a reader can
+        # re-check the trust boundary; an audited index without it is incomplete.
+        check(obj.get('audit_theorem') is not None,
+              f'{label}: independently_audited without the audited theorem name')
+        check(str(obj.get('audit_theorem_type', '')).strip(),
+              f'{label}: independently_audited without the audited theorem type')
+        axioms = obj.get('verified_axioms')
+        check(isinstance(axioms, list),
+              f'{label}: independently_audited without a verified axiom list')
+        violations = obj.get('axiom_violations')
+        check(not violations, f'{label}: independently_audited with recorded axiom violations')
+        bad = [a for a in axioms if not is_approved_axiom(a)]
+        check(not bad, f'{label}: verified axiom set contains unapproved axioms {bad}')
     return obj
 
 
 def validate_word_report(obj, *, word_spec=None, label='word-report'):
     validate_structure('word-report', obj, label)
     check(len(obj['bits']) == obj['bit_count'], f'{label}: bit_count disagrees with bits')
+    result_bits = [bit['result_bit'] for bit in obj['bits']]
+    check(len(set(result_bits)) == len(result_bits),
+          f'{label}: duplicate result_bit in the report (one bit overwrote another)')
     for bit in obj['bits']:
         check(bit['module_prefix'] == f'Bit{bit["result_bit"]}',
               f'{label}: bit module_prefix disagrees with result_bit')
@@ -403,6 +559,10 @@ def validate_word_report(obj, *, word_spec=None, label='word-report'):
         check(obj['word_sha256'] == word_spec.word_sha256(), f'{label}: word_sha256 mismatch')
         check(obj['claim'] == word_spec.claim(), f'{label}: claim disagrees with word spec')
         check(obj['result_width'] == word_spec.base.result_width, f'{label}: result_width mismatch')
+        check(obj['bit_count'] == len(word_spec.po_map),
+              f'{label}: bit_count disagrees with the word spec po_map')
+        check(result_bits == word_spec.result_bits(),
+              f'{label}: report bits do not match the word spec bijection')
         mapped = {e.result_bit: e.output_index for e in word_spec.po_map}
         for bit in obj['bits']:
             check(mapped.get(bit['result_bit']) == bit['output_index'],
@@ -416,18 +576,45 @@ def validate_word_report(obj, *, word_spec=None, label='word-report'):
 
 def validate_word_aggregate_manifest(obj, *, word_spec=None, label='word-aggregate-manifest'):
     validate_structure('word-aggregate-manifest', obj, label)
+    entry = Path(obj['entry'])
+    roots = [Path(r) for r in obj['roots']]
+    module = None
+    for root in roots:
+        try:
+            module = '.'.join(entry.resolve().relative_to(root.resolve()).with_suffix('').parts)
+            break
+        except (ValueError, OSError):
+            continue
+    check(module is not None, f'{label}: cannot derive the aggregate entry module name')
     if word_spec is not None:
+        check(obj.get('spec') is not None, f'{label}: aggregate manifest needs an embedded word spec')
+        check(canonical(obj['spec']) == canonical(word_spec.obj()),
+              f'{label}: embedded spec does not match the referenced word spec')
         check(obj['word_sha256'] == word_spec.word_sha256(), f'{label}: word_sha256 mismatch')
         check(obj['claim'] == word_spec.claim(), f'{label}: claim disagrees with word spec')
+        check(obj['full_word'] == (word_spec.claim() == 'word'),
+              f'{label}: full_word disagrees with the word spec claim')
+        expected_bits = word_spec.result_bits()
+        check(sorted(bit['result_bit'] for bit in obj['bits']) == expected_bits,
+              f'{label}: bits are not the word spec bijection')
         for bit in obj['bits']:
-            expected = word_spec.per_bit(bit['result_bit']).spec_sha256()
-            check(bit['spec_sha256'] == expected,
+            expected = word_spec.per_bit(bit['result_bit'])
+            check(bit['spec_sha256'] == expected.spec_sha256(),
                   f'{label}: per-bit {bit["result_bit"]} spec_sha256 does not match the word spec')
+            check(bit['output_index'] == expected.output_index,
+                  f'{label}: per-bit {bit["result_bit"]} output_index disagrees with the word spec')
             check(bit['module_prefix'] == f'Bit{bit["result_bit"]}', f'{label}: prefix mismatch')
-        if obj['claim'] == 'word':
-            bits = sorted(b['result_bit'] for b in obj['bits'])
-            check(bits == list(range(word_spec.base.result_width)),
-                  f'{label}: word claim without a full bijection')
+            if bit.get('spec_version') is not None:
+                check(int(bit['spec_version']) == expected.spec_version,
+                      f'{label}: per-bit {bit["result_bit"]} spec_version disagrees')
+            if bit.get('raw_sha256') is not None:
+                check(bit['raw_sha256'] == obj['raw_sha256'],
+                      f'{label}: per-bit {bit["result_bit"]} raw_sha256 disagrees with the aggregate AIG')
+        theorem_suffix = ('conjunction' if obj['claim'] == 'conjunction'
+                          else ('wordMac' if word_spec.base.c is not None else 'word'))
+        expected_theorem = f'AffinityEngine.{module}.{theorem_suffix}'
+        check(obj['aggregate_theorem'] == expected_theorem,
+              f'{label}: aggregate theorem {obj["aggregate_theorem"]!r} != {expected_theorem!r}')
     return obj
 
 
@@ -444,7 +631,7 @@ _DISPATCH = {
     'edge-receipt': lambda obj, ctx: validate_edge_receipt(obj),
     'terminal-receipt': lambda obj, ctx: validate_terminal_receipt(obj, **ctx),
     'transfer-receipt': lambda obj, ctx: validate_transfer_receipt(obj, **ctx),
-    'build-manifest': lambda obj, ctx: validate_build_manifest(obj),
+    'build-manifest': lambda obj, ctx: validate_build_manifest(obj, **ctx),
     'audit-index': lambda obj, ctx: validate_audit_index(obj, **ctx),
     'word-report': lambda obj, ctx: validate_word_report(obj, **ctx),
     'word-aggregate-manifest': lambda obj, ctx: validate_word_aggregate_manifest(obj, **ctx),

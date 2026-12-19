@@ -68,7 +68,7 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 - **G7 F2**：见 [F2 冻结记录](M4-F2-freeze.md)；schema+语义套件、`AE_F2_REPLAY` 干净重放 6/6（含 signed-MAC）、未知版本拒绝。
 - **G8 基线**：`tests/baseline_summary.json`（candidate）—— 分母 **339**，`counts closed=59 / terminal=2 / budget=2 / search=1`，`proof_outcome audited=35`，**blocked 0**；搜索表（no-cert）与审计表分开，预算/环境回读齐全。
 
-**端到端独立审计要点**（顶层定理、无 `sorryAx`、公理仅 `propext/Classical.choice/Quot.sound` + 框架 `native_decide` stubs）：
+**端到端独立审计要点**（顶层定理、无 `sorryAx`、公理为 `propext/Classical.choice/Quot.sound` + **显式批准**的 `native_decide` 信任边界，见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md)；审计器现解析 `#print axioms` 的实际公理集并强制 `schemas/axiom-policy.json`，非白名单公理判失败）：
 
 | 能力 | 代表例 | 顶层定理 |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，
 
 ## 4. F2 冻结
 
-见 [docs/M4-F2-freeze.md](M4-F2-freeze.md)：冻结代码 SHA `7857071`，`schemas/contract-v1.json` + 17 个 schema + validator + golden 的哈希清单，兼容策略与每类 receipt 的 producer/consumer，G7 验证证据与冻结后变更策略。**F2 已在 M5 之前冻结。**
+见 [docs/M4-F2-freeze.md](M4-F2-freeze.md)：原冻结代码 SHA `7857071`，`schemas/contract-v1.json` + 17 个 schema + validator + golden 的哈希清单，兼容策略与每类 receipt 的 producer/consumer，G7 验证证据与冻结后变更策略。**说明**：原 F2 冻结经独立审计退回后由 W3 修订（本文件哈希已在 freeze 记录中更新），修订落实身份/版本/定理/映射/跨文件绑定与公理白名单（B3）；待重跑冻结验收并重审计后签收。
 
 ---
 
