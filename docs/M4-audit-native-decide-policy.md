@@ -92,3 +92,22 @@ python3 search/lean_build_graph.py /tmp/<case>/Generated.lean \
   公理集与所用策略）。
 - schema 合法 ≠ 证书有效：`independently_audited` 仍只由库外独立审计器写入，且现在
   额外要求其解析到的公理集在白名单内。
+
+
+## W12 update — provenance check (fourth-audit fix)
+
+The auditor no longer accepts a native stub by name alone. `search/lean_build_graph.py`
+now (a) resolves the exact declaration identity via `privateToUserName` (the `#print axioms`
+printed name), scanning only the actual axiom set of the audited theorem (fixing the
+first-suffix-wins ambiguity), and (b) for each candidate `decide _ = true` stub,
+**independently re-runs the trusted evaluator** (`Lean.Meta.nativeEqTrue`); a stub whose
+proposition is false fails with `proposition-false`.
+
+- Counterexample A (`axiom Foo._native.native_decide.ax_1_1 : decide False = true` plus a hand-written parent) → rejected (`proposition-false`).
+- Counterexample B (`Other.Foo._native…ax_1_1` making `Foo._native…ax_1_1` pass) → rejected (`parent-Foo-missing`).
+- Genuine `by native_decide` → still audited.
+
+**Residual (unchanged trust boundary):** a hand-written stub whose axiom states a *true*
+proposition can still pass — it asserts a true fact, so this is not unsound; the native
+evaluator remains the trusted basis (re-checked with the same evaluator). Embedding a
+fully generic re-check that avoids `native_decide` entirely is out of scope.
