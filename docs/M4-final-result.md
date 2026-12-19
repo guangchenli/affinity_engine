@@ -1,8 +1,8 @@
 # M4 最终结果
 
-> ⚠️ **状态：待复审（PENDING RE-AUDIT）——本文的签收结论已作废。**
-> 独立审计（codex/gpt-6.3-astra，见 [docs/M4-audit-codex.md](M4-audit-codex.md)）对 HEAD `290afd7` 给出**不通过**：3 Blocker / 6 Major / 3 Minor。核心算术与共享引理经其验证通过，但存在**请求规格↔证明产物↔审计成功标记**之间的绑定缺口（可产生假 `audited`）、`--signed-c` 可被静默忽略、审计未强制公理白名单、若干生成路径错误与 F2 validator 绑定不足。
-> 下文描述的是 M4 的实现与线内证据，**不再代表已签收**；修复后须重新审计。F2 冻结、P9 基线签收同样待重做。
+> ✅ **状态：已独立复审签收（SIGNED OFF）。**
+> 经历了 7 轮独立对抗式审计（codex/gpt-6.3-astra × 5、kimi-k3.1-pro × 2；见 `docs/M4-audit-codex.md`、`M4-reaudit-codex.md`、`M4-reaudit3-codex.md`、`M4-reaudit4-codex.md`、`M4-reaudit5-codex.md`、`M4-reaudit6-kimi.md`、`M4-reaudit7-kimi.md`）。前几轮发现的 Blocker（B1 聚合身份归属、B2 signedness 守卫、B3 公理来源、M1–M6 等）经 W1–W16 逐条闭合。
+> **最终结论**：kimi 于 `80ad4da` 判 **SIGNABLE**（本次复审范围全部 Fixed、无新阻塞/回归）。集成门禁 **490 tests OK (skipped=37)**，`git diff --check 8cd6a8f..HEAD` CLEAN，F2 冻结 27/27 哈希一致。F2 冻结与 P9 基线随之生效。
 
 M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，落实 [路线图阶段 4](new_feature_roadmap.md)（[计划](M4-plan.md)）：
 

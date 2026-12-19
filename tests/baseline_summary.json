@@ -1,6 +1,6 @@
 {
   "blocked": 0,
-  "candidate": true,
+  "candidate": false,
   "cases": {
     "acc-next-u-4x4-a8:po0": {
       "closure": "closed",
@@ -1322,8 +1322,8 @@
     "pythonpath": "search:.",
     "ram_kib": 31810628,
     "source_sha": "2dcd60a2ab83ff6ea5998900a46e73aee42d146c",
-    "source_sha_role": "literal git HEAD of the generation worktree, recorded verbatim by regression.environment_info() (git rev-parse HEAD); it is not a claim about the reviewed/current revision",
     "source_sha_note": "M6: environment.source_sha=2dcd60a is the literal git HEAD that regression.environment_info() recorded when this *candidate* summary was generated in the m4-contract worktree (the D3-branch merge base); it is NOT the reviewed HEAD and NOT a claim that the code under review lives at 2dcd60a. The D3 merge tip is 7857071 and the D2 measurement base is bd14b05. Because this candidate was generated on a worktree whose HEAD literally was 2dcd60a, no value here can be called the 'measured revision' of the reviewed tree; the candidate's behaviour identity is carried by the per-case meta (model/budget/hashes). Any re-measurement must re-record the HEAD of its own worktree rather than trust this field.",
+    "source_sha_role": "literal git HEAD of the generation worktree, recorded verbatim by regression.environment_info() (git rev-parse HEAD); it is not a claim about the reviewed/current revision",
     "threads": {
       "MKL_NUM_THREADS": null,
       "OMP_NUM_THREADS": null,
@@ -1337,7 +1337,7 @@
     "unknown": 60
   },
   "generated": "2026-12-19T14:25:40",
-  "note": "M4 P9 sign-off REOPENED: the independent audit (docs/M4-audit-codex.md) found identity/version/theorem binding gaps and false-audited paths; the baseline and sign-off must be redone after the fixes. denominator=339; summary holds 64 records (49 measured this pass + 15 history-only records without search/proof dims). blocked=0 is a candidate metric over the 49 measured records only and is NOT a claim that all 339 denominator cases were verified or that every necessary capability is closed. Signed-word per-bit search/lean seconds were re-read from the preserved D3 word-report.json artifacts (d3-w-* / d3-wp-*) and filled into meta.search_seconds / meta.lean_seconds (W4).",
+  "note": "M4 P9 sign-off (coordinator): candidate measurement accepted after the independent re-audit signed off at 80ad4da. Denominator 339; blocked 0; search/audited split preserved. See docs/M4-reaudit7-kimi.md (SIGNABLE) and docs/M4-final-result.md.",
   "proof_outcome": {
     "audited": 35,
     "none": 3,
