@@ -20,9 +20,11 @@ labelled as such.
 
 ## Denominator (§10.3)
 
-`python3 tests/regression.py --full --denominator /tmp/…` enumerates **331**
-cases (every `examples/*/outputs.csv` corpus, the `irregular`/word catalog
-entries and the static M4 `examples/signed_mac/` corpus) with `aig_sha256` /
+`python3 tests/regression.py --full --denominator /tmp/…` enumerates **339**
+cases after the D3 flip (was 331 in D2; +8 signed/fixed whole-word `word-s-*`
+cases registered at `pass`), covering every `examples/*/outputs.csv` corpus, the
+`irregular`/word catalog entries and the static M4 `examples/signed_mac/` corpus,
+with `aig_sha256` /
 `input_spec_sha256` / `word_spec_sha256`, tiers, l3 flag and expected value, plus
 the explicit exclusion list.  Excluded (recorded, not silently dropped):
 
@@ -72,39 +74,44 @@ dependent, not semantic — hence the same-logical-path replay.)
 Canonical hash: `mac_unsigned(2,3,4,0,0).spec_sha256()` is stable across both
 commits (`legacy_fixtures.json` golden).
 
-## G5 — whole-word / acc audit (β)
+## G5 — whole-word / acc audit (β) — after the A4 prefix fix
 
-`AE_WORD_E2E=1 python3 -m unittest discover -s tests -p test_word_end_to_end.py`
-→ **7 tests, 972 s**:
+`git merge --ff-only main` to `6a1f487` (A4: `resultNat_spec` uses the
+`--module-prefix` for the generated `FreshRow` namespace).
 
-| test | result |
-| --- | --- |
-| `test_unsigned_whole_word` | ok (`Word.End2End.word`) |
-| `test_mac_words_narrow_equal_wide_c` (c3/c4/c5) | ok (`Word.End2End.wordMac`) |
-| `test_acc_next_whole_word` (4×4+8-bit acc, W=9) | ok (`Word.End2End.wordMac`) |
-| `test_partial_map_is_a_conjunction` | ok (`Word.End2End.conjunction`) |
-| `test_wrong_result_bit_mapping_blocks_the_aggregate` | ok (refused, positive control above) |
-| `test_signed_partial_is_a_conjunction` | **FAIL** |
-| `test_signed_whole_words_and_mac` (6 subcases) | **FAIL** |
+`AE_WORD_E2E=1 … python3 -m unittest discover -s tests -p test_word_end_to_end.py`
+→ **7 tests, 2007 s, OK** (all green: unsigned + signed + fixed + partial +
+wrong-mapping refusal + acc-next).
 
-Independent `run_word --aggregate` replays confirmed the unsigned/fixed word
-(`word-u-2x3-full` → `Word.End2End.word`, unsigned MAC + acc
-`Word.End2End.wordMac`, partial → `conjunction`) and the F2 validator accepted
-every per-bit manifest/audit index and the aggregate manifest.
+Direct `run_word --aggregate` replays (per-case evidence):
 
-**Precise blocker (signed/fixed word):** the signed narrow path of
-`search/emit_math_join.py:123-124` emits an **unprefixed**
-`AffinityEngine.FreshRow{corr_data}.control` / `.ctlLit`, while `run_word` always
-compiles each bit under `--module-prefix Bit{k}` (namespace
-`AffinityEngine.Bit0.FreshRow3`).  The generated `Bit{k}.InputSpec.lean` therefore
-fails with `unknownIdentifier AffinityEngine.FreshRow3.control`, `FreshWord`
-compiles but `InputSpec` fails, and the whole-word audit cannot complete.  This
-is a line-A production file (D does not modify it).  Every `word-s-*` case is
-registered `expected: fail` with this exact reason; the fix flips them to pass.
+| case | claim | bits audited / bit_count | aggregate theorem | status |
+| --- | --- | --- | --- | --- |
+| `word-s-2x2-full` | word | 4/4 | `Word.End2End.word` | audited |
+| `word-s-2x3-full` | word | 5/5 | `Word.End2End.word` | audited |
+| `word-s-2x2-c2-full` | word | 5/5 | `Word.End2End.wordMac` | audited |
+| `word-s-2x3-c2-full` | word | 6/6 | `Word.End2End.wordMac` | audited |
+| `word-s-fixed-2x3-full` | word | 5/5 | `Word.End2End.word` | audited |
+| `word-s-fixed-c5-full` | word | 7/7 | `Word.End2End.wordMac` | audited |
+| `word-s-2x2-partial` | conjunction | 3/3 | `Word.End2End.conjunction` | audited |
+| `word-s-2x3-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
+| `word-s-2x2-c2-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
+| `word-s-2x3-c2-partial` | conjunction | 5/5 | `Word.End2End.conjunction` | audited |
+| `word-s-fixed-2x3-partial` | conjunction | 4/4 | `Word.End2End.conjunction` | audited |
+| `word-s-fixed-c5-partial` | conjunction | 6/6 | `Word.End2End.conjunction` | audited |
 
-Acc/step coverage: the one-step accumulation sample (`next_acc = A*B +
-acc_current`, no temporal quantifier) is `acc-next-u-4x4-a8` — **covered** (audited
-in the fast table, `Word.End2End.wordMac`).
+Per command: `python3 search/run_word.py examples/word/<case>.aig
+examples/word/<case>.spec.json --out /tmp/… --aggregate --model simple --jobs 1
+--cpus 4` (partial specs reuse the matching `-full` AIG).  Aggregate audit
+index: `independently_audited = true`, `entry = Word.End2End`, `blocked = 0`;
+axioms are `propext, Classical.choice, Quot.sound` plus the framework's
+`*_native.native_decide.ax_*` stubs; **no `sorryAx`**.  Full words cover all W
+bits including the highest carry; partial maps are `conjunction` only.
+
+Unsigned/fixed controls (same suite): unsigned whole word, MAC c3/c4/c5, the
+one-step `acc-next-u-4x4-a8` accumulation (`next_acc = A*B + acc_current`,
+`Word.End2End.wordMac`), partial→`conjunction`, and the wrong result-bit mapping
+refused (positive control passes).  **Blocked = 0.**
 
 ## G8 — two baseline tables (candidate)
 
@@ -128,7 +135,8 @@ Measured this pass:
   mac-u-2x3-c4, mac-u-4x4-c8:po8, mac-u-8x8-c16, signed-4x4, assumed ×3,
   m4-signed-mac-2x2, acc-next, fixed-*), `simple-area-p8` budget (l3) — audited
   under a larger budget;
-- M4 necessary certificates (full tier, 7/7 ok):
+- M4 necessary certificates (full tier, 7/7 ok + the 12 signed/fixed
+  whole-word cases; the search/MAC/assumed set below):
 
 | case | theorem | s |
 | --- | --- | --- |
@@ -141,8 +149,10 @@ Measured this pass:
 | `acc-next-u-4x4-a8:po0` | `Word.End2End.wordMac` | 18.8 |
 
 - E high bits 16-bit/32-bit (above);
-- **blocked**: `word-s-*`, `word-s-c2-*`, `word-s-fixed-*` (signed/fixed word) —
-  the emit_math_join prefix bug.  Not run as pass; recorded as the M4 gap.
+- signed/fixed whole-word certificates (12 cases, D3) — the 6 full words audited
+  (`Word.End2End.word`/`wordMac`) and the 6 partials `conjunction`; all
+  `independently_audited = true`, no `sorryAx` (see the G5 table).
+  **blocked = 0.**
 
 Not re-run in this measurement (explicit exclusion, reasons): the remaining
 full/hard-tier **legacy unsigned** l3 corpus (`simple-area-p63`, `irr-and-64x64`,
@@ -162,11 +172,11 @@ back from the word report / status.
 
 ## Blockers / leftovers
 
-1. **Signed/fixed whole word (blocked)** — `emit_math_join.py:123-124`
-   unprefixed `FreshRow` reference under `--module-prefix`; line A file.  Precise:
-   `Bit0.InputSpec.lean` `unknownIdentifier AffinityEngine.FreshRow3.control`.
-   Flips `word-s-*` to pass once fixed.
-2. `simple-area-p8:po0` needs a wall > the fast 180 s; full budget closes it.
+1. **Signed/fixed whole word — resolved** by A4 (`6a1f487`): `resultNat_spec`
+   now prefixes the generated `FreshRow` namespace under `--module-prefix`; every
+   `word-s-*` case audits (G5 table above), audit-table blocked = 0.
+2. `simple-area-p8:po0` needs a wall > the fast 180 s; full budget closes it
+   (audited, `End2End.mult`) — a budget wart, not a regression.
 3. E-specific "flipped augmented literal" negative control is exercised through
    the search's RUP re-certification (`frontier_augmented` whitelist) and the
    P6 LRAT-tamper golden; there is no dedicated checked-in test in main (noted).
