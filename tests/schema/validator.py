@@ -151,6 +151,21 @@ def _embed_spec(obj, field, label):
     return validate_input_spec(obj[field], f'{label}.{field}')
 
 
+def _agree_spec(embedded, spec, label):
+    """Reject an embedded specification that disagrees with a referenced one.
+
+    A document can carry its own ``spec`` *and* be validated against a sibling
+    ``spec`` (a status supplied alongside a manifest, or a spec passed explicitly
+    to ``validate_status``).  Trusting only one of the two would let an unsigned
+    embedded spec hide behind a signed reference (or vice versa), so the two must
+    be byte-identical whenever both are present.
+    """
+    if embedded is None or spec is None:
+        return
+    check(canonical(embedded.obj()) == canonical(spec.obj()),
+          f'{label}: embedded specification disagrees with the referenced specification')
+
+
 def load_axiom_policy():
     from lean_build_graph import load_axiom_policy as _load
     return _load()
@@ -245,6 +260,8 @@ def validate_status(obj, *, raw_sha256=None, spec=None, label='status'):
         embedded = validate_input_spec(obj['spec'], f'{label}.spec')
         if spec is None:
             spec = embedded
+        else:
+            _agree_spec(embedded, spec, label)
     validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
     if obj.get('scenario') == 'B':
         # The conditional (scenario B) status must bind its assumption and
@@ -314,10 +331,11 @@ def validate_weighted_frontiers(obj, label='weighted-frontiers'):
 
 
 def validate_row_aliases(obj, *, augmented_aig=None, spec=None, model=None,
-                         swap_operands=False, label='row-aliases'):
+                         swap_operands=False, complete=False, label='row-aliases'):
     validate_structure('row-aliases', obj, label)
-    check([e['row'] for e in obj] == list(range(len(obj))),
-          f'{label}: rows are not numbered 0..n-1 in order')
+    rows = [entry['row'] for entry in obj]
+    check(rows == sorted(rows), f'{label}: rows are not sorted by row id')
+    check(len(rows) == len(set(rows)), f'{label}: duplicate row id')
     if augmented_aig is not None:
         from aigio import read
         n, gates, _ = read(Path(augmented_aig))
@@ -325,19 +343,27 @@ def validate_row_aliases(obj, *, augmented_aig=None, spec=None, model=None,
         for entry in obj:
             for lit in entry['reference_bits']:
                 check(lit < limit, f'{label}: reference literal {lit} exceeds augmented graph')
+            if entry.get('reference_sign') is not None:
+                check(entry['reference_sign'] < limit,
+                      f'{label}: reference_sign literal {entry["reference_sign"]} exceeds augmented graph')
             for pair in entry['aliases']:
                 for lit in pair:
                     check(lit < limit, f'{label}: alias literal {lit} exceeds augmented graph')
-    if spec is not None and model is not None:
-        # Rebuild the row geometry count from the frozen model authority.  Only
-        # the 'simple' model is reconstructed here: the radix/Booth layouts also
-        # depend on the math-sign row selection, which row-aliases.json does not
-        # carry, so a full reconstruction needs that additional context.
-        if model == 'simple':
-            from partial_product_model import row_geometry
-            layout = row_geometry(model, spec, swap_operands)
-            check(len(obj) == len(layout),
-                  f'{label}: row count {len(obj)} disagrees with the {model} geometry {len(layout)}')
+    if spec is not None and model is not None and model == 'simple':
+        # Rebuild the reference geometry from the frozen model authority.  A
+        # *search* artifact records only the rows that contribute below the
+        # selected bit (``run_raw_frontier`` omits the rest), while a *proof*
+        # artifact fills every row; both are increasing subsets of the geometry.
+        # Only the 'simple' model is reconstructed here: the radix/Booth layouts
+        # also depend on the math-sign row selection, which row-aliases.json does
+        # not carry, so a full reconstruction needs that additional context.
+        from partial_product_model import row_geometry
+        layout = row_geometry(model, spec, swap_operands)
+        check(all(0 <= row < len(layout) for row in rows),
+              f'{label}: a row id is outside the {model} geometry ({len(layout)} rows)')
+        if complete:
+            check(rows == list(range(len(layout))),
+                  f'{label}: complete row set disagrees with the {model} geometry {len(layout)}')
     return obj
 
 
@@ -385,6 +411,32 @@ def _builder_over(graph_path):
     builder.gates = list(gates)
     builder.canon = {g: 2 * (n + i + 1) for i, g in enumerate(gates)}
     return builder, n, gates, outputs
+
+
+def _good_cube(builder, good_lits):
+    """The transfer ``good`` cube and its chain, exactly as the producer builds it.
+
+    ``transfer_check.build_query`` conjoins the assumed primary-input literals by
+    folding ``land`` from the last literal towards the first and then reversing
+    the recorded chain (shortest-first).  Reconstructing the same fold -- instead
+    of trusting the receipt's ``good_chain``/``good`` -- rejects a forged chain
+    that references unrelated gates and accepts the genuine (reversed) chain that
+    the producer actually writes.
+    """
+    lits = list(good_lits)
+    if not lits:
+        return None, []
+    if len(lits) == 1:
+        return lits[0], []
+    acc = lits[-1]
+    chain = []
+    for lit in reversed(lits[:-1]):
+        node = builder.land(lit, acc)
+        chain.append([node, lit, acc])
+        acc = node
+    good = acc
+    chain.reverse()
+    return good, chain
 
 
 def validate_terminal_receipt(obj, *, graph_path=None, spec=None, label='terminal-receipt'):
@@ -444,23 +496,22 @@ def validate_transfer_receipt(obj, *, graph_path=None, spec=None, assumption=Non
         raw_sha256 = assumption.raw_sha256
     validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
     if graph_path is not None:
-        builder, n, gates, _ = _builder_over(graph_path)
+        builder, n, gates, outputs = _builder_over(graph_path)
+        # The transfer graph is emitted with exactly the claimed root as its only
+        # output; a receipt whose root does not name that output is not a receipt
+        # for this graph.
+        check(list(outputs) == [obj['root']],
+              f'{label}: the transfer graph output {list(outputs)} is not the claimed root {obj["root"]}')
         p = builder.land(obj['orig_po'], obj['cof_po'] ^ 1)
         q = builder.land(obj['orig_po'] ^ 1, obj['cof_po'])
         xor = builder.lor(p, q)
         check(p == obj['p'] and q == obj['q'] and xor == obj['xor'],
               f'{label}: (p,q,xor) do not reconstruct orig_po XOR cof_po')
-        if len(obj['good_lits']) == 1:
-            good = obj['good_lits'][0]
-            check(not obj['good_chain'], f'{label}: single good literal must have no chain')
-        else:
-            acc = obj['good_lits'][-1]
-            for node, left, right in obj['good_chain']:
-                check(builder.land(left, right) == node,
-                      f'{label}: good chain node {node} is not land({left},{right})')
-                acc = node
-            good = acc
-        check(good == obj['good'], f'{label}: good cube does not reconstruct from its literals')
+        expected_good, expected_chain = _good_cube(builder, obj['good_lits'])
+        check(obj['good'] == expected_good,
+              f'{label}: good cube does not reconstruct from its literals')
+        check([list(node) for node in obj['good_chain']] == expected_chain,
+              f'{label}: good_chain is not the required conjunction of the assumption literals')
         root = builder.land(obj['good'], xor)
         check(root == obj['root'], f'{label}: root is not good AND (origPO XOR cofPO)')
     return obj
@@ -488,10 +539,16 @@ def validate_build_manifest(obj, *, spec=None, raw_sha256=None, status=None, lab
     namespace = theorem.rsplit('.', 1)[0]
     check(namespace == 'AffinityEngine.' + module_path,
           f'{label}: audit theorem {theorem} is not in namespace AffinityEngine.{module_path}')
+    embedded = _embed_spec(obj, 'spec', label)
     if spec is None:
-        spec = _embed_spec(obj, 'spec', label)
-    any_identity = any(obj.get(f) is not None for f in IDENTITY_TRIPLE)
-    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=any_identity, label=label)
+        spec = embedded
+    else:
+        _agree_spec(embedded, spec, label)
+    # A real build manifest always carries the complete proof identity (it is
+    # copied from the frontier summary, which always carries it); deleting any of
+    # the three fields -- or all of them -- must not downgrade the manifest to a
+    # legacy document that skips the identity check.
+    validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
     if spec is not None and obj.get('spec_sha256') is not None:
         check(obj['spec_sha256'] == spec.spec_sha256(),
               f'{label}: spec_sha256 does not match the embedded specification')

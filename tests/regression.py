@@ -349,10 +349,20 @@ def classify_full(case, result, use_l3):
             'failure_stage': stage, 'failure_reason': reason}
 
 def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=None, jobs=None):
-    """Deterministic budget metadata recorded alongside each baseline entry."""
+    """Deterministic budget metadata recorded alongside each baseline entry.
+
+    Values are read back from the child artifact wherever the child records its
+    own budget (the word report's ``budget`` block, or a status that carries the
+    field).  The single-bit entry point does not record its cpu/thread
+    confinement in ``status.json``, so for those cases the *requested* value is
+    kept but tagged ``budget_source='requested'`` -- it is never presented as a
+    child read-back.  A word case reads back from the report (``report``); a
+    status that reports its own budget yields ``status``.
+    """
     status = result.get('status') or {}
     bit, model = case.get('product_bit'), case.get('model')
     cert_mode, search_seconds, lean_seconds = None, None, None
+    source = 'requested'
     if result.get('kind') == 'word':
         report = result.get('report') or {}
         budget = report.get('budget') or {}
@@ -365,14 +375,22 @@ def case_meta(case, result, solver_seconds, conflicts, recovery_rounds, cpus=Non
         solver_seconds = budget.get('solver_seconds', solver_seconds)
         recovery_rounds = budget.get('recovery_rounds', recovery_rounds)
         cpus = budget.get('cpus', cpus)
+        jobs = budget.get('jobs', jobs)
+        source = 'report'
     else:
         model = status.get('model', model)
         cert_mode = status.get('cert_mode', cert_mode)
         search_seconds = _search_seconds(status)
         lean_seconds = _lean_seconds(status)
+        if 'cpus' in status or 'jobs' in status:
+            cpus = status.get('cpus', cpus)
+            jobs = status.get('jobs', jobs)
+            source = 'status'
+        # solver_seconds/conflicts/recovery_rounds are the values passed on the
+        # command line for this run; they are recorded as requested, not read back.
     return {'bit': bit, 'model': model, 'cert_mode': cert_mode, 'conflicts': conflicts,
             'solver_seconds': solver_seconds, 'recovery_rounds': recovery_rounds,
-            'jobs': jobs, 'cpus': cpus,
+            'jobs': jobs, 'cpus': cpus, 'budget_source': source,
             'search_seconds': search_seconds, 'lean_seconds': lean_seconds}
 
 def _sum_seconds(bits, field):
