@@ -199,6 +199,9 @@ class SyntheticFaults(_FaultMixin):
         self.assert_rejected('build-manifest', bad, 'wrong namespace')
 
         index = {'entry': 'Bit0.End2End',
+                 'audit_theorem': 'AffinityEngine.Bit0.End2End.mult',
+                 'audit_theorem_type': 'AffinityEngine.Bit0.End2End.mult : True',
+                 'verified_axioms': [], 'axiom_violations': [],
                  'proof_artifacts': {'Bit0.End2End': {'status': 'pass'},
                                      'audit': {'status': 'pass'}},
                  'blocked': {}, 'independently_audited': True}
@@ -222,7 +225,7 @@ class SyntheticFaults(_FaultMixin):
                          'spec_sha256': ws.per_bit(e.result_bit).spec_sha256(),
                          'spec_version': 1, 'raw_sha256': 'a' * 64})
         manifest = {'claim': 'word', 'full_word': True, 'aggregate_theorem': 'AffinityEngine.Word.End2End.word',
-                    'entry': '/x/agg/End2End.lean', 'roots': ['/x/agg'],
+                    'entry': '/x/agg/Word/End2End.lean', 'roots': ['/x/agg'],
                     'olean_dirs': ['/x/runs/Bit0/oleans'], 'spec': ws.obj(),
                     'word_sha256': ws.word_sha256(), 'raw_sha256': 'a' * 64,
                     'bits': bits, 'status': 'generated'}

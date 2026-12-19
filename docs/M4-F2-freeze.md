@@ -1,16 +1,18 @@
 # M4 / F2 契约冻结记录
 
-**状态：待修订（RETURNED FOR REVISION）——本冻结已作废。** 独立审计（codex/gpt-6.3-astra，[docs/M4-audit-codex.md](M4-audit-codex.md)）发现 `tests/schema/validator.py` 未落实身份/版本/定理绑定：`spec_version=999`、`spec_sha256=0…`、改定理名/位映射等变异均被接受，F2 不能作为 M5 行为契约交接。修复后须重跑冻结验收。
+**状态：已修订（REVISED，待重审计）。** 独立审计（codex/gpt-6.3-astra，[docs/M4-audit-codex.md](M4-audit-codex.md)）判定原冻结未落实身份/版本/定理/映射/跨文件绑定，本冻结作废并进入修订；W3 修订已落实这些绑定并补齐对应的变异拒绝测试与公理白名单（见下 §5、§6）。修订后须重跑冻结验收并再由独立审计签收。
 
-本记录落实 [M4 计划第 8 节](M4-plan.md) 的 F2 契约（拟作为 C++ 移植（阶段 5）的行为契约起点）。
+本记录落实 [M4 计划第 8 节](M4-plan.md) 的 F2 契约（拟作为 C++ 移植（阶段 5）的行为契约起点）。修订前的冻结内容与审计结论见上引报告；本文件描述**修订后的实际能力**，不再承诺超出实现的能力。
 
 ## 1. 冻结范围与代码 SHA
 
 | 项 | 值 |
 | --- | --- |
-| 冻结代码 SHA | `7857071eccfd8783cd438cfe0fb946d4d9f55e27`（M4 集成后 main；含 A P1–A4、B P4/P5、D P6/P7/D2/D3） |
-| 契约索引 | `schemas/contract-v1.json`（`contract_version = 1`） |
-| 集成门禁 | `bash scripts/build_foundation.sh` OK；`python3 -m unittest discover -s tests` → **297 OK (skipped=22)** |
+| 原冻结代码 SHA | `7857071eccfd8783cd438cfe0fb946d4d9f55e27`（M4 集成后 main；含 A P1–A4、B P4/P5、D P6/P7/D2/D3） |
+| 修订（W3）代码 SHA | 见本提交（`M4 W3:` 前缀）；关键文件哈希见下表 |
+| 契约索引 | `schemas/contract-v1.json`（`contract_version = 1`，哈希未变） |
+| 公理白名单 | `schemas/axiom-policy.json`（`policy_version = 1`） |
+| 集成门禁 | `bash scripts/build_foundation.sh --check` OK；`python3 -m unittest discover -s tests/schema` OK；`AE_F2_REPLAY=1` 的 producer→validator→Lean 重放 OK |
 
 工具链与机器：
 
@@ -38,16 +40,20 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | `terminal-receipt.schema.json` | `8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab` |
 | `transfer-receipt.schema.json` | `fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9` |
 | `build-manifest.schema.json` | `9191ab3f54b432273916c096bbf73a375381f42a751677b3c0886569ab174430` |
-| `audit-index.schema.json` | `3f1505a9a0f1f5b89f46ae4d612b5498e8d9d109fc4934fd6fb6659d0c10d7d3` |
+| `audit-index.schema.json` | `8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97` |
 | `word-report.schema.json` | `ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6` |
 | `word-aggregate-manifest.schema.json` | `58848cab6d731cf231aa074984c83a87b6271f1a606974f3b641473cd4b7cc93` |
 | `status.schema.json` | `0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f` |
+| `axiom-policy.json`（新增，非 JSON Schema） | `ff84142d2af5142a3f80d1a853b94b176a673db0112299d9e3c6393c04b15bf7` |
 
 语义 validator 与 golden fixture：
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `245ce35671ba6d41e679e5f3a2a551e52ea8d06fe4da0a806d6c928dcc002b56` |
+| `tests/schema/validator.py` | `ae32912ff30b393e19c272ece415eaf2c0ad437e3fecf6b4f2816b632dca1a85` |
+| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `894137a3730bc522406174081069fdb847e8e04a45e7e2dc6cf005b9db887faa` |
+| `search/lean_build_graph.py`（修订：公理白名单） | `4767d244ed4fe2dc048b1ee4fa7a547bd85003e02de79d2ba2e07a51473fd8d9` |
+| `tests/differential/test_contract_faults.py`（F2 变异夹具） | `b3587a11e57925eae92306f15b79b2dd04ef507e697f1bfac504434520900884` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
 | `tests/schema/golden/affine_rules.jsonl` | `235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c` |
@@ -89,15 +95,38 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 
 ## 5. 验证证据（G7）
 
-- **schema + 语义套件**：`tests/schema/` → 45 OK（含 `test_contract`、`test_artifacts`、`test_aiger_cnf`、`test_affine_rewrite`、`test_rup_lrat`、`test_python_cpp_diff`）；`tests/differential/test_contract_faults.py` → 17 OK。
-- **干净目录重放**：`AE_F2_REPLAY=1` 的 producer→validator→Lean audit 重放 6/6 OK，**含一条 signed-MAC 证书**（空前缀，`End2End.mac`）。
-- **结构+语义**：M4 新产物经 schema + validator 全绿——`examples/signed_mac/spec-*.json`、`examples/word/word-s-*.spec.json`（signedness 与 full/partial 都在）、以及各 receipt 变体（direct/guard/terminal split、transfer、word aggregate）。
-- **变异失败正对照**：每类关键字段至少一个篡改被拒（`tests/differential` 与 `tests/test_differential_faults.py`）。
-- **未知版本拒绝**，历史无版本格式按 legacy profile 接收。
-- **证书有效性独立于 schema**：schema 合法 ≠ 证书有效；`independently_audited` 仍只由库外独立 Lean 审计器写入。
+- **schema + 语义套件**：`python3 -m unittest discover -s tests/schema` → **OK**（含 `test_contract`、`test_artifacts`、`test_f2_bindings`、`test_aiger_cnf`、`test_affine_rewrite`、`test_rup_lrat`、`test_python_cpp_diff`）；`tests/differential/test_contract_faults.py` → 17 OK。
+- **干净目录重放**：`AE_F2_REPLAY=1` 的 producer→validator→Lean audit 重放 **6/6 OK**，含一条 signed-MAC 证书（空前缀，`End2End.mac`）。认证重放同样通过修订后的 `validate_status` / `validate_build_manifest` / `validate_audit_index(+axiom_policy)`。
+- **结构+语义**：M4 新产物经 schema + validator 全绿——`examples/signed_mac/spec-*.json`、`examples/word/word-s-*.spec.json`（signedness 与 full/partial 都在）、各 receipt 变体（direct/guard/terminal split、transfer、word aggregate）。
+- **公理白名单（B3 修订）**：`lean_build_graph.py` 解析 `#print axioms` 的**实际依赖公理集**并强制 `schemas/axiom-policy.json`；审计索引保存 `audit_theorem`/`audit_theorem_type`/`verified_axioms`/`axiom_violations`/`axiom_policy`。手写 `axiom extraTrust` 负例被拒（`independently_audited=false`）；`native_decide` 桩为显式批准的信任边界（见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md)）。
+- **未知版本拒绝**，历史无版本格式只按明确 legacy profile 接收。
+- **证书有效性独立于 schema**：schema 合法 ≠ 证书有效；`independently_audited` 仍只由库外独立 Lean 审计器写入，且现在额外要求解析到的公理集在白名单内。
+
+### 5.1 修订后强化的绑定（对照审计变异，均为拒绝测试）
+
+| 审计变异 | 修订后的拒绝机制 | 测试 |
+| --- | --- | --- |
+| `validate_status` `spec_version=999`、缺完整身份 | 身份三元组必须完整；未知版本拒绝 | `StatusBindingTest` |
+| legacy frontier `spec_version=999` | 未知版本拒绝（legacy 分支） | `FrontierLegacyBindingTest` |
+| 已审计 build manifest `spec_version=99` | 未知版本拒绝 | `ManifestBindingTest` |
+| build manifest `spec_sha256=0…` | 由内嵌 `spec`（或并列 `status`）重算核对 | `ManifestBindingTest` |
+| 定理名改为同 namespace 的 `…wrong`，配原 index | index 记录 `audit_theorem`；与 manifest 定理名绑定 | `AuditIndexBindingTest` |
+| scenario B status `assumption_sha256=0…` | 由内嵌 assumption 重算 `assumption_sha256`；cofactor 同 | `StatusBindingTest` |
+| word report 用第一位覆盖第二位 | 位唯一性 + 与 WordSpec 的双射 | `WordMappingTest` |
+| word aggregate manifest 改定理名 / 某位 output_index | 逐位 `output_index` 对 WordSpec；`aggregate_theorem` 对 entry 模块+claim 唯一 | `WordMappingTest` |
+| transfer receipt 未绑定 good/assumption | `good_lits` 必须重建 assumption 的 picks；assumption/cofactor/raw 重算 | `TransferBindingTest` |
+| assumed-spec picks 乱序 | 构造**前**检查规范序 | `AssumedSpecOrderTest` |
+| `native_decide` 之外的公理（`extraTrust`） | 公理白名单 | `LeanAxiomPolicyTest` |
+
+### 5.2 精确限制（不再过度承诺）
+
+- **unsigned build-manifest 无内嵌 `spec`**（`prepare_lean.py` 仅 signed 内嵌）：此时 `spec_sha256` 无法仅由该 artifact 重算；修订通过并列 `status` 的交叉绑定（`validate_build_manifest(..., status=…)`）覆盖，单文件校验只能保证完整性与未知版本拒绝。若需单文件强制重算，替代方案是让 producer 一律内嵌 `spec`（属 emitter 变更，超出本次范围）。
+- **row-aliases 行几何**：`row-aliases.json` 不携带 model 的 math-sign 行选择，完整重建需要额外上下文；修订仅在 `model='simple'` 且提供 `spec` 时核对行数与 `partial_product_model.row_geometry` 一致，其余模型的行几何重建留待后续（需把 math-sign 行选择写入 artifact）。
+- **native_decide 白名单按名字**：见 [M4-audit-native-decide-policy.md](M4-audit-native-decide-policy.md) §3.1 的残余限制与替代方案。
 
 ## 6. 冻结后的变更策略
 
 - 冻结后新增/修改 schema 必须走**新契约版本**（`contract_version` 递增或新文件名 + 显式 reader），不得就地改旧 schema 或回填旧 payload。
+- **本次变更说明**：原冻结被独立审计判定不通过后即已作废（本文件头部状态），W3 的修订发生在**重冻结之前**，因此就地修订允许。修订内容为：`audit-index.schema.json` 增加**可选**字段（`audit_theorem`/`audit_theorem_type`/`verified_axioms`/`axiom_violations`/`axiom_policy`），对已有合法文档向后兼容；新增的 `axiom-policy.json` 为契约相邻的可审计文件。已重新计算本文件 §1/§2 的全部哈希，重冻结时以之为基线。
 - 逻辑规格（`InputSpec` 字段/canonical/哈希）与 `WordSpec`/`AssumedSpec` 版本及 hash 输入保持不变。
 - C++ 移植（阶段 5）以本冻结包为行为契约：同一输入须生成**有效且可被库外 Lean 独立审计的等价证明**；不要求中间产物逐字节一致。

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://affinity-engine.local/schemas/audit-index.schema.json",
   "title": "Lean audit index",
-  "description": "Written by lean_build_graph.py after compiling the generated graph and checking the entry theorem. independently_audited is true only when the audit module compiled with no sorryAx and the entry compiled. Schema validity is not certificate validity: the semantic validator confirms the entry module name and that the audit artifact passed.",
+  "description": "Written by lean_build_graph.py after compiling the generated graph and checking the entry theorem. independently_audited is true only when the audit module compiled with no sorryAx, the entry compiled, and the parsed '#print axioms' dependency set of the audited theorem is inside the approved trust boundary (schemas/axiom-policy.json). The record of the verified axioms and the audited theorem name/type is stored here so a later reader can re-check the trust boundary without re-running Lean. Schema validity is not certificate validity: the semantic validator confirms the entry module name, that the audit artifact passed, and that the recorded axiom set is inside the policy.",
   "type": "object",
   "required": ["entry", "proof_artifacts", "blocked", "independently_audited"],
   "properties": {
@@ -12,7 +12,12 @@
       "additionalProperties": {"$ref": "#/$defs/artifact"}
     },
     "blocked": {"type": "object"},
-    "independently_audited": {"type": "boolean"}
+    "independently_audited": {"type": "boolean"},
+    "audit_theorem": {"type": "string", "pattern": "^[A-Za-z0-9_.]+$"},
+    "audit_theorem_type": {"type": "string"},
+    "verified_axioms": {"type": "array", "items": {"type": "string"}},
+    "axiom_violations": {"type": "array", "items": {"type": "string"}},
+    "axiom_policy": {"type": "object"}
   },
   "additionalProperties": false,
   "$defs": {

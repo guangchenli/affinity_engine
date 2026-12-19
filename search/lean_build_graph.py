@@ -13,6 +13,87 @@ from time import monotonic
 IMPORT=re.compile(r'^\s*import\s+([A-Za-z0-9_. ]+?)(?:\s*--.*)?\s*$')
 BAD=re.compile(r'(\bsorryAx\b|error[:(]|declaration uses .sorry.)')
 
+# The independent audit no longer only greps the log for 'sorryAx': it parses the
+# real '#print axioms' dependency set of the audited theorem and enforces an
+# explicit, separately reviewable whitelist.  core axioms (propext /
+# Classical.choice / Quot.sound) plus the explicitly approved native_decide stub
+# family are accepted; anything else (e.g. a hand-written `axiom extraTrust`)
+# fails the audit.  The trust boundary lives in schemas/axiom-policy.json so
+# widening it is a reviewable change to that file, not a silent side effect.
+AXIOM_DEPENDS=re.compile(r"'([^']+)'\s+depends on axioms:\s*\[(.*?)\]",re.S)
+AXIOM_NONE=re.compile(r"'([^']+)'\s+does not depend on any axioms")
+NAME_TOKEN=re.compile(r'[A-Za-z0-9_.]+')
+DEFAULT_AXIOM_POLICY={
+    'policy_version':1,
+    'core_axioms':['propext','Classical.choice','Quot.sound'],
+    'native_decide_approved':True,
+    'native_decide_axiom_pattern':r'^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*\._native\.native_decide\.[A-Za-z0-9_.]+$',
+    'forbidden_axioms':['sorryAx'],
+    'reject_all_other':True,
+}
+
+def default_policy_path():
+    return Path(__file__).resolve().parent.parent/'schemas'/'axiom-policy.json'
+
+def load_axiom_policy(path=None):
+    """The approved axiom whitelist.
+
+    Reads the external, auditable ``schemas/axiom-policy.json`` (overridable by
+    an explicit path or ``AE_AXIOM_POLICY``); a missing/invalid file falls back
+    to the built-in default of the same policy so the audit never silently
+    proceeds with *no* policy.
+    """
+    candidate=path or os.environ.get('AE_AXIOM_POLICY') or default_policy_path()
+    try:
+        loaded=json.loads(Path(candidate).read_text())
+    except (OSError,ValueError):
+        loaded=None
+    policy=dict(DEFAULT_AXIOM_POLICY)
+    if isinstance(loaded,dict):
+        policy.update(loaded)
+    policy['core_axioms']=list(policy.get('core_axioms') or DEFAULT_AXIOM_POLICY['core_axioms'])
+    policy['forbidden_axioms']=list(policy.get('forbidden_axioms') or DEFAULT_AXIOM_POLICY['forbidden_axioms'])
+    policy['_source']=str(candidate)
+    try:
+        policy['_sha256']=info(Path(candidate))
+    except (OSError,NameError):
+        policy['_sha256']=None
+    return policy
+
+def approved_axiom(name,policy):
+    """True when ``name`` is inside the approved trust boundary."""
+    name=name.strip()
+    if name in policy.get('forbidden_axioms',[]):
+        return False
+    if name in policy.get('core_axioms',[]):
+        return True
+    if policy.get('native_decide_approved') and policy.get('native_decide_axiom_pattern'):
+        if re.match(policy['native_decide_axiom_pattern'],name):
+            return True
+    return False
+
+def classify_axioms(axioms,policy):
+    """``(approved, violations)`` for an iterable of axiom names."""
+    violations=sorted(a for a in axioms if not approved_axiom(a,policy))
+    return sorted(axioms),violations
+
+def parse_axiom_report(text):
+    """Parse the ``#print axioms``/``#check`` output of the audit module.
+
+    Returns ``(reported_name, axioms, theorem_type_text)``; ``axioms`` is a
+    frozenset of the marker-stripped axiom names, or ``None`` when the output
+    carries no '#print axioms' report at all (which cannot be verified).
+    """
+    dep=AXIOM_DEPENDS.search(text)
+    none=AXIOM_NONE.search(text)
+    if dep and (not none or dep.start()<none.start()):
+        body=dep.group(2).split(',')
+        axioms=frozenset(m.group(0) for m in (NAME_TOKEN.match(t.strip()) for t in body) if m)
+        return dep.group(1),axioms,text[:dep.start()].strip()
+    if none:
+        return none.group(1),frozenset(),text[:none.start()].strip()
+    return None,None,''
+
 def find_source(name,roots):
     rel=Path(*name.split('.')).with_suffix('.lean')
     for root in roots:
@@ -104,10 +185,12 @@ def main():
         ok=rc==0 and not err and (not artifact or artifact.exists())
         return dict(status='pass' if ok else 'failed',seconds=round(monotonic()-t,3),
                     returncode=rc,log=str(log),source_sha256=info(src))
-    def record(audited=False):
+    def record(audited=False,extra=None):
         tmp=a.logs/'index.tmp'
-        tmp.write_text(json.dumps(dict(entry=entry,proof_artifacts=ran,blocked=blocked,
-                                      independently_audited=audited),indent=2)+'\n')
+        doc=dict(entry=entry,proof_artifacts=ran,blocked=blocked,
+                 independently_audited=audited)
+        if extra:doc.update(extra)
+        tmp.write_text(json.dumps(doc,indent=2)+'\n')
         tmp.replace(a.logs/'index.json')
     with ThreadPoolExecutor(max_workers=workers)as pool:
         active={}
@@ -137,8 +220,35 @@ def main():
     src.write_text(f'import {entry}\n#check {a.audit}\n#print axioms {a.audit}\n')
     result=build('AuditGenerated',src,None)
     ran['audit']=result
-    record(result['status']=='pass')
-    return 0 if result['status']=='pass' else 2
+    policy=load_axiom_policy()
+    policy_summary={k:policy[k] for k in
+                    ('policy_version','core_axioms','native_decide_approved',
+                     'native_decide_axiom_pattern','forbidden_axioms')
+                    if k in policy}
+    if policy.get('_sha256'):policy_summary['sha256']=policy['_sha256']
+    extra=dict(audit_theorem=a.audit,axiom_policy=policy_summary,
+               verified_axioms=[],axiom_violations=[])
+    audited=result['status']=='pass'
+    if audited:
+        log=(a.logs/'AuditGenerated.log').read_text(errors='replace')
+        name,axioms,type_text=parse_axiom_report(log)
+        if axioms is None:
+            result['status']='failed'
+            extra['axiom_violations']=['no parsable #print axioms report; cannot verify the trust boundary']
+            audited=False
+        else:
+            _approved,violations=classify_axioms(axioms,policy)
+            extra['verified_axioms']=sorted(axioms)
+            extra['audit_theorem_type']=type_text
+            if name!=a.audit and not a.audit.endswith('.'+name):
+                violations=sorted(set(violations)|{f'reported theorem {name!r} != {a.audit!r}'})
+            if violations:
+                result['status']='failed'
+                extra['axiom_violations']=violations
+                audited=False
+                print(f'AXIOM POLICY VIOLATION for {a.audit}: {violations}',flush=True)
+    record(audited,extra)
+    return 0 if audited else 2
 
 if __name__=='__main__':
     raise SystemExit(main())
