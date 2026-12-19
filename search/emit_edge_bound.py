@@ -4,7 +4,7 @@ import argparse,json
 from pathlib import Path
 from aigio import Builder,read
 from carry_edges import linear
-from emit_booth_math import array,ast,chip
+from emit_booth_math import array,ast,chip,_ast_gate
 from emit_pack_replay import pack_replay
 from peel_miter import table
 import module_prefix as mp
@@ -34,6 +34,42 @@ def prod_line(p):
     return ' + '.join(f'({c}:Int) * {val_term(l)}'for l,c in p) or '0'
 def to_expr(n,G,ls,l):
     return ast(n,G,ls,l)
+
+_AL='AffinityEngine.AffineCertificate.'
+def _dag_render(r):
+    tag=r[0]
+    if tag in ('ff','tt'): return _AL+'DagRef.'+tag
+    return f'{_AL}DagRef.{tag} {r[1]}'
+def dag_cone(n,G,pins,l):
+    """A topological ``Dag`` certificate for the cone at ``l`` over ``pins``.
+
+    Mirrors the ``let``-shared traversal of ``emit_booth_math._shared_ast`` but
+    emits an explicit node list plus a root reference, so the affine checker can
+    evaluate every distinct gate once (memoized) instead of once per occurrence
+    in the unfolded tree. Node ``k`` references only earlier nodes; ``_ast_gate``
+    validates the local cut exactly as the tree path does.
+    """
+    nodes=[];memo={}
+    def ref(x):
+        r=memo.get(x)
+        if r is not None: return r
+        if x==0: r=('ff',)
+        elif x==1: r=('tt',)
+        elif x in pins: r=('pin',pins.index(x))
+        elif x^1 in pins: r=('npin',pins.index(x^1))
+        elif x&1:
+            y=ref(x^1)
+            r={'node':('neg',y[1]),'pin':('npin',y[1]),'npin':('pin',y[1]),
+               'ff':('tt',),'tt':('ff',)}[y[0]]
+        else:
+            a,b=_ast_gate(n,G,x,pins)
+            la,lb=ref(a),ref(b)
+            r=('node',len(nodes))
+            nodes.append((x,la,lb))
+        memo[x]=r
+        return r
+    root=ref(l)
+    return [(lt,_dag_render(lr),_dag_render(rr)) for lt,lr,rr in nodes],_dag_render(root)
 
 def resolve_rule_table(rule_files, initial, reduced, rewrites, scale=1):
     """Resolve positional rule IDs by a complete integer trace replay.
@@ -147,23 +183,46 @@ private theorem deny {header} : F.denote i {root} = false := by
 """
     s+=closure+chr(10)
     cargs='i guard' if assumption!=1 else 'i'
-    for row_id in list(dict.fromkeys(j for j,_ in r['rewrites'])):
+    row_ids=list(dict.fromkeys(j for j,_ in r['rewrites']))
+    row_defs={}
+    use_dag=False
+    for row_id in row_ids:
         row=rule_table[row_id]
         pins=sorted({l&~1 for l in row['leaves'] if l>=2})
         ks=sorted(linear(row['row']).items())
-        terms=[]
+        entries=[]
         for lit,c in ks:
-            e='.ff' if lit==-1 else ast(n,G,pins,lit)[0]
-            terms.append(f'⟨{0 if lit==-1 else lit}, {c}, {e}⟩')
-        s+=f"def row{row_id} : AffinityEngine.AffineCertificate.Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
+            if lit==-1:
+                entries.append((0,c,'.ff'))
+            else:
+                e=ast(n,G,pins,lit)[0]
+                if e.startswith('(let '): use_dag=True
+                entries.append((lit,c,e))
+        row_defs[row_id]=(pins,entries)
+    for row_id in row_ids:
+        pins,entries=row_defs[row_id]
+        if use_dag:
+            terms=[]
+            for lit,c,e in entries:
+                if lit==0:
+                    terms.append(f'⟨0, {c}, [], {_AL}DagRef.ff⟩')
+                else:
+                    dnodes,droot=dag_cone(n,G,pins,lit)
+                    ntxt='['+', '.join(f'⟨{nl}, {lr}, {rr}⟩' for nl,lr,rr in dnodes)+']'
+                    terms.append(f'⟨{lit}, {c}, {ntxt}, {droot}⟩')
+            s+=f"def row{row_id} : {_AL}DagRel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
+        else:
+            terms=[f'⟨{lit}, {c}, {e}⟩' for lit,c,e in entries]
+            s+=f"def row{row_id} : {_AL}Rel := ⟨{array(pins)}, ["+', '.join(terms)+"]⟩"+chr(10)
     moves='['+', '.join(f'({c},row{j})'for j,c in r['rewrites'])+']'
-    s+=f"\ndef moves : List (Int × AffinityEngine.AffineCertificate.Rel) := {moves}\n"
+    rel=('DagRel','dagTraceSound') if use_dag else ('Rel','traceSound')
+    s+=f"\ndef moves : List (Int × {_AL}{rel[0]}) := {moves}\n"
     s+="theorem reduce (i : Nat → Bool) : eval (valuation F i) initial = eval (valuation F i) reduced :=\n"
     if scale==1:
-        s+="  AffinityEngine.AffineCertificate.traceSound F i initial reduced moves (by native_decide) (by native_decide)\n"
+        s+=f"  {_AL}{rel[1]} F i initial reduced moves (by native_decide) (by native_decide)\n"
     else:
         s+=f"""  by
-    have h := AffinityEngine.AffineCertificate.traceSound F i (scale {scale} initial)
+    have h := {_AL}{rel[1]} F i (scale {scale} initial)
       (scale {scale} reduced) moves (by native_decide) (by native_decide)
     simp only [evalScale] at h
     omega
