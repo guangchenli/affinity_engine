@@ -1,5 +1,9 @@
 # M4 最终结果
 
+> ⚠️ **状态：待复审（PENDING RE-AUDIT）——本文的签收结论已作废。**
+> 独立审计（codex/gpt-6.3-astra，见 [docs/M4-audit-codex.md](M4-audit-codex.md)）对 HEAD `290afd7` 给出**不通过**：3 Blocker / 6 Major / 3 Minor。核心算术与共享引理经其验证通过，但存在**请求规格↔证明产物↔审计成功标记**之间的绑定缺口（可产生假 `audited`）、`--signed-c` 可被静默忽略、审计未强制公理白名单、若干生成路径错误与 F2 validator 绑定不足。
+> 下文描述的是 M4 的实现与线内证据，**不再代表已签收**；修复后须重新审计。F2 冻结、P9 基线签收同样待重做。
+
 M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，落实 [路线图阶段 4](new_feature_roadmap.md)（[计划](M4-plan.md)）：
 
 1. **signed MAC**（signed 乘数 + 加数）参考构造与 Lean 证书；

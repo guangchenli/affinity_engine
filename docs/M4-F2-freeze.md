@@ -1,6 +1,8 @@
 # M4 / F2 契约冻结记录
 
-**状态：已冻结（M4 集成签收）。** 本记录落实 [M4 计划第 8 节](M4-plan.md) 的 F2 契约冻结，作为 C++ 移植（阶段 5）的行为契约起点。冻结发生在 M4 功能集成与数据验证之后、M5 启动之前。
+**状态：待修订（RETURNED FOR REVISION）——本冻结已作废。** 独立审计（codex/gpt-6.3-astra，[docs/M4-audit-codex.md](M4-audit-codex.md)）发现 `tests/schema/validator.py` 未落实身份/版本/定理绑定：`spec_version=999`、`spec_sha256=0…`、改定理名/位映射等变异均被接受，F2 不能作为 M5 行为契约交接。修复后须重跑冻结验收。
+
+本记录落实 [M4 计划第 8 节](M4-plan.md) 的 F2 契约（拟作为 C++ 移植（阶段 5）的行为契约起点）。
 
 ## 1. 冻结范围与代码 SHA
 
