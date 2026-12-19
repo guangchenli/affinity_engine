@@ -251,10 +251,15 @@ be replayed under the recorded budget rather than a uniform `--cpus 2`.
 > this is recorded here and transferred to W10 rather than fixed on this line.
 
 > **Whitespace hand-off (N2).** `git diff --check 8cd6a8f..HEAD` also reports
-> trailing whitespace on `examples/signed_mac/manifest.csv:1-5`.  That corpus
-> manifest is outside the W11 file scope (`examples/`), so it is recorded here as
-> a hand-off rather than fixed on this line; the other W11 report item,
-> `search/emit_cofactor_transfer.py:314`, was cleaned in this line.
+> trailing whitespace on `examples/signed_mac/manifest.csv:1-5`.  The root cause
+> is not a stray space but CRLF line endings: the manifest is written by
+> `scripts/make_signed_mac_examples.py:61` with `csv.DictWriter` under the default
+> dialect (`\r\n` lineterminator), and `git` flags the trailing `\r`.  Both the
+> corpus file and its generator are outside the W11 file scope (`examples/`,
+> `scripts/`), so this is recorded as a hand-off rather than fixed on this line
+> (stripping the file alone would be undone on the next regeneration).  The other
+> W11 report item, `search/emit_cofactor_transfer.py:314`, was cleaned in this
+> line.
 
 ## G6/G8 evidence table (rebuilt, W4)
 
