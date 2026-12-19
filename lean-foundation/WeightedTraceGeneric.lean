@@ -87,6 +87,68 @@ theorem moveSound (aig : Aig) (rows : List Row)
           simp only [Nat.mul_add,← Nat.mul_assoc] at M
           omega
 
+-- Digit extraction for a positional word. ``val`` is the binary value of a
+-- list of (bounded) bit coefficients; ``total`` of a positional term list
+-- (weights ``0,1,2,...``) is exactly ``val`` of the coefficient list, so the
+-- ``d``-th bit of the word can be read off by pure arithmetic without
+-- enumerating the 2^#pins input assignments (which is what made the raw
+-- terminal carry route unfold into a giant ``native_decide`` term for
+-- unsigned/sparse top bits).
+def bitWordVal : List Nat → Nat
+  | [] => 0
+  | b::bs => b + 2 * bitWordVal bs
+
+theorem bitN_le_one (b : Bool) : bitN b ≤ 1 := by cases b <;> decide
+
+theorem val_digit (bs : List Nat) (hb : ∀ b ∈ bs, b ≤ 1) (d : Nat) (hd : d < bs.length) :
+    bitWordVal bs / 2^d % 2 = bs[d]'hd := by
+  induction bs generalizing d with
+  | nil => simp at hd
+  | cons b bs ih =>
+    cases d with
+    | zero =>
+      have hb0 : b ≤ 1 := hb b (by simp)
+      simp only [bitWordVal, List.getElem_cons_zero, Nat.pow_zero, Nat.div_one]
+      omega
+    | succ d =>
+      have hb0 : b ≤ 1 := hb b (by simp)
+      have hbs : ∀ x ∈ bs, x ≤ 1 := fun x hx => hb x (by simp [hx])
+      have hd' : d < bs.length := by simpa using hd
+      simp only [bitWordVal, List.getElem_cons_succ]
+      rw [Nat.pow_succ, Nat.mul_comm (2^d) 2, ← Nat.div_div_eq_div_mul,
+          show (b + 2 * bitWordVal bs) / 2 = bitWordVal bs from by omega]
+      exact ih hbs d hd'
+
+theorem total_mapIdx_shift (g : Aig) (i : Nat → Bool) (lits : List Nat) (k : Nat) :
+    total g i (lits.mapIdx (fun j l => (j + k, l))) =
+      2^k * bitWordVal (lits.map (fun l => bitN (g.denote i l))) := by
+  induction lits generalizing k with
+  | nil => simp [total, bitWordVal]
+  | cons a as ih =>
+    rw [List.mapIdx_cons]
+    simp only [total, weightAt, bitWordVal, List.map_cons]
+    rw [show (fun i l => ((i + 1) + k, l)) = (fun i l => (i + (k+1), l)) from by
+          funext i l; congr 1; omega]
+    rw [ih (k+1)]
+    ring
+
+theorem total_mapIdx_digit (g : Aig) (i : Nat → Bool) (lits : List Nat) (d : Nat)
+    (hd : d < lits.length) :
+    (total g i (lits.mapIdx (fun j l => (j, l))) : Nat) / 2^d % 2
+      = bitN (g.denote i (lits[d]'hd)) := by
+  rw [show lits.mapIdx (fun j l => (j, l)) = lits.mapIdx (fun j l => (j + 0, l)) from rfl,
+      total_mapIdx_shift g i lits 0]
+  simp only [Nat.pow_zero, one_mul]
+  have hb1 : ∀ b ∈ lits.map (fun l => bitN (g.denote i l)), b ≤ 1 := by
+    intro b hb
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hb
+    exact bitN_le_one _
+  have hlen : d < (lits.map (fun l => bitN (g.denote i l))).length := by rwa [List.length_map]
+  have := val_digit (lits.map (fun l => bitN (g.denote i l))) hb1 d hlen
+  simpa [List.getElem_map] using this
+
+#print axioms total_mapIdx_digit
+
 def replay (rows : List Row) : List Move → List Term → Option (List Term)
   | [], xs => some xs
   | m::ms, xs => (move rows m xs).bind (replay rows ms)
