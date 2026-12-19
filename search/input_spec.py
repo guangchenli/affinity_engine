@@ -658,6 +658,29 @@ def _record_raw_sha256(record):
     return None
 
 
+def _identity_types_ok(carried, require_raw=False):
+    """Exact JSON types for a carried proof-identity triple.
+
+    An identity field must have the schema's type, not merely a value that Python
+    ``==`` finds equal: ``spec_version`` must be an ``int`` and *not* a ``bool``
+    (``True == 1`` would otherwise let ``spec_version=true`` stand in for the
+    integer version), and the sha256 fields must be strings.  ``require_raw``
+    additionally forbids a missing ``raw_sha256``; :func:`identity_matches`
+    leaves it ``False`` because a non-status record may satisfy the raw AIG
+    through the generic ``sha256`` fallback, while the status gate requires the
+    proof ``raw_sha256`` itself.
+    """
+    if type(carried.get('spec_version')) is not int:
+        return False
+    for field in ('raw_sha256', 'spec_sha256'):
+        value = carried.get(field)
+        if value is None and not require_raw:
+            continue
+        if type(value) is not str:
+            return False
+    return True
+
+
 def identity_matches(record, raw_sha256, spec):
     """True when ``record`` agrees with the raw AIG and the requested specification.
 
@@ -678,6 +701,8 @@ def identity_matches(record, raw_sha256, spec):
     carried = spec_identity(record)
     if carried is None:
         return 'spec' not in record
+    if not _identity_types_ok(carried):
+        return False
     if 'spec' in record:
         try:
             embedded = InputSpec.from_obj(record['spec'])
@@ -714,6 +739,9 @@ def status_identity_matches(record, raw_sha256, spec):
     :func:`identity_matches` rules.
     """
     if any(field not in record or record[field] is None for field in IDENTITY_FIELDS):
+        return False
+    if not _identity_types_ok({field: record.get(field) for field in IDENTITY_FIELDS},
+                              require_raw=True):
         return False
     return identity_matches(record, raw_sha256, spec)
 

@@ -22,12 +22,17 @@ BAD=re.compile(r'(\bsorryAx\b|error[:(]|declaration uses .sorry.)')
 # widening it is a reviewable change to that file, not a silent side effect.
 AXIOM_DEPENDS=re.compile(r"'([^']+)'\s+depends on axioms:\s*\[(.*?)\]",re.S)
 AXIOM_NONE=re.compile(r"'([^']+)'\s+does not depend on any axioms")
-# The ``#print axioms`` body is a comma-separated list of *complete* declaration
+# The ``#print axioms`` body is a comma-separated list of *displayed* declaration
 # names (which may contain Unicode, e.g. ``α``, or a prime, e.g. ``propext'``).
-# Each token is kept verbatim (matched against the approved set) except for the
-# printer's trailing annotation ``✝`` (U+271D), which Lean appends to some names
-# and is not part of the declaration name; matching a *prefix* or dropping a
-# genuinely unparsable token would silently widen the trust boundary.
+# Each token is kept *verbatim* and must be bound back to an exact environment
+# declaration identity before it is trusted: Lean appends a trailing annotation
+# ``✝`` (U+271D) to a *private* name, but ``✝`` is also a legal identifier
+# character, so a hand-written ``«propext✝»`` prints identically to the annotated
+# core axiom ``propext`` (the re-audit's B3).  Stripping an arbitrary trailing
+# ``✝`` would therefore accept that axiom as the core one; the binding instead
+# uses the exact environment names ``Lean.collectAxioms`` reports, and any token
+# that does not resolve to exactly one of them (or any environment axiom with no
+# token) refuses the audit.
 AXIOM_MARKER='✝'
 DEFAULT_AXIOM_POLICY={
     'policy_version':1,
@@ -107,8 +112,33 @@ def aeScanNativeProvenance (auditName : Name) : CommandElabM Unit := do
       -- would let the genuine private stub answer for the hand-written public
       -- axiom.  The Python side treats a user-name ambiguity as a refusal.
       logInfo m!"NATIVE_PROVENANCE {name} {r}"
+
+/-- The exact string ``#print axioms`` shows for ``n``: the environment name for
+a public declaration, or ``privateToUserName n`` plus the printer's ``✝``
+annotation for a private one.  ``MessageData.ofConstName`` is what ``#print
+axioms`` uses, but its rendering needs a metaprogram context; ``privateToUserName?``
+is the underlying user-name mapping, so the annotation is reproduced exactly. -/
+def aeAxiomPrintForm (n : Name) : String :=
+  match Lean.privateToUserName? n with
+  | some u => s!"{u}✝"
+  | none   => s!"{n}"
+
+/-- Emit one ``AE_AXIOM <env-name><TAB><printed-form>`` line per axiom of the
+audited theorem.  Each printed token from ``#print axioms`` must bind back to
+exactly one of these environment identities; the Python side requires a
+bijection, so a displayed name that is not the annotation of a real private
+declaration (e.g. a hand-written ``«propext✝»``) is refused rather than folded
+onto the core axiom ``propext``. -/
+def aeEmitAxiomIdentities (auditName : Name) : CommandElabM Unit := do
+  let axioms ← Lean.collectAxioms auditName
+  for name in axioms do
+    logInfo m!"AE_AXIOM {name}\t{aeAxiomPrintForm name}"
 '''
 PROVENANCE_LINE=re.compile(r'NATIVE_PROVENANCE\s+(\S+)\s+(\S+)')
+# ``AE_AXIOM <env-name>\t<printed-form>``: the printer form is a single token
+# (a private name's annotation ``✝`` is not whitespace), so a tab separates the
+# two fields unambiguously.
+AXIOM_IDENTITY_LINE=re.compile(r'AE_AXIOM\s+(\S+)\t(\S+)')
 
 def default_policy_path():
     return Path(__file__).resolve().parent.parent/'schemas'/'axiom-policy.json'
@@ -225,23 +255,15 @@ def _private_suffix(scanned):
     m=_PRIVATE_PREFIX.match(scanned)
     return m.group(1) if m else ''
 
-def parse_axiom_report(text):
-    """Parse the ``#print axioms`` output of the audit module.
+def parse_axiom_report_tokens(text):
+    """The ``#print axioms`` report with the displayed tokens kept *verbatim*.
 
-    Returns ``(reported_name, axioms, theorem_type_text)``; ``axioms`` is a
-    frozenset of the *complete* axiom names, or ``None`` when the output carries
-    no parsable '#print axioms' report at all (which cannot be verified).  Every
-    comma-separated token is kept verbatim (whitespace and the printer's ``✝``
-    annotation stripped): a name outside the approved set must fail rather than
-    be truncated (``propext'`` -> ``propext``) or silently dropped (a Unicode
-    name such as ``α``).
-
-    Two *distinct* printed tokens may fold to the same cleaned name: the printer
-    appends ``✝`` to a private declaration, so a hand-written public
-    ``Foo._native...`` and a genuine private ``_private.M.0.Foo._native...``
-    print as ``Foo._native...`` and ``Foo._native...✝``.  Collapsing them into a
-    frozenset would silently drop one dependency (the re-audit's B3), so a
-    folded collision makes the report unparsable and the audit refuses.
+    Returns ``(reported_name, tokens, theorem_type_text)``; ``tokens`` is an
+    ordered tuple of the exact displayed dependency names (including any printer
+    ``✝`` annotation), or ``None`` when the output carries no parsable report.
+    This is the form the trust check uses: the displayed names are bound back to
+    exact environment identities by :func:`bind_axiom_identities`, so a trailing
+    ``✝`` is never removed merely because it looks like Lean's annotation.
     """
     dep=AXIOM_DEPENDS.search(text)
     none=AXIOM_NONE.search(text)
@@ -249,19 +271,79 @@ def parse_axiom_report(text):
         body=dep.group(2)
         if not body.strip():
             return None,None,''  # a "depends on []" form is not a Lean report
-        def clean(token):
-            token=token.strip()
-            while token.endswith(AXIOM_MARKER):
-                token=token[:-len(AXIOM_MARKER)].rstrip()
-            return token
-        tokens=[clean(token) for token in body.split(',')]
-        if len(tokens)!=len(set(tokens)):
-            return None,None,''  # distinct printed axioms folded to one user name
-        axioms=frozenset(tokens)
-        return dep.group(1),axioms,text[:dep.start()].strip()
+        tokens=tuple(token.strip() for token in body.split(','))
+        return dep.group(1),tokens,text[:dep.start()].strip()
     if none:
-        return none.group(1),frozenset(),text[:none.start()].strip()
+        return none.group(1),(),text[:none.start()].strip()
     return None,None,''
+
+def parse_axiom_report(text):
+    """Parse the ``#print axioms`` output into a ``frozenset`` of normalized names.
+
+    Retained for callers that only need the *displayed* dependency names
+    (whitespace and the printer's ``✝`` annotation stripped, with a folded
+    collision of two distinct displayed tokens refused).  It is **not** used for
+    the trust decision: :func:`parse_axiom_report_tokens` plus
+    :func:`bind_axiom_identities` is, because a trailing ``✝`` may be a genuine
+    part of a declaration name (the re-audit's ``«propext✝»``) rather than the
+    printer annotation.  Returns ``(reported_name, axioms, theorem_type_text)``
+    with ``axioms`` a ``frozenset`` (or ``None`` when unparsable).
+    """
+    name,tokens,type_text=parse_axiom_report_tokens(text)
+    if tokens is None:
+        return None,None,''
+    def clean(token):
+        token=token.strip()
+        while token.endswith(AXIOM_MARKER):
+            token=token[:-len(AXIOM_MARKER)].rstrip()
+        return token
+    cleaned=[clean(token) for token in tokens]
+    if len(cleaned)!=len(set(cleaned)):
+        return None,None,''  # distinct displayed axioms folded to one user name
+    return name,frozenset(cleaned),type_text
+
+def parse_axiom_identities(text):
+    """Map each displayed axiom name to its exact environment declaration name(s).
+
+    The Lean introspection emits ``AE_AXIOM <env-name>\\t<displayed-name>`` for
+    every axiom :func:`Lean.collectAxioms` reports for the audited theorem, where
+    ``<displayed-name>`` is the string ``#print axioms`` shows (``<env-name>`` for
+    a public declaration, or ``privateToUserName <env-name>`` plus ``✝`` for a
+    private one).  Returns ``{displayed: [env, ...]}``; more than one environment
+    name for a displayed token is an inherent identity ambiguity, and an empty map
+    means the environment could not be reported at all.
+    """
+    out={}
+    for env,printed in AXIOM_IDENTITY_LINE.findall(text):
+        out.setdefault(printed,[]).append(env)
+    return out
+
+def bind_axiom_identities(tokens,identities):
+    """Bind verbatim ``#print axioms`` tokens to exact environment identities.
+
+    ``identities`` is the ``{displayed: [env, ...]}`` map produced by
+    :func:`parse_axiom_identities`.  The binding is a bijection: every printed
+    token must resolve to exactly one environment name, no environment name may be
+    claimed twice, and every environment axiom must be covered.  Returns the
+    resolved environment names in token order, or ``None`` when the displayed
+    names do not bind (an unresolved token, a public/private collision that
+    prints the same way, or a missing environment report).  The caller then
+    classifies the *environment* names against the axiom policy, never the
+    displayed ones, so a hand-written ``«propext✝»`` cannot stand in for the core
+    axiom.
+    """
+    resolved=[]
+    for token in tokens:
+        matches=identities.get(token,[])
+        if len(matches)!=1:
+            return None
+        resolved.append(matches[0])
+    if len(set(resolved))!=len(resolved):
+        return None
+    environment={env for names in identities.values() for env in names}
+    if set(resolved)!=environment:
+        return None
+    return resolved
 
 class AmbiguousModule(ValueError):
     """A logical module resolved to more than one generated source file.
@@ -412,12 +494,15 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_.]+',a.audit):
         p.error('audit must be a fully qualified theorem name')
     src=a.roots[0]/'AuditGenerated.lean'
-    # The audit module also carries the native-stub provenance introspection: it
-    # prints one ``NATIVE_PROVENANCE <name> <verdict>`` line per approval-candidate
-    # stub so the trust boundary can be tied to a real ``native_decide`` origin.
+    # The audit module also carries two environment introspections: the native-stub
+    # provenance check prints one ``NATIVE_PROVENANCE <name> <verdict>`` line per
+    # approval-candidate stub, and ``aeEmitAxiomIdentities`` prints one
+    # ``AE_AXIOM <env-name>\t<displayed-name>`` line per axiom so the displayed
+    # ``#print axioms`` names can be bound back to exact environment identities.
     src.write_text(f'import {entry}\nimport Lean\n#check {a.audit}\n'
                    f'#print axioms {a.audit}\n{NATIVE_PROVENANCE_PROGRAM}\n'
-                   f'run_cmd aeScanNativeProvenance `{a.audit}\n')
+                   f'run_cmd aeScanNativeProvenance `{a.audit}\n'
+                   f'run_cmd aeEmitAxiomIdentities `{a.audit}\n')
     result=build('AuditGenerated',src,None)
     ran['audit']=result
     policy=load_axiom_policy()
@@ -432,12 +517,20 @@ def main():
     audited=result['status']=='pass'
     if audited:
         log=(a.logs/'AuditGenerated.log').read_text(errors='replace')
-        name,axioms,type_text=parse_axiom_report(log)
-        if axioms is None:
+        name,tokens,type_text=parse_axiom_report_tokens(log)
+        identities=parse_axiom_identities(log)
+        bound=None if tokens is None else bind_axiom_identities(tokens,identities)
+        if tokens is None:
             result['status']='failed'
             extra['axiom_violations']=['no parsable #print axioms report; cannot verify the trust boundary']
             audited=False
+        elif bound is None:
+            result['status']='failed'
+            extra['axiom_violations']=['the #print axioms names do not bind to exact '
+                                       'environment declaration identities; cannot verify the trust boundary']
+            audited=False
         else:
+            axioms=frozenset(bound)
             _approved,violations=classify_axioms(axioms,policy)
             extra['verified_axioms']=sorted(axioms)
             extra['audit_theorem_type']=type_text
