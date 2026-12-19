@@ -189,10 +189,39 @@ def load_axiom_policy():
 # record *and* agree on.  ``native_decide_provenance_required`` is included: an
 # independently audited index may not keep the approved policy hash while
 # dropping (or flipping) the requirement that every native_decide stub prove its
-# origin.  ``lean_build_graph.py`` records the same projection.
+# origin.  ``reject_all_other`` is included so the projection is complete: a
+# record that states the boundary cannot understate it (an index that keeps the
+# approved policy hash while recording ``reject_all_other=false`` is refused).
+# The producer records the mandatory fields listed in ``REQUIRED_POLICY_FIELDS``
+# below; ``reject_all_other`` is checked whenever an index carries it.
 APPROVED_POLICY_FIELDS = ('policy_version', 'core_axioms', 'native_decide_approved',
                           'native_decide_axiom_pattern', 'native_decide_provenance_required',
+                          'forbidden_axioms', 'reject_all_other')
+
+# The subset of the approved projection that every modern audit index must
+# *carry*: the validator's own decisions read these, so an index may not keep the
+# approved hash while omitting one.  ``reject_all_other`` is validated whenever
+# it is present (see the loop in ``validate_audit_index``) but an index produced
+# before it was projected may legitimately omit it.
+REQUIRED_POLICY_FIELDS = ('policy_version', 'core_axioms', 'native_decide_approved',
+                          'native_decide_axiom_pattern', 'native_decide_provenance_required',
                           'forbidden_axioms')
+
+
+def policy_field_agrees(recorded, approved):
+    """Strict agreement between a recorded and the approved policy value.
+
+    JSON ``true``/``false`` and integers are distinct types: an index that
+    records ``policy_version=true`` or ``native_decide_provenance_required=1``
+    claims a value other than the approved ``1``/``true`` even though Python's
+    ``==`` finds them equal, so the comparison is type-exact (a bool must be a
+    JSON bool, an int must be an int).
+    """
+    if type(recorded) is not type(approved):
+        return False
+    if isinstance(approved, bool):
+        return recorded is approved
+    return recorded == approved
 
 
 def approved_axiom_policy_summary():
@@ -676,9 +705,11 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
               f'{label}: axiom_policy.sha256 {policy.get("sha256")!r} is not the approved '
               f'repository policy {approved["sha256"]!r}')
         for field in APPROVED_POLICY_FIELDS:
-            check(field in policy,
-                  f'{label}: axiom_policy is missing the approved boundary field {field!r}')
-            check(policy[field] == approved.get(field),
+            if field not in policy:
+                check(field not in REQUIRED_POLICY_FIELDS,
+                      f'{label}: axiom_policy is missing the approved boundary field {field!r}')
+                continue
+            check(policy_field_agrees(policy[field], approved.get(field)),
                   f'{label}: axiom_policy.{field} disagrees with the approved repository policy')
         # The applied policy's ``native_decide_provenance_required`` is a boundary
         # field: an index may not record the approved policy hash while silently

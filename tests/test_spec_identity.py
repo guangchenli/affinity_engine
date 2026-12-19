@@ -1,7 +1,8 @@
 import unittest
 
 from input_spec import (BitSource, InputSpec, Operand, identity_matches,
-                        legacy_unsigned, operand_roles, proof_identity)
+                        legacy_unsigned, operand_roles, proof_identity,
+                        status_identity_matches)
 
 RAW = 'e1c510458a707e1f16c75255fe44895f585cb56d29e3d4e4b87d4c244bf3c5e9'
 
@@ -89,6 +90,53 @@ class ResumeRejectionTest(unittest.TestCase):
         full = proof_identity(RAW, spec)
         partial = {'raw_sha256': RAW, 'spec_sha256': full['spec_sha256']}
         self.assertFalse(identity_matches(partial, RAW, spec))
+
+
+class StatusIdentityStrictnessTest(unittest.TestCase):
+    """reaudit5 §5: a modern status must carry the complete identity triple.
+
+    ``identity_matches`` serves indexes and receipts, where a legacy record with
+    no specification identity is legal.  A search ``status`` is not legacy, so
+    ``status_identity_matches`` refuses the two downgrades the audit found: a
+    record that drops every specification field (which used to select the legacy
+    branch) and a record that drops ``raw_sha256`` (which used to fall back to the
+    generic ``sha256``).
+    """
+
+    def _signed(self):
+        from input_spec import mac_signed
+        return mac_signed(2, 2, 2, True, True, 0, 0, signed_c=True)
+
+    def test_genuine_status_identity_is_accepted(self):
+        spec = self._signed()
+        record = dict(proof_identity(RAW, spec), spec=spec.obj())
+        self.assertTrue(identity_matches(record, RAW, spec))
+        self.assertTrue(status_identity_matches(record, RAW, spec))
+
+    def test_dropping_all_spec_fields_does_not_select_legacy(self):
+        spec = self._signed()
+        record = dict(proof_identity(RAW, spec), spec=spec.obj())
+        for field in ('spec', 'spec_sha256', 'spec_version'):
+            record.pop(field)
+        # The record still names the raw AIG; ``identity_matches`` treats it as
+        # legacy, but a status may not.
+        self.assertTrue(identity_matches(record, RAW, spec))
+        self.assertFalse(status_identity_matches(record, RAW, spec))
+
+    def test_dropping_raw_sha256_does_not_fall_back_to_sha256(self):
+        spec = self._signed()
+        record = dict(proof_identity(RAW, spec), spec=spec.obj(), sha256=RAW)
+        record.pop('raw_sha256')
+        # ``sha256`` would satisfy the generic fallback; a status must name the
+        # proof ``raw_sha256`` itself.
+        self.assertTrue(identity_matches(record, RAW, spec))
+        self.assertFalse(status_identity_matches(record, RAW, spec))
+
+    def test_partial_identity_is_rejected(self):
+        spec = self._signed()
+        record = dict(proof_identity(RAW, spec), spec=spec.obj())
+        record.pop('spec_version')
+        self.assertFalse(status_identity_matches(record, RAW, spec))
 
 
 class OperandRolesTest(unittest.TestCase):

@@ -690,3 +690,30 @@ def identity_matches(record, raw_sha256, spec):
     return (carried['spec_sha256'] == spec.spec_sha256()
             and carried['spec_version'] == spec.spec_version)
 
+
+def status_identity_matches(record, raw_sha256, spec):
+    """Strict identity check for a *modern* search ``status`` record.
+
+    A ``status`` document is one of the file types whose contract requires the
+    complete proof-identity triple
+    (``raw_sha256``/``spec_sha256``/``spec_version``; see
+    ``schemas/contract-v1.json``); the legacy profiles that tolerate a partial
+    identity apply only to carry indexes and receipts.  Unlike
+    :func:`identity_matches` -- which an index or receipt may legitimately use --
+    this refuses both downgrades a caller could otherwise fall back into:
+
+    * deleting any specification field must not select the legacy branch
+      (``identity_matches`` returns True for a record with no ``spec`` and no
+      spec identity, which is right for a legacy receipt and wrong for a
+      status), and
+    * deleting ``raw_sha256`` must not fall back to the generic ``sha256`` field
+      (a status must carry the proof ``raw_sha256`` itself).
+
+    The record must therefore carry the whole triple *and* agree with the raw
+    AIG bytes and the requested specification under the ordinary
+    :func:`identity_matches` rules.
+    """
+    if any(field not in record or record[field] is None for field in IDENTITY_FIELDS):
+        return False
+    return identity_matches(record, raw_sha256, spec)
+

@@ -10,7 +10,8 @@ from pathlib import Path
 from aigio import read
 from partial_product_model import MODELS
 from input_spec import (legacy_unsigned, mac_unsigned, signed_mult, mac_signed, proof_identity,
-                        identity_matches, load_input_spec, fixed_unsigned, fixed_signed,
+                        identity_matches, status_identity_matches, load_input_spec,
+                        fixed_unsigned, fixed_signed,
                         apply_fixed_bits, InputSpec, operand_is_contiguous)
 from assumed_spec import AssumedSpec, forced_pi_values, load_assumed_spec
 from cofactor import cofactor_aig_bytes
@@ -162,9 +163,13 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
         # the arithmetic evidence the conditional transfer is built on, so a
         # zeroed/edited sha256/raw_sha256/spec_sha256 in the saved status must be
         # refused rather than trusted just because a completed run exists on disk.
+        # A status is a modern document: it must carry the complete proof-identity
+        # triple, so deleting ``spec``/``spec_sha256``/``spec_version`` (or
+        # ``raw_sha256``) must not fall back to the legacy branch or to the
+        # generic ``sha256`` field.
         if evidence['sha256']!=cof_sha:
             p.error('the saved cofactor search was not linked to the generated cofactor AIG')
-        if not identity_matches(evidence,cof_sha,cofactor_spec):
+        if not status_identity_matches(evidence,cof_sha,cofactor_spec):
             p.error('the saved cofactor search was produced for a different specification')
         cof_terminal=evidence['external_terminal']
     else:
@@ -187,7 +192,7 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
         evidence=json.loads((search_out/'status.json').read_text())
         if evidence['sha256']!=cof_sha:
             p.error('the cofactor search was not linked to the generated cofactor AIG')
-        if not identity_matches(evidence,cof_sha,cofactor_spec):
+        if not status_identity_matches(evidence,cof_sha,cofactor_spec):
             p.error('the cofactor search was produced for a different specification')
         cof_terminal=evidence['external_terminal']
     status=dict(scenario='B',sha256=raw_sha,raw_sha256=raw_sha,
