@@ -71,10 +71,10 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 | `edge-receipt.schema.json` | `87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899` |
 | `terminal-receipt.schema.json` | `8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab` |
 | `transfer-receipt.schema.json` | `fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9` |
-| `build-manifest.schema.json` | `9191ab3f54b432273916c096bbf73a375381f42a751677b3c0886569ab174430` |
+| `build-manifest.schema.json` | `b184b6f2daae2fbf9ac3a2bc845f710f0840db30c0dd20bf2700eeb8dc1cf4da` |
 | `audit-index.schema.json` | `8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97` |
 | `word-report.schema.json` | `ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6` |
-| `word-aggregate-manifest.schema.json` | `58848cab6d731cf231aa074984c83a87b6271f1a606974f3b641473cd4b7cc93` |
+| `word-aggregate-manifest.schema.json` | `6b7ee4eb06053a771ffb942d32accca345eaa4abc33903b1a07ff86817f038bc` |
 | `status.schema.json` | `0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f` |
 | `axiom-policy.json`（新增，非 JSON Schema） | `95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81` |
 
@@ -82,7 +82,7 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `1432aeff8baf41c799547403f9c7ed149df4b30a32a27153a35ac9a8ce7ac27a` |
+| `tests/schema/validator.py` | `c9df517abf915814d96518c54fcf9d80ad4183b5f554fe2cc289cd899a9be9f0` |
 | `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `f2f6768672f382c35b9c51c968e28fd490dda5cc307adadb8937ac3905ff97fb` |
 | `search/lean_build_graph.py`（修订：公理白名单） | `e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5` |
 | `tests/differential/test_contract_faults.py`（F2 变异夹具） | `5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1` |
