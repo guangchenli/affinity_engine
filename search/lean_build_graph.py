@@ -123,22 +123,47 @@ def aeAxiomPrintForm (n : Name) : String :=
   | some u => s!"{u}✝"
   | none   => s!"{n}"
 
-/-- Emit one ``AE_AXIOM <env-name><TAB><printed-form>`` line per axiom of the
-audited theorem.  Each printed token from ``#print axioms`` must bind back to
-exactly one of these environment identities; the Python side requires a
-bijection, so a displayed name that is not the annotation of a real private
-declaration (e.g. a hand-written ``«propext✝»``) is refused rather than folded
-onto the core axiom ``propext``. -/
+/-- Emit the exact, lossless ``Lean.collectAxioms`` result of the audited theorem
+as one structured ``AE_AXIOM <json>`` line per axiom (``{"name":...,"print":...}``)
+followed by an ``AE_AXIOM_END <count>`` completeness sentinel.  The Python audit
+trusts *only* this structured channel; the human-readable ``#check`` / ``#print
+axioms`` text is never re-parsed for the trust decision.  A report-like string
+embedded in the theorem type (e.g. ``(fun _ : String => False) "'bad' does not
+depend on any axioms"``) and a quoted declaration name containing whitespace
+(``«extra trust»``) can therefore no longer smuggle an unapproved axiom past the
+identity check (the re-audit's B3).  The displayed form ``#print axioms`` would
+show is kept as a human-readable field only. -/
 def aeEmitAxiomIdentities (auditName : Name) : CommandElabM Unit := do
   let axioms ← Lean.collectAxioms auditName
   for name in axioms do
-    logInfo m!"AE_AXIOM {name}\t{aeAxiomPrintForm name}"
+    let obj := Json.mkObj [("name", Json.str name.toString),
+                           ("print", Json.str (aeAxiomPrintForm name))]
+    logInfo m!"AE_AXIOM {Json.compress obj}"
+  logInfo m!"AE_AXIOM_END {axioms.size}"
+
+/-- Emit the audited theorem's type as a single structured, losslessly quoted
+``AE_AUDIT_TYPE <json-string>`` line.  This is the informational type the audit
+index records; it is deliberately isolated from the trust decision (which is
+driven by :func:`aeEmitAxiomIdentities`), so a report-like string embedded in the
+type can never affect the axiom verdict. -/
+def aeEmitAuditType (auditName : Name) : CommandElabM Unit := do
+  let env ← getEnv
+  match env.find? auditName with
+  | some ci => logInfo m!"AE_AUDIT_TYPE {Json.compress (Json.str (toString ci.type))}"
+  | none    => logInfo m!"AE_AUDIT_TYPE {Json.compress (Json.str "missing")}"
 '''
 PROVENANCE_LINE=re.compile(r'NATIVE_PROVENANCE\s+(\S+)\s+(\S+)')
-# ``AE_AXIOM <env-name>\t<printed-form>``: the printer form is a single token
-# (a private name's annotation ``✝`` is not whitespace), so a tab separates the
-# two fields unambiguously.
+# ``AE_AXIOM <json>``: the environment axiom identity and its ``#print axioms``
+# display form as a compact JSON object.  JSON quoting is lossless, so a name with
+# whitespace (``«extra trust»``) or a printer marker (``✝``) survives intact.  The
+# older ``<env><TAB><printed>`` form is kept parseable for backward compatibility.
 AXIOM_IDENTITY_LINE=re.compile(r'AE_AXIOM\s+(\S+)\t(\S+)')
+# The lossless structured channel: ``AE_AXIOM {json}`` and the terminal
+# ``AE_AXIOM_END <count>`` completeness sentinel.  ``AE_AXIOM_JSON`` is matched to
+# the end of the line because a quoted JSON string may contain spaces.
+AXIOM_JSON_LINE=re.compile(r'AE_AXIOM\s+(\{.*\})$',re.M)
+AXIOM_JSON_END=re.compile(r'AE_AXIOM_END\s+(\d+)\s*$',re.M)
+AXIOM_TYPE_JSON=re.compile(r'AE_AUDIT_TYPE\s+(.*)$',re.M)
 
 def default_policy_path():
     return Path(__file__).resolve().parent.parent/'schemas'/'axiom-policy.json'
@@ -345,6 +370,68 @@ def bind_axiom_identities(tokens,identities):
         return None
     return resolved
 
+def parse_structured_axioms(text):
+    """The authoritative, lossless axiom set straight from ``Lean.collectAxioms``.
+
+    The Lean introspection prints one compact-JSON ``AE_AXIOM`` line per axiom
+    (``{"name": <env-name>, "print": <#print axioms display form>}``) followed by
+    an ``AE_AXIOM_END <count>`` completeness sentinel.  Returns ``(records, None)``
+    with ``records`` an ordered list of ``(env_name, printed_form)``, or
+    ``(None, reason)`` when the structured channel is absent, malformed, or
+    incomplete.
+
+    This replaces the previous reverse-parse of the combined human-readable log.
+    The old parser searched the merged ``#check`` / ``#print axioms`` text, so a
+    report-like string embedded in the theorem type (``"'bad' does not depend on
+    any axioms"``), or a quoted declaration name containing whitespace
+    (``«extra trust»`` which the old ``\\S+`` identity regex could not represent),
+    produced an empty token/identity pair and trivially satisfied the bijection --
+    accepting an unapproved axiom (the re-audit's B3).  JSON quoting is lossless
+    for any name, and the mandatory ``AE_AXIOM_END`` sentinel makes a truncated or
+    absent report a *failure*, never "no axioms".
+    """
+    end=AXIOM_JSON_END.search(text)
+    if end is None:
+        return None,'no AE_AXIOM_END completeness sentinel'
+    records=[]
+    for raw in AXIOM_JSON_LINE.findall(text):
+        try:
+            obj=json.loads(raw)
+        except json.JSONDecodeError:
+            return None,'malformed AE_AXIOM JSON line'
+        if not isinstance(obj,dict):
+            return None,'AE_AXIOM JSON line is not an object'
+        name=obj.get('name')
+        printed=obj.get('print')
+        if not isinstance(name,str) or not isinstance(printed,str):
+            return None,'AE_AXIOM JSON line lacks string name/print fields'
+        records.append((name,printed))
+    try:
+        declared=int(end.group(1))
+    except ValueError:
+        return None,'malformed AE_AXIOM_END count'
+    if declared!=len(records):
+        return None,(f'the Lean.collectAxioms report is incomplete '
+                     f'({len(records)} AE_AXIOM lines vs sentinel {declared})')
+    return records,None
+
+def parse_audit_type(text):
+    """The audited theorem's type from the structured ``AE_AUDIT_TYPE`` channel.
+
+    Returns the decoded type string, or ``None`` when the channel is absent or
+    malformed.  It is informational only: the type is never used for the trust
+    decision, so a report-like string embedded in it cannot influence the axiom
+    verdict.
+    """
+    match=AXIOM_TYPE_JSON.search(text)
+    if match is None:
+        return None
+    try:
+        value=json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value,str) else None
+
 class AmbiguousModule(ValueError):
     """A logical module resolved to more than one generated source file.
 
@@ -494,15 +581,19 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_.]+',a.audit):
         p.error('audit must be a fully qualified theorem name')
     src=a.roots[0]/'AuditGenerated.lean'
-    # The audit module also carries two environment introspections: the native-stub
+    # The audit module carries three environment introspections: the native-stub
     # provenance check prints one ``NATIVE_PROVENANCE <name> <verdict>`` line per
-    # approval-candidate stub, and ``aeEmitAxiomIdentities`` prints one
-    # ``AE_AXIOM <env-name>\t<displayed-name>`` line per axiom so the displayed
-    # ``#print axioms`` names can be bound back to exact environment identities.
+    # approval-candidate stub, ``aeEmitAxiomIdentities`` prints the exact
+    # ``Lean.collectAxioms`` result as lossless ``AE_AXIOM <json>`` lines plus an
+    # ``AE_AXIOM_END`` completeness sentinel (the authoritative trust input), and
+    # ``aeEmitAuditType`` prints the theorem type as informational
+    # ``AE_AUDIT_TYPE <json-string>``.  The human-readable ``#check`` / ``#print
+    # axioms`` output is kept for review but is never re-parsed for the decision.
     src.write_text(f'import {entry}\nimport Lean\n#check {a.audit}\n'
                    f'#print axioms {a.audit}\n{NATIVE_PROVENANCE_PROGRAM}\n'
                    f'run_cmd aeScanNativeProvenance `{a.audit}\n'
-                   f'run_cmd aeEmitAxiomIdentities `{a.audit}\n')
+                   f'run_cmd aeEmitAxiomIdentities `{a.audit}\n'
+                   f'run_cmd aeEmitAuditType `{a.audit}\n')
     result=build('AuditGenerated',src,None)
     ran['audit']=result
     policy=load_axiom_policy()
@@ -517,25 +608,23 @@ def main():
     audited=result['status']=='pass'
     if audited:
         log=(a.logs/'AuditGenerated.log').read_text(errors='replace')
-        name,tokens,type_text=parse_axiom_report_tokens(log)
-        identities=parse_axiom_identities(log)
-        bound=None if tokens is None else bind_axiom_identities(tokens,identities)
-        if tokens is None:
+        # The trust decision uses *only* the structured, lossless
+        # ``Lean.collectAxioms`` channel.  The human-readable ``#check`` /
+        # ``#print axioms`` text is deliberately not re-parsed, so a report-like
+        # string inside the theorem type, or a quoted name with whitespace, can no
+        # longer smuggle an unapproved axiom past the audit (the re-audit's B3).
+        records,reason=parse_structured_axioms(log)
+        type_text=parse_audit_type(log) or ''
+        if records is None:
             result['status']='failed'
-            extra['axiom_violations']=['no parsable #print axioms report; cannot verify the trust boundary']
-            audited=False
-        elif bound is None:
-            result['status']='failed'
-            extra['axiom_violations']=['the #print axioms names do not bind to exact '
-                                       'environment declaration identities; cannot verify the trust boundary']
+            extra['axiom_violations']=['the structured Lean.collectAxioms axiom report is '
+                                       f'missing or incomplete ({reason}); cannot verify the trust boundary']
             audited=False
         else:
-            axioms=frozenset(bound)
+            axioms=frozenset(env for env,_printed in records)
             _approved,violations=classify_axioms(axioms,policy)
             extra['verified_axioms']=sorted(axioms)
             extra['audit_theorem_type']=type_text
-            if name!=a.audit and not a.audit.endswith('.'+name):
-                violations=sorted(set(violations)|{f'reported theorem {name!r} != {a.audit!r}'})
             # A name inside the native_decide pattern is only approved when the
             # Lean introspection proved its origin (a real parent declaration
             # whose proof uses the stub for its own ``decide`` proposition).
