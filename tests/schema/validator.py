@@ -59,7 +59,9 @@ def load_json(path):
 
 def check_contract_version(doc, expected=1):
     version = doc.get('contract_version')
-    check(version == expected,
+    # Exact type: ``True == 1`` must not let a JSON boolean stand in for the
+    # integer contract version.
+    check(type(version) is int and version == expected,
           f'unsupported contract_version {version!r}; expected {expected}')
     return doc
 
@@ -342,6 +344,13 @@ def validate_status(obj, *, raw_sha256=None, spec=None, label='status'):
         else:
             _agree_spec(embedded, spec, label)
     validate_identity(obj, raw_sha256=raw_sha256, spec=spec, require=True, label=label)
+    if spec is not None and obj.get('output_index') is not None:
+        # The flat AIG-output field must name the specification's output: a
+        # tampered ``output_index`` (e.g. 99) would otherwise be accepted while
+        # the embedded spec still records the real mapping.
+        check(obj['output_index'] == spec.output_index,
+              f'{label}: output_index {obj["output_index"]!r} disagrees with the spec '
+              f'output {spec.output_index!r}')
     if obj.get('scenario') == 'B':
         # The conditional (scenario B) status must bind its assumption and
         # cofactor identities to the embedded objects: a stale/zeroed hash is
@@ -361,8 +370,22 @@ def validate_status(obj, *, raw_sha256=None, spec=None, label='status'):
                   f'{label}: cofactor_sha256 disagrees with cofactor.raw_sha256')
             check(cof.get('spec_sha256') == cspec.spec_sha256(),
                   f'{label}: cofactor spec_sha256 does not match its embedded spec')
-            check(cof.get('spec_version') == cspec.spec_version,
+            csv = cof.get('spec_version')
+            # Exact type: an integer must be an int, not ``True`` (``True == 1``).
+            check(type(csv) is int,
+                  f'{label}: cofactor spec_version {csv!r} is not an integer')
+            check(csv == cspec.spec_version,
                   f'{label}: cofactor spec_version does not match its embedded spec')
+            # The cofactor specification is *derived* from the assumption: it is
+            # the base specification with the assumed primary inputs tied to
+            # constants.  Substituting the free-input specification (even with a
+            # recomputed local hash) would prove the unconditional statement, so
+            # the embedded cofactor must equal the assumption's fixed-bit
+            # derivation exactly.
+            from input_spec import apply_fixed_bits
+            expected_cofactor = apply_fixed_bits(aspec.base, aspec.picks)
+            check(canonical(cspec.obj()) == canonical(expected_cofactor.obj()),
+                  f'{label}: cofactor spec is not the assumption-derived fixed-bit specification')
     cert = obj.get('cert_mode')
     lean = obj.get('lean_end_to_end')
     if lean == 'audited':
@@ -422,6 +445,11 @@ def validate_row_aliases(obj, *, augmented_aig=None, spec=None, model=None,
         for entry in obj:
             for lit in entry['reference_bits']:
                 check(lit < limit, f'{label}: reference literal {lit} exceeds augmented graph')
+            # Both the row's sign-control literal and its reference-sign literal
+            # are AIG literals (see row-aliases.schema.json); an out-of-graph
+            # value (e.g. 999999) is not a real control literal.
+            check(entry['sign'] < limit,
+                  f'{label}: sign literal {entry["sign"]} exceeds augmented graph')
             if entry.get('reference_sign') is not None:
                 check(entry['reference_sign'] < limit,
                       f'{label}: reference_sign literal {entry["reference_sign"]} exceeds augmented graph')
@@ -665,10 +693,18 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
                 continue
         check(module is not None and obj['entry'] == module,
               f'{label}: index entry {obj["entry"]!r} does not name the manifest module {module!r}')
-        if manifest.get('audit_theorem') is not None:
-            check(obj.get('audit_theorem') == manifest['audit_theorem'],
+        # A build manifest names its audited theorem as ``audit_theorem``; an
+        # aggregate (word) manifest names it as ``aggregate_theorem``.  Checking
+        # only ``audit_theorem`` let an aggregate manifest request
+        # ``...conjunction`` while the index recorded a genuine but unrelated
+        # audited theorem (e.g. ``...reqSourceEq``), so bind whichever theorem
+        # field the manifest actually carries.
+        theorem_field = ('aggregate_theorem' if manifest.get('aggregate_theorem') is not None
+                         else 'audit_theorem')
+        if manifest.get(theorem_field) is not None:
+            check(obj.get('audit_theorem') == manifest[theorem_field],
                   f'{label}: index audit_theorem {obj.get("audit_theorem")!r} does not match '
-                  f'the manifest audit theorem {manifest["audit_theorem"]!r}')
+                  f'the manifest {theorem_field} {manifest[theorem_field]!r}')
     if obj['independently_audited']:
         check(not obj['blocked'], f'{label}: independently_audited with blocked modules')
         artifacts = obj['proof_artifacts']
@@ -687,6 +723,14 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
               f'{label}: independently_audited without a verified axiom list')
         violations = obj.get('axiom_violations')
         check(not violations, f'{label}: independently_audited with recorded axiom violations')
+        # Approval strips surrounding whitespace but native-candidate detection
+        # matches the *original* string, so a stub name with leading/trailing
+        # whitespace could be approved yet escape the native-provenance
+        # requirement.  Require normalized axiom names so the two agree.
+        unnormalized = sorted(a for a in axioms
+                              if not isinstance(a, str) or a != a.strip())
+        check(not unnormalized,
+              f'{label}: verified axiom name(s) are not normalized: {unnormalized}')
         bad = [a for a in axioms if not is_approved_axiom(a)]
         check(not bad, f'{label}: verified axiom set contains unapproved axioms {bad}')
         # The trust boundary an index records must be the *approved repository*
@@ -725,7 +769,14 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
             check(isinstance(provenance, dict),
                   f'{label}: independently_audited without the native provenance record '
                   f'required by the approved policy')
-            check(set(provenance) == set(candidates),
+            # Keys must be normalized exactly as the approved stub names are; a
+            # padded key would not line up with the detected candidate set.
+            nonnormalized = sorted(k for k in provenance
+                                   if not isinstance(k, str) or k != k.strip())
+            check(not nonnormalized,
+                  f'{label}: native provenance key(s) are not normalized: {nonnormalized}')
+            keys = {k.strip() for k in provenance}
+            check(keys == set(candidates),
                   f'{label}: native provenance {sorted(provenance)} does not cover exactly '
                   f'the native_decide stubs {sorted(candidates)} of the verified axiom set')
             bad_verdicts = sorted(n for n, v in provenance.items() if v != 'ok')
@@ -788,17 +839,24 @@ def validate_word_aggregate_manifest(obj, *, word_spec=None, label='word-aggrega
               f'{label}: bits are not the word spec bijection')
         for bit in obj['bits']:
             expected = word_spec.per_bit(bit['result_bit'])
+            # Each per-bit entry must carry its own proof identity: dropping
+            # ``spec_sha256``/``raw_sha256``/``spec_version`` must not silently
+            # fall through an optional check.
+            check(bit.get('spec_sha256') is not None,
+                  f'{label}: per-bit {bit["result_bit"]} is missing spec_sha256')
             check(bit['spec_sha256'] == expected.spec_sha256(),
                   f'{label}: per-bit {bit["result_bit"]} spec_sha256 does not match the word spec')
             check(bit['output_index'] == expected.output_index,
                   f'{label}: per-bit {bit["result_bit"]} output_index disagrees with the word spec')
             check(bit['module_prefix'] == f'Bit{bit["result_bit"]}', f'{label}: prefix mismatch')
-            if bit.get('spec_version') is not None:
-                check(int(bit['spec_version']) == expected.spec_version,
-                      f'{label}: per-bit {bit["result_bit"]} spec_version disagrees')
-            if bit.get('raw_sha256') is not None:
-                check(bit['raw_sha256'] == obj['raw_sha256'],
-                      f'{label}: per-bit {bit["result_bit"]} raw_sha256 disagrees with the aggregate AIG')
+            check(bit.get('spec_version') is not None,
+                  f'{label}: per-bit {bit["result_bit"]} is missing spec_version')
+            check(type(bit['spec_version']) is int and bit['spec_version'] == expected.spec_version,
+                  f'{label}: per-bit {bit["result_bit"]} spec_version disagrees')
+            check(bit.get('raw_sha256') is not None,
+                  f'{label}: per-bit {bit["result_bit"]} is missing raw_sha256')
+            check(bit['raw_sha256'] == obj['raw_sha256'],
+                  f'{label}: per-bit {bit["result_bit"]} raw_sha256 disagrees with the aggregate AIG')
         theorem_suffix = ('conjunction' if obj['claim'] == 'conjunction'
                           else ('wordMac' if word_spec.base.c is not None else 'word'))
         expected_theorem = f'AffinityEngine.{module}.{theorem_suffix}'

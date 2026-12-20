@@ -27,8 +27,9 @@ sys.path.insert(0, str(REPO / 'search'))
 import validator as V  # noqa: E402
 from assumed_spec import AssumedSpec  # noqa: E402
 from aigio import Builder  # noqa: E402
-from input_spec import (fixed_unsigned, identity_matches, legacy_unsigned,  # noqa: E402
-                        mac_signed, proof_identity, signed_mult)
+from input_spec import (apply_fixed_bits, fixed_unsigned, identity_matches,  # noqa: E402
+                        legacy_unsigned, mac_signed, proof_identity, signed_mult,
+                        status_identity_matches)
 from transfer_check import build_query  # noqa: E402
 from word_spec import WordSpec  # noqa: E402
 
@@ -86,11 +87,16 @@ class StatusBindingTest(_FaultMixin):
     def test_consistent_status_is_accepted(self):
         self.accepted('status', self._status(), raw_sha256=_fake_hash())
 
-    def test_scenario_b_assumption_hash_is_recomputed(self):
+    def _scenario_b(self):
         base = legacy_unsigned(3, 2, 4, 0)
         assumed = AssumedSpec(base, [('a', 0, 0)], _fake_hash(), _fake_hash('b'))
-        cofactor = {'raw_sha256': assumed.cofactor_sha256, 'spec': base.obj(),
-                    'spec_sha256': base.spec_sha256(), 'spec_version': 1}
+        # The cofactor specification is the base with the assumed primary input
+        # tied to a constant; substituting the free-input base spec would prove
+        # the unconditional statement and must be rejected.
+        cofactor_spec = apply_fixed_bits(base, [('a', 0, 0)])
+        cofactor = {'raw_sha256': assumed.cofactor_sha256, 'spec': cofactor_spec.obj(),
+                    'spec_sha256': cofactor_spec.spec_sha256(),
+                    'spec_version': cofactor_spec.spec_version}
         status = {'scenario': 'B', 'sha256': _fake_hash(), 'raw_sha256': _fake_hash(),
                   'spec': base.obj(), 'spec_sha256': base.spec_sha256(), 'spec_version': 1,
                   'input_widths': [3, 2], 'product_bit': 4, 'output_index': 0,
@@ -99,6 +105,10 @@ class StatusBindingTest(_FaultMixin):
                   'cofactor': cofactor, 'cofactor_sha256': assumed.cofactor_sha256,
                   'cofactor_terminal': 'screened', 'external_terminal': 'conditional_frontend_only',
                   'cert_mode': 'none', 'lean_end_to_end': 'skipped_no_cert'}
+        return status, base
+
+    def test_scenario_b_assumption_hash_is_recomputed(self):
+        status, _ = self._scenario_b()
         self.accepted('status', status, raw_sha256=_fake_hash())
         bad = copy.deepcopy(status)
         bad['assumption_sha256'] = '0' * 64
@@ -106,6 +116,32 @@ class StatusBindingTest(_FaultMixin):
         bad2 = copy.deepcopy(status)
         bad2['cofactor_sha256'] = '0' * 64
         self.rejected('status', bad2, raw_sha256=_fake_hash())
+
+    def test_scenario_b_cofactor_must_be_assumption_derived(self):
+        # reaudit8 §4: replacing the cofactor spec with the original free-input
+        # specification (with a recomputed local hash) proves the unconditional
+        # statement and must be rejected.
+        status, base = self._scenario_b()
+        bad = copy.deepcopy(status)
+        bad['cofactor']['spec'] = base.obj()
+        bad['cofactor']['spec_sha256'] = base.spec_sha256()
+        bad['cofactor']['spec_version'] = base.spec_version
+        self.rejected('status', bad, raw_sha256=_fake_hash())
+
+    def test_scenario_b_cofactor_spec_version_bool_is_rejected(self):
+        # reaudit8 §4: ``True == 1`` must not let a JSON boolean stand in for the
+        # integer cofactor spec version.
+        status, _ = self._scenario_b()
+        bad = copy.deepcopy(status)
+        bad['cofactor']['spec_version'] = True
+        self.rejected('status', bad, raw_sha256=_fake_hash())
+
+    def test_status_output_index_must_match_the_spec(self):
+        # reaudit8 §4: a tampered flat output_index (e.g. 99) must be rejected.
+        status, _ = self._scenario_b()
+        bad = copy.deepcopy(status)
+        bad['output_index'] = 99
+        self.rejected('status', bad, raw_sha256=_fake_hash())
 
 
 class FrontierLegacyBindingTest(_FaultMixin):
@@ -278,6 +314,22 @@ class AuditIndexBindingTest(_FaultMixin):
         # is not evidence of a genuine evaluator origin and is refused.
         stub = 'AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1'
         policy = dict(V.approved_axiom_policy_summary(), native_provenance={stub: 'fail'})
+        self.rejected('audit-index', self._index(verified_axioms=[stub], axiom_policy=policy))
+
+    def test_padded_native_stub_name_is_rejected(self):
+        # reaudit8 §4: approval strips whitespace but native-candidate detection
+        # matches the original string, so a whitespace-padded stub name would be
+        # approved yet escape the provenance requirement.  It must be rejected.
+        stub = 'AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1'
+        policy = dict(V.approved_axiom_policy_summary(), native_provenance={})
+        self.rejected('audit-index',
+                      self._index(verified_axioms=[' ' + stub], axiom_policy=policy))
+
+    def test_padded_native_provenance_key_is_rejected(self):
+        # reaudit8 §4: a padded provenance key cannot line up with the detected
+        # candidate set and must be refused.
+        stub = 'AffinityEngine.Bit0.End2End.x._native.native_decide.ax_1_1'
+        policy = dict(V.approved_axiom_policy_summary(), native_provenance={' ' + stub: 'ok'})
         self.rejected('audit-index', self._index(verified_axioms=[stub], axiom_policy=policy))
 
 
@@ -506,6 +558,17 @@ class RowAliasesGeometryTest(_FaultMixin):
         # 0/1 bit); the schema must accept the real producer value.
         self.accepted('row-aliases', [self._entry(0, sign=10, reference_sign=10)])
 
+    def test_out_of_graph_sign_literal_is_rejected(self):
+        # reaudit8 §4: when the augmented graph is supplied, the row's sign
+        # control literal must be in-graph; 999999 is not a real literal.
+        b = Builder(2)
+        g1 = b.land(2, 4)
+        g2 = b.land(g1, 6)
+        path = Path(tempfile.mkdtemp(dir='/tmp')) / 'augmented.aig'
+        path.write_bytes(b.encode([g2]))
+        self.accepted('row-aliases', [self._entry(0, sign=0)], augmented_aig=path)
+        self.rejected('row-aliases', [self._entry(0, sign=999999)], augmented_aig=path)
+
 
 class WordMappingTest(_FaultMixin):
     def _word_spec(self):
@@ -570,6 +633,55 @@ class WordMappingTest(_FaultMixin):
         bad['spec']['po_map'][0]['result_bit'] = 3
         self.rejected('word-aggregate-manifest', bad, word_spec=self._word_spec())
 
+    def test_aggregate_per_bit_identity_is_required(self):
+        # reaudit8 §4: each per-bit entry must carry its own proof identity;
+        # dropping raw_sha256/spec_sha256/spec_version must be rejected rather
+        # than silently skipped.
+        for field in ('raw_sha256', 'spec_sha256', 'spec_version'):
+            bad = copy.deepcopy(self._aggregate())
+            bad['bits'][0].pop(field)
+            self.rejected('word-aggregate-manifest', bad, word_spec=self._word_spec())
+
+
+class AggregateAuditTheoremBindingTest(_FaultMixin):
+    """reaudit8 §4: an aggregate manifest binds via ``aggregate_theorem``.
+
+    ``validate_audit_index`` used to check only ``manifest.audit_theorem``, which
+    an aggregate (word) manifest does not carry, so a genuine aggregate audit of
+    an unrelated theorem could be paired with a manifest requesting
+    ``...conjunction``.  The index theorem must match whichever field the
+    manifest carries.
+    """
+
+    def _manifest(self):
+        return {'claim': 'conjunction', 'full_word': False,
+                'aggregate_theorem': 'AffinityEngine.Word.End2End.conjunction',
+                'entry': '/x/agg/Word/End2End.lean', 'roots': ['/x/agg'],
+                'olean_dirs': [], 'spec': {}, 'word_sha256': _fake_hash(),
+                'raw_sha256': _fake_hash(), 'bits': [], 'status': 'generated'}
+
+    def _index(self, theorem, entry='Word.End2End'):
+        from lean_build_graph import native_pattern_axioms
+        policy = V.approved_axiom_policy_summary()
+        policy['native_provenance'] = {
+            n: 'ok' for n in native_pattern_axioms([], V.load_axiom_policy())}
+        return {'entry': entry, 'audit_theorem': theorem,
+                'audit_theorem_type': theorem + ' : True',
+                'verified_axioms': ['propext', 'Classical.choice', 'Quot.sound'],
+                'axiom_violations': [],
+                'axiom_policy': policy,
+                'proof_artifacts': {entry: {'status': 'pass'}, 'audit': {'status': 'pass'}},
+                'blocked': {}, 'independently_audited': True}
+
+    def test_conjunction_manifest_binds_the_aggregate_theorem(self):
+        manifest = self._manifest()
+        self.accepted('audit-index',
+                      self._index('AffinityEngine.Word.End2End.conjunction'),
+                      manifest=manifest)
+        self.rejected('audit-index',
+                      self._index('AffinityEngine.Word.End2End.reqSourceEq'),
+                      manifest=manifest)
+
 
 class ResumeEmbeddedSpecIdentityTest(unittest.TestCase):
     """reaudit4 §7: resume identity must re-hash the *embedded* specification.
@@ -602,6 +714,34 @@ class ResumeEmbeddedSpecIdentityTest(unittest.TestCase):
         spec = self._signed()
         record = {'raw_sha256': self._RAW, 'spec': spec.obj()}
         self.assertFalse(identity_matches(record, self._RAW, spec))
+
+    def _record(self, spec):
+        return dict(proof_identity(self._RAW, spec), spec=spec.obj())
+
+    def test_embedded_bool_spec_version_is_rejected(self):
+        # reaudit8 §3: the embedded spec is validated with exact JSON types
+        # *before* the coercing constructor re-hashes it; ``spec_version=true``
+        # (``int(True) == 1``) must not stand in for the integer version.
+        spec = self._signed()
+        record = self._record(spec)
+        record['spec']['spec_version'] = True
+        self.assertFalse(identity_matches(record, self._RAW, spec))
+        self.assertFalse(status_identity_matches(record, self._RAW, spec))
+
+    def test_embedded_float_spec_version_is_rejected(self):
+        spec = self._signed()
+        record = self._record(spec)
+        record['spec']['spec_version'] = 1.9
+        self.assertFalse(identity_matches(record, self._RAW, spec))
+        self.assertFalse(status_identity_matches(record, self._RAW, spec))
+
+    def test_embedded_string_signedness_is_rejected(self):
+        # ``bool('false')`` is True but the JSON type is a string, not a bool.
+        spec = self._signed()
+        record = self._record(spec)
+        record['spec']['a']['signed'] = 'false'
+        self.assertFalse(identity_matches(record, self._RAW, spec))
+        self.assertFalse(status_identity_matches(record, self._RAW, spec))
 
 
 _CADICAL = os.environ.get('CADICAL') or shutil.which('cadical')
