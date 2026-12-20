@@ -360,9 +360,28 @@ def validate_status(obj, *, raw_sha256=None, spec=None, label='status'):
         aspec = validate_assumed_spec(aspec_obj, f'{label}.assumption')
         check(obj.get('assumption_sha256') == aspec.assumption_sha256(),
               f'{label}: assumption_sha256 does not match the embedded assumption')
+        # Bind the assumption to the *outer* status identity.  Deriving the
+        # cofactor from ``assumption.base`` (below) is not enough on its own: the
+        # assumption could name a different base specification or different raw /
+        # cofactor circuits while the outer status kept its genuine identity, so
+        # conditional evidence for one specification (say result bit 3) could be
+        # attached to a status that declares result bit 4 (reaudit9 §2).
+        check(spec is not None,
+              f'{label}: scenario B status needs the outer specification to bind the assumption')
+        check(canonical(aspec.base.obj()) == canonical(spec.obj()),
+              f'{label}: assumption base disagrees with the outer status specification')
+        check(obj.get('raw_sha256') is not None,
+              f'{label}: scenario B status needs the outer raw AIG identity')
+        check(aspec.raw_sha256 == obj.get('raw_sha256'),
+              f'{label}: assumption raw_sha256 disagrees with the outer raw AIG identity')
+        if raw_sha256 is not None:
+            check(aspec.raw_sha256 == raw_sha256,
+                  f'{label}: assumption raw_sha256 disagrees with the raw AIG bytes')
         cof = obj.get('cofactor')
         check(obj.get('cofactor_sha256') is not None,
               f'{label}: scenario B status needs cofactor_sha256')
+        check(aspec.cofactor_sha256 == obj.get('cofactor_sha256'),
+              f'{label}: assumption cofactor_sha256 disagrees with the outer cofactor identity')
         if cof is not None:
             cspec = _embed_spec(cof, 'spec', f'{label}.cofactor')
             check(cspec is not None, f'{label}: scenario B cofactor needs an embedded spec')
@@ -697,14 +716,21 @@ def validate_audit_index(obj, *, manifest=None, label='audit-index'):
         # aggregate (word) manifest names it as ``aggregate_theorem``.  Checking
         # only ``audit_theorem`` let an aggregate manifest request
         # ``...conjunction`` while the index recorded a genuine but unrelated
-        # audited theorem (e.g. ``...reqSourceEq``), so bind whichever theorem
-        # field the manifest actually carries.
-        theorem_field = ('aggregate_theorem' if manifest.get('aggregate_theorem') is not None
-                         else 'audit_theorem')
-        if manifest.get(theorem_field) is not None:
-            check(obj.get('audit_theorem') == manifest[theorem_field],
+        # audited theorem (e.g. ``...reqSourceEq``).  Binding whichever theorem
+        # field the manifest carries is not enough: the two schemas allow
+        # additional properties, so a build manifest requesting ``...resultBridge``
+        # could carry a *conflicting* ``aggregate_theorem=...macAssuming`` and
+        # defeat the binding (the field that was checked came from the field that
+        # was added).  A manifest names its theorem under exactly one field, so a
+        # document carrying both is inherently ambiguous and must be refused.
+        theorem_fields = [f for f in ('audit_theorem', 'aggregate_theorem')
+                          if manifest.get(f) is not None]
+        check(len(theorem_fields) <= 1,
+              f'{label}: manifest carries conflicting theorem fields {theorem_fields}')
+        for field in theorem_fields:
+            check(obj.get('audit_theorem') == manifest[field],
                   f'{label}: index audit_theorem {obj.get("audit_theorem")!r} does not match '
-                  f'the manifest {theorem_field} {manifest[theorem_field]!r}')
+                  f'the manifest {field} {manifest[field]!r}')
     if obj['independently_audited']:
         check(not obj['blocked'], f'{label}: independently_audited with blocked modules')
         artifacts = obj['proof_artifacts']

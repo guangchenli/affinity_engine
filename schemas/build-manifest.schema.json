@@ -20,6 +20,7 @@
     "entry": {"type": "string"},
     "roots": {"type": "array", "minItems": 1, "items": {"type": "string"}},
     "audit_theorem": {"type": "string", "pattern": "^AffinityEngine(\\.[A-Za-z0-9_]+)+$"},
+    "aggregate_theorem": false,
     "transfer_root": {"type": ["integer", "null"], "minimum": 0},
     "root_lrat_wrappers": {"type": "integer", "minimum": 0},
     "status": {"type": "string"}

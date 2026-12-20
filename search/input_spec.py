@@ -186,6 +186,13 @@ class InputSpec:
 
     @staticmethod
     def from_obj(obj):
+        # The canonical no-addend form *omits* ``c``; an explicit ``"c": null``
+        # is a distinct (noncanonical) JSON document whose bytes differ from the
+        # canonical one.  Normalising it away would make the reconstructed object
+        # hash like the recorded ``spec_sha256`` while the record's raw bytes
+        # name a different document, so refuse it outright (reaudit9 §3).
+        if 'c' in obj and obj['c'] is None:
+            raise ValueError('explicit null addend is noncanonical; omit the c field')
         return InputSpec(Operand.from_obj(obj['a']), Operand.from_obj(obj['b']),
                          Operand.from_obj(obj['c']) if obj.get('c') is not None else None,
                          int(obj['result_width']), int(obj['result_bit']),
@@ -716,8 +723,14 @@ def _embedded_spec_types_ok(obj):
         return False
     if not _operand_obj_types_ok(obj.get('b')):
         return False
-    if obj.get('c') is not None and not _operand_obj_types_ok(obj.get('c')):
-        return False
+    if 'c' in obj:
+        # A no-addend specification is canonical only when the ``c`` key is
+        # absent; an explicit ``null`` is a noncanonical document the coercing
+        # constructor would otherwise normalise away (reaudit9 §3).
+        if obj['c'] is None:
+            return False
+        if not _operand_obj_types_ok(obj['c']):
+            return False
     return True
 
 
