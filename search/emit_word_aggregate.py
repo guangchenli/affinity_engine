@@ -17,6 +17,7 @@ identity, so it can be compiled and axiom-audited by ``lean_build_graph.py``.
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,82 @@ from word_spec import load_word_spec
 
 HERE = Path(__file__).resolve().parent
 IDENTITY = ('raw_sha256', 'spec_sha256', 'spec_version')
+
+# Names the generated aggregate resolves *relative to its own namespace*
+# (``AffinityEngine.Word.End2End``) or through the opened foundation namespaces.
+# Lean tries the current namespace first, so an imported declaration of the same
+# last component -- e.g. an ``abbrev AffinityEngine.Word.End2End.ReqSource.source``
+# smuggled into a per-bit proof source -- shadows the intended
+# ``AffinityEngine.ReqSource.source`` and re-binds ``reqSource`` to the wrong
+# circuit (the re-audit's B1 namespace shadowing).  Every trusted external
+# reference is therefore rewritten to its absolute ``_root_`` name, which can
+# only be affected by redeclaring the exact name (a hard Lean error) and never by
+# a closer same-suffix declaration.  Directives (``import``/``open``/``namespace``
+# /``end``/``set_option``) and comments are left untouched.
+_DIRECTIVE_PREFIXES = ('import ', 'open ', 'namespace ', 'end ', 'set_option ')
+_ROOT_REF_SUBS = (
+    (re.compile(r'\bOption\.some\.inj\b'), '_root_.Option.some.inj'),
+    (re.compile(r'\bAig\.denote_zero\b'), '_root_.PacSat.Aig.denote_zero'),
+    (re.compile(r'\bAig\.denote_one\b'), '_root_.PacSat.Aig.denote_one'),
+    (re.compile(r'\bList\.map_cons\b'), '_root_.List.map_cons'),
+    (re.compile(r'\bList\.map_nil\b'), '_root_.List.map_nil'),
+    (re.compile(r'\bList\.cons\.inj\b'), '_root_.List.cons.inj'),
+    (re.compile(r'\bList\.getD_cons_zero\b'), '_root_.List.getD_cons_zero'),
+    (re.compile(r'\bList\.getD_cons_succ\b'), '_root_.List.getD_cons_succ'),
+    (re.compile(r'\bif_true\b'), '_root_.if_true'),
+    (re.compile(r'\bif_false\b'), '_root_.if_false'),
+    (re.compile(r'\bmod_pow_eq_wordOfBits\b'),
+     '_root_.AffinityEngine.WordAggregation.mod_pow_eq_wordOfBits'),
+    (re.compile(r'\boutputWord\b'), '_root_.AffinityEngine.WordAggregation.outputWord'),
+    (re.compile(r'\baigEq_sound\b'), '_root_.PacSat.aigEq_sound'),
+    (re.compile(r'\bReqSource\.source\b'), '_root_.AffinityEngine.ReqSource.source'),
+)
+
+# The aggregate refuses to compile if *any* imported proof source introduces a
+# declaration under the aggregate's own module prefix (``AffinityEngine.Word``)
+# that is not one of the aggregate's own declarations (or an auxiliary of one,
+# e.g. the equation lemma of ``poLits`` or a ``native_decide`` stub).  This is
+# the runtime companion to the ``_root_`` rewriting: the genuine per-bit and
+# requested modules live under ``AffinityEngine.Bit{k}`` / ``AffinityEngine.{ref}``
+# and never declare in the aggregate's prefix, so a foreign name there is a
+# smuggled shadow declaration and the build must fail rather than let it change
+# name resolution (the re-audit's B1).
+AGGREGATE_NAMESPACE_GUARD = '''open Lean Elab Command in
+def aeGuardAggregateNamespace (root : Name) (expected : List Name) : CommandElabM Unit := do
+  let env \u2190 getEnv
+  let mut foreign : List Name := []
+  for (n, _) in env.constants.toList do
+    if root.isPrefixOf n then
+      unless expected.any (fun b => b.isPrefixOf n) do
+        foreign := n :: foreign
+  unless foreign.isEmpty do
+    throwError m!"AE_AGGREGATE_NAMESPACE_SHADOW foreign declaration(s) under {root}: {foreign}"
+'''
+
+
+def _root_qualify(text):
+    """Rewrite every trusted external reference in a generated aggregate fragment.
+
+    The aggregate is emitted inside ``AffinityEngine.Word.End2End`` and Lean's
+    name resolution prefers that namespace (and the opened foundation namespaces)
+    over the absolute names, so any imported same-suffix declaration can re-bind
+    a trusted reference.  Rewriting to ``_root_`` makes the reference immune to
+    such shadowing.  Directives and comments are left verbatim.
+    """
+    out = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith(_DIRECTIVE_PREFIXES) or stripped.startswith('--'):
+            out.append(line)
+            continue
+        line = line.replace('AffinityEngine.', '_root_.AffinityEngine.')
+        for pattern, replacement in _ROOT_REF_SUBS:
+            line = pattern.sub(replacement, line)
+        out.append(line)
+    result = '\n'.join(out)
+    if text.endswith('\n'):
+        result += '\n'
+    return result
 
 
 def find_manifest(run_dir, prefix):
@@ -286,9 +363,8 @@ def generate_request_source(out_root, aig):
     dest = out_root / 'ReqSource.lean'
     dest.write_text(
         'import PacSat.Aiger\n'
-        'open PacSat\n'
         'namespace AffinityEngine.ReqSource\n'
-        f'opaque source : Aig := fromFile (include_str "{hex_path}") #[] #[]\n'
+        f'opaque source : _root_.PacSat.Aig := _root_.PacSat.fromFile (include_str "{hex_path}") #[] #[]\n'
         'end AffinityEngine.ReqSource\n')
     return 'ReqSource'
 
@@ -851,14 +927,22 @@ def main():
 #print axioms conjunction
 '''
 
-    source = f'''{imports}
-import WordAggregation
-open PacSat AffinityEngine.FreeCutTruth
-open AffinityEngine.WordAggregation
-namespace {namespace}
-set_option maxRecDepth 60000
-
-abbrev source := AffinityEngine.{ref}.WeightedChain.source
+    # The aggregate's trusted references are rewritten to their absolute
+    # ``_root_`` names so an imported declaration cannot shadow them by name
+    # resolution (the re-audit's B1 namespace shadowing), and a compile-time
+    # environment guard rejects any foreign declaration smuggled under the
+    # aggregate's own module prefix.
+    # With an explicit module prefix the guard rejects any foreign declaration
+    # under ``AffinityEngine.<P>`` (the aggregate module's whole parent, which no
+    # genuine per-bit/requested module declares in).  With the empty prefix that
+    # would include the foundation, so the guard is narrowed to the aggregate's
+    # own ``AffinityEngine.End2End`` namespace (root-qualification still covers the
+    # parent-level shadowing that the narrower guard does not see).
+    guard_root = f'AffinityEngine.{P}' if P else namespace
+    expected = ', '.join(f'`{namespace}.{n}'
+                         for n in ('source', 'reqSource', 'poLits', 'reqSourceEq', theorem))
+    guard = f'run_cmd _root_.aeGuardAggregateNamespace `{guard_root} [{expected}]\n'
+    inner = _root_qualify(f'''abbrev source := AffinityEngine.{ref}.WeightedChain.source
 abbrev reqSource := ReqSource.source
 def poLits : List Nat := [{plits}]
 
@@ -866,8 +950,17 @@ def poLits : List Nat := [{plits}]
 theorem reqSourceEq : reqSource = source := aigEq_sound (by native_decide)
 
 {refeqs}{bittheorems}
-{body}
-end {namespace}
+{body}''')
+    source = f'''{imports}
+import WordAggregation
+open PacSat AffinityEngine.FreeCutTruth
+open AffinityEngine.WordAggregation
+{AGGREGATE_NAMESPACE_GUARD}
+namespace {namespace}
+set_option maxRecDepth 60000
+
+{inner}
+{guard}end {namespace}
 '''
     dest = mp.dest(a.out, 'End2End', P)
     dest.write_text(source)
