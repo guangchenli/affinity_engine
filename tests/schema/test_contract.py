@@ -67,6 +67,15 @@ class SchemaSetTest(unittest.TestCase):
         with self.assertRaises(V.ContractError):
             V.check_contract_version(dict(doc, contract_version=2), 1)
 
+    def test_boolean_contract_version_is_rejected(self):
+        # reaudit8 §4: ``True == 1`` must not let a JSON boolean stand in for the
+        # integer contract version.
+        doc = V.load_contract()
+        with self.assertRaises(V.ContractError):
+            V.check_contract_version(dict(doc, contract_version=True), 1)
+        with self.assertRaises(V.ContractError):
+            V.check_contract_version(dict(doc, contract_version=1.0), 1)
+
 
 class LoaderContractTest(unittest.TestCase):
     def _write(self, obj, name='spec.json'):

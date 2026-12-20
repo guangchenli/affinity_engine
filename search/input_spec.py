@@ -658,6 +658,69 @@ def _record_raw_sha256(record):
     return None
 
 
+def _is_json_int(value):
+    """A JSON integer, and *not* a bool (``True`` would satisfy ``isinstance``)."""
+    return type(value) is int
+
+
+def _bit_source_obj_types_ok(obj):
+    if not isinstance(obj, dict):
+        return False
+    kind = obj.get('kind')
+    if kind == 'pi':
+        return _is_json_int(obj.get('index')) and set(obj) <= {'kind', 'index'}
+    if kind == 'const':
+        value = obj.get('value')
+        return (_is_json_int(value) and value in (0, 1)
+                and set(obj) <= {'kind', 'value'})
+    return False
+
+
+def _operand_obj_types_ok(obj):
+    if not isinstance(obj, dict) or set(obj) - {'width', 'signed', 'bits'}:
+        return False
+    if not _is_json_int(obj.get('width')):
+        return False
+    if type(obj.get('signed')) is not bool:
+        return False
+    bits = obj.get('bits')
+    if not isinstance(bits, list) or not bits:
+        return False
+    return all(_bit_source_obj_types_ok(bit) for bit in bits)
+
+
+def _embedded_spec_types_ok(obj):
+    """Exact JSON types for an *embedded* specification, checked before coercion.
+
+    ``InputSpec.from_obj`` coerces (``int(True) == 1``, ``int(1.9) == 1`` and
+    ``bool('false') is True``), so re-hashing a reconstructed object would accept
+    a payload whose canonical bytes differ from the recorded ``spec_sha256``
+    (``spec_version=true``, ``spec_version=1.9`` or ``a.signed="false"``).  The
+    identity check therefore validates the raw field types first and only then
+    reconstructs and hashes; a coerced value must never stand in for the exact
+    type the schema pins.
+    """
+    if not isinstance(obj, dict):
+        return False
+    if set(obj) - {'spec_version', 'semantics', 'result_width', 'result_bit',
+                   'output_index', 'a', 'b', 'c'}:
+        return False
+    if not _is_json_int(obj.get('spec_version')):
+        return False
+    if not isinstance(obj.get('semantics'), str):
+        return False
+    for field in ('result_width', 'result_bit', 'output_index'):
+        if not _is_json_int(obj.get(field)):
+            return False
+    if not _operand_obj_types_ok(obj.get('a')):
+        return False
+    if not _operand_obj_types_ok(obj.get('b')):
+        return False
+    if obj.get('c') is not None and not _operand_obj_types_ok(obj.get('c')):
+        return False
+    return True
+
+
 def _identity_types_ok(carried, require_raw=False):
     """Exact JSON types for a carried proof-identity triple.
 
@@ -704,6 +767,11 @@ def identity_matches(record, raw_sha256, spec):
     if not _identity_types_ok(carried):
         return False
     if 'spec' in record:
+        # Validate the raw embedded field types *before* the coercing
+        # constructor: a coerced payload (``spec_version=true`` etc.) would hash
+        # to the recorded bytes while naming a different document.
+        if not _embedded_spec_types_ok(record['spec']):
+            return False
         try:
             embedded = InputSpec.from_obj(record['spec'])
         except (KeyError, TypeError, ValueError):
