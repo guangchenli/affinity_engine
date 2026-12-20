@@ -1,6 +1,6 @@
 {
   "blocked": 0,
-  "candidate": true,
+  "candidate": false,
   "cases": {
     "acc-next-u-4x4-a8:po0": {
       "closure": "closed",
@@ -1337,7 +1337,7 @@
     "unknown": 60
   },
   "generated": "2026-12-19T14:25:40",
-  "note": "M4 P9 sign-off REOPENED after codex audit #8 (docs/M4-reaudit8-codex.md). Candidate metric only.",
+  "note": "M4 P9 sign-off (coordinator): accepted after the independent re-audit signed off at 5fd84e8 (docs/M4-reaudit10-qwen.md). Denominator 339; blocked 0.",
   "proof_outcome": {
     "audited": 35,
     "none": 3,

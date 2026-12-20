@@ -1,6 +1,6 @@
 # M4 最终结果
 
-> ⚠️ **状态：待复审（PENDING RE-AUDIT）。** kimi 第六/七轮曾判 SIGNABLE，但随后 codex 第八轮（`docs/M4-reaudit8-codex.md`）发现新的 B1 命名空间遮蔽与 B3 解析歧义 Blocker，kimi 的签收被推翻。修复（W17/W18）后须再复审。
+> ✅ **状态：已独立复审签收（SIGNED OFF）。** 经 10 轮独立对抗式审计（codex/gpt-6.3-astra、kimi-k3.1-pro、qwen4-max；见 `docs/M4-audit-codex.md` 及 `M4-reaudit*-*.md`），前几轮发现的 Blocker（B1 聚合身份归属、B2 signedness、B3 公理来源、M1–M6、F2 绑定、条件 resume 等）经 W1–W19 逐条闭合。**最终 qwen4-max 于 `5fd84e8` 判 SIGNABLE**（环境性 Lean/工具链问题按维护者指示不计入）。集成门禁 **547 tests OK (skipped=40)**，`git diff --check 8cd6a8f..HEAD` CLEAN，F2 冻结 27/27 哈希一致。
 
 M4 的目标是在 AffinityEngine 的 SAT 搜索 + Lean 独立审计框架上，落实 [路线图阶段 4](new_feature_roadmap.md)（[计划](M4-plan.md)）：
 
