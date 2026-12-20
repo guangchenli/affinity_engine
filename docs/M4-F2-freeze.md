@@ -82,9 +82,9 @@ Linux x86_64 · cpu_count 16 · RAM ~30 GiB
 
 | 文件 | sha256 |
 | --- | --- |
-| `tests/schema/validator.py` | `34a57f49021829ccac7002e21abdf04ef67f3ab9ac0e0c291fd0309961e870df` |
-| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `c3688c974d2b9459fe86e36f951fc743412ca43c3e78a085bb4d1afb5be44a58` |
-| `search/lean_build_graph.py`（修订：公理白名单） | `d539a0eb365e1678001f73d53d491edb778adf408c89b2fc2366c31c6007cbe2` |
+| `tests/schema/validator.py` | `1432aeff8baf41c799547403f9c7ed149df4b30a32a27153a35ac9a8ce7ac27a` |
+| `tests/schema/test_f2_bindings.py`（新增，W3 变异拒绝测试） | `f2f6768672f382c35b9c51c968e28fd490dda5cc307adadb8937ac3905ff97fb` |
+| `search/lean_build_graph.py`（修订：公理白名单） | `e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5` |
 | `tests/differential/test_contract_faults.py`（F2 变异夹具） | `5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1` |
 | `tests/schema/golden/aiger_cases.json` | `dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1` |
 | `tests/schema/golden/affine_linear.json` | `3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3` |
