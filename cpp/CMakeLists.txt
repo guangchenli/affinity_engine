@@ -7,6 +7,7 @@ add_library(affinity_engine STATIC
     src/aig.cpp
     src/affine.cpp
     src/bitvec.cpp
+    src/emit.cpp
     src/engine.cpp
     src/io.cpp
     src/json.cpp
@@ -46,6 +47,11 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # frontier.  Not installed; the public library stays entry-point free.
     add_executable(ae-carry tools/ae_carry.cpp)
     target_link_libraries(ae-carry PRIVATE affinity_engine)
+
+    # M5 P4 proof-source driver: the C++ side of the search/emit_*.py
+    # generators.  Not installed; the public library stays entry-point free.
+    add_executable(ae-emit tools/ae_emit.cpp)
+    target_link_libraries(ae-emit PRIVATE affinity_engine)
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)
