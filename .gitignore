@@ -3,6 +3,8 @@
 /.codex/
 /affine-extract
 /build/
+/build-asan/
+/build-fuzz/
 /CMakeCache.txt
 __pycache__/
 *.py[cod]

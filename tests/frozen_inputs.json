@@ -904,20 +904,20 @@
     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
   },
   "source": {
-    "branch": "guangchenli/m5-p0",
-    "source_sha": "b82cef4804b6eeee39324b0f630ad3c7a7346d2a"
+    "branch": "guangchenli/m5-p6",
+    "source_sha": "39ba356e965922ee274a31634dfdd309afd6a123"
   },
   "toolchain": {
     "cadical": {
       "path": "/usr/bin/cadical",
       "version": "2.1.3"
     },
-    "foundation_built": false,
+    "foundation_built": true,
     "lean": {
       "path": "/usr/bin/lean",
       "version": "Lean (version 4.31.0, x86_64-unknown-linux-gnu, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)"
     },
-    "pacsat_built": false,
+    "pacsat_built": true,
     "python": "3.14.4"
   },
   "version": 1
