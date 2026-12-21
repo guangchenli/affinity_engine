@@ -15,10 +15,10 @@ emit_terminal_bound, emit_edge_composition), the 4.3 edge bounds
 (emit_edge_bound / emit_direct_chain), the 4.4 guard selectors / bridge
 (emit_guard_selectors / emit_guard_bridge), the 4.5 rows (emit_row_aliases /
 emit_booth_math / emit_math_join), the 4.6 cofactor transfer / conditional
-top (emit_cofactor_transfer) and the 4.7 proof-source driver (prepare_lean,
-exercised by ``tests/schema/test_cpp_emit.py::PrepareLeanAuditTest``); the
-remaining rows (4.6 emit_word_aggregate, 4.7 run_word) are reported as deferred
-with their blocking row instead of being silently skipped.
+top (emit_cofactor_transfer) and whole-word aggregate (emit_word_aggregate) and
+the 4.7 proof-source drivers (prepare_lean / prepare_lean_assumed, exercised by
+``tests/schema/test_cpp_emit.py``; ``run_with_lean`` / ``run_word`` are exercised
+by ``tests/schema/test_cpp_run.py``).  Every enumerated case is now ported.
 
 Usage:
     PAC_SAT_LEAN_DIR=... LEAN=/usr/bin/lean \
@@ -61,8 +61,8 @@ CASES = {
         ported=True),
     'word-u-2x2-c3-order': dict(
         aig='examples/word/word-u-2x2-c3-order.aig',
-        kind='word', ported=False,
-        blocked_by='4.6 emit_word_aggregate / 4.7 run_word (P2 search front end)'),
+        spec='examples/word/word-u-2x2-c3-order.spec.json',
+        kind='word', ported=True),
 }
 
 
@@ -79,20 +79,31 @@ def lean_ok():
     return (base / '.lake' / 'build' / 'lib' / 'lean' / 'PacSat.olean').exists()
 
 
-def lean_path():
+def lean_path_entries():
     base = Path(os.environ.get('PAC_SAT_LEAN_DIR', REPO / 'toolchain'))
-    entries = [str(REPO / 'lean-foundation'), str(base / '.lake' / 'build' / 'lib' / 'lean')]
-    entries += sorted(str(p) for p in (base / '.lake' / 'packages').glob('*/.lake/build/lib/lean'))
-    return ':'.join(entries)
+    entries = [REPO / 'lean-foundation', base / '.lake' / 'build' / 'lib' / 'lean']
+    entries += sorted(p for p in (base / '.lake' / 'packages').glob('*/.lake/build/lib/lean'))
+    return [str(e) for e in entries]
+
+
+def lean_path():
+    return ':'.join(lean_path_entries())
 
 
 def run_reference(case, work):
     run_dir = work / 'reference'
     env = {**os.environ, 'AFFINITY_ENGINE_CPUS': '1'}
-    proc = subprocess.run([sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
-                           str(REPO / case['aig']), *case['args'], '--out', str(run_dir),
-                           '--jobs', '1', '--cpus', '1'], env=env, capture_output=True, text=True,
-                          timeout=1800)
+    if case.get('kind') == 'word':
+        proc = subprocess.run([sys.executable, str(REPO / 'search' / 'run_word.py'),
+                               str(REPO / case['aig']), str(REPO / case['spec']),
+                               '--out', str(run_dir), '--model', 'simple',
+                               '--jobs', '1', '--cpus', '1', '--solver-seconds', '8',
+                               '--aggregate'], env=env, capture_output=True, text=True, timeout=3600)
+    else:
+        proc = subprocess.run([sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
+                               str(REPO / case['aig']), *case['args'], '--out', str(run_dir),
+                               '--jobs', '1', '--cpus', '1'], env=env, capture_output=True, text=True,
+                              timeout=1800)
     return run_dir, proc.returncode == 0, proc.stderr[-400:]
 
 
@@ -300,6 +311,42 @@ def cpp_generate(case, run_dir, work):
     return out, modules, mismatches, audit
 
 
+def cpp_word_aggregate(case, run_dir, work):
+    """Regenerate the whole-word aggregate with ae-emit and compare to reference."""
+    ae = ae_emit()
+    out = work / 'cpp-aggregate'
+    out.mkdir()
+    cmd = [str(ae), 'word-aggregate', str(REPO / case['aig']), str(REPO / case['spec']),
+           '--runs', str(run_dir), '--out', str(out),
+           '--lean-build-graph', str(REPO / 'search' / 'lean_build_graph.py'),
+           '--python', sys.executable, '--cpus', '1']
+    if lean_ok():
+        lean = os.environ.get('LEAN') or shutil.which('lean')
+        cmd += ['--lean', str(lean)]
+        for entry in lean_path_entries():
+            cmd += ['--lean-path', entry]
+    proc = subprocess.run(cmd, env={**os.environ, 'AFFINITY_ENGINE_CPUS': '1'},
+                          capture_output=True, text=True, timeout=3600)
+    if proc.returncode != 0:
+        raise RuntimeError(f'ae-emit word-aggregate failed: {proc.stderr[-400:]}')
+    ref = run_dir / 'aggregate'
+    rels = ['Word/End2End.lean', 'ReqSpec/Bit0/ReqInputSpec.lean']
+    mismatches = []
+    for rel in rels:
+        if not (ref / rel).exists():
+            mismatches.append(rel)
+            continue
+        cpp = (out / rel).read_text().replace(str(out), str(ref))
+        if cpp != (ref / rel).read_text():
+            mismatches.append(rel)
+    src = (out / 'ReqSource.lean').read_text().replace(str(out / 'ReqSource.hex'),
+                                                       str(ref / 'ReqSource.hex'))
+    if src != (ref / 'ReqSource.lean').read_text():
+        mismatches.append('ReqSource.lean')
+    modules = list(rels) + ['ReqSource.lean']
+    return out, modules, mismatches, {'aggregate_manifest': str(out / 'word-aggregate-manifest.json')}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--case', action='append', default=[])
@@ -325,7 +372,15 @@ def main():
         work.mkdir(parents=True)
         run_dir, ok, err = run_reference(case, work)
         entry['python_search_and_generation'] = bool(ok)
-        if ok:
+        if ok and case.get('kind') == 'word':
+            report_doc = json.loads((run_dir / 'word-report.json').read_text())
+            entry['python_audited'] = report_doc.get('aggregate', {}).get('status') == 'audited'
+            _, modules, mismatches, cpp_audit = cpp_word_aggregate(case, run_dir, work)
+            entry['cpp_modules'] = modules
+            entry['cpp_first_divergence'] = mismatches[0] if mismatches else None
+            entry['cpp_chain_matches_reference'] = not mismatches
+            entry['cpp_chain_audited'] = bool(cpp_audit)
+        elif ok:
             audit = json.loads((run_dir / 'lean-audit' / 'index.json').read_text())
             entry['python_audited'] = bool(audit.get('independently_audited'))
             _, modules, mismatches, cpp_audit = cpp_generate(case, run_dir, work)

@@ -73,4 +73,85 @@ struct ProofSourceResult {
 [[nodiscard]] ProofSourceResult generate_proof_source(const ProofSourceInputs& in,
                                                       const RunControl& control);
 
+// ---- run_with_lean.py / run_word.py (P4 4.7 hybrid drivers) ------------------
+//
+// The P2 search front end stays Python, so the driver invokes the frozen
+// ``run_search.py`` front end as a subprocess, then does the *proof generation*
+// with the ported C++ ``prepare_lean`` and the *independent audit* with the
+// out-of-library ``lean_build_graph.py``.  The driver owns the manifest binding,
+// the module prefix, the fresh/resume handling and the crash-recovery contract:
+// a run never writes an ``audited`` status unless this run's own audit index is
+// ``independently_audited`` and bound to the requested specification.
+struct WithLeanInputs {
+    fs::path raw;
+    fs::path input_spec;              // canonical InputSpec (the request)
+    fs::path out;                     // the run directory (under /tmp)
+    std::string module_prefix;
+    fs::path solver;
+    fs::path affine_extractor;
+    std::string model{"auto"};
+    int solver_seconds{16};
+    long long conflicts{5000000};
+    int recovery_rounds{4};
+    int refine_attempts{1};
+    int jobs{1};
+    int cpus{1};
+    int lean_seconds{225};
+    int lean_memory_mib{4160};
+    bool no_cert{false};
+    bool resume_lean{false};
+    fs::path lean;
+    std::vector<fs::path> lean_paths;
+    fs::path support_dir;             // search/ support modules (BoothMathSign etc.)
+    fs::path search_python;           // interpreter for the front-end search
+    fs::path run_search_py;           // search/run_search.py
+    fs::path python;                  // interpreter for lean_build_graph.py
+    fs::path lean_build_graph;        // search/lean_build_graph.py
+};
+struct WithLeanOutcome {
+    bool audited{false};
+    bool screened{false};
+    std::string detail;               // terminal_reason / error text
+    std::string audit_theorem;
+    fs::path status_path;
+};
+WithLeanOutcome run_with_lean(const WithLeanInputs& in);
+
+struct WordRunInputs {
+    fs::path aig;
+    fs::path word_spec;
+    fs::path out;
+    std::string model{"auto"};
+    int solver_seconds{16};
+    long long conflicts{5000000};
+    int recovery_rounds{4};
+    int refine_attempts{1};
+    int jobs{1};
+    int cpus{1};
+    int lean_seconds{225};
+    int lean_memory_mib{4160};
+    bool no_cert{false};
+    bool keep_going{false};
+    bool aggregate{false};
+    fs::path solver;
+    fs::path affine_extractor;
+    fs::path lean;
+    std::vector<fs::path> lean_paths;
+    fs::path support_dir;
+    fs::path search_python;
+    fs::path run_search_py;
+    fs::path python;
+    fs::path lean_build_graph;
+    fs::path report;                  // default <out>/word-report.json
+};
+struct WordRunOutcome {
+    bool complete{false};
+    bool aggregate_audited{false};
+    std::string claim;
+    std::size_t bit_count{0};
+    std::size_t audited{0};
+    fs::path report;
+};
+WordRunOutcome run_word(const WordRunInputs& in);
+
 }  // namespace affinity_engine::detail::run

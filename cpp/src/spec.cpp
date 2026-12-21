@@ -217,6 +217,17 @@ bool WordSpec::is_full_word() const {
 
 std::string WordSpec::claim() const { return is_full_word() ? "word" : "conjunction"; }
 
+InputSpec WordSpec::per_bit(unsigned result_bit) const {
+    for (const auto& entry : po_map)
+        if (entry.result_bit == result_bit) {
+            InputSpec single = base;
+            single.result_bit = entry.result_bit;
+            single.output_index = entry.output_index;
+            return single;
+        }
+    fail("result_bit " + std::to_string(result_bit) + " is not in the po_map");
+}
+
 Json WordSpec::obj() const {
     std::vector<Json> encoded;
     encoded.reserve(po_map.size());

@@ -200,15 +200,41 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
                        const std::string& model, bool swap, const std::string& prefix = "");
 
 // ---- emit_word_aggregate.py -------------------------------------------------
-// DEFERRED (P4 4.6): the whole-word aggregate needs a completed run_word run
-// (per-bit certificates with audit indices); it is exercised once prepare_lean
-// lands and its per-bit verification/rebuild orchestration is a P2/P5 concern.
+// Assemble a whole-word theorem from independently audited per-bit proofs.  For
+// every result bit of the ``WordSpec`` this verifies the per-bit certificate
+// (status/manifest/index/olean and the regenerated spec-dependent sources),
+// recompiles the imported proof from those verified sources (the independent
+// auditor ``lean_build_graph.py`` is invoked exactly as the Python reference
+// does) and emits ``AffinityEngine.<prefix>.End2End`` stating ``word``/``wordMac``
+// (a complete bijection) or ``conjunction`` only (a partial map).  A missing
+// auditor (``--lean``) refuses the aggregate rather than trusting stored oleans.
+struct WordAggregateOptions {
+    fs::path aig;
+    fs::path word_spec;
+    fs::path runs;                   // run_word output directory (per-bit Bit{k}/)
+    fs::path out;                    // aggregate Lean root
+    std::string module_prefix{"Word"};
+    fs::path report;                 // default <out>/word-aggregate-manifest.json
+    fs::path lean;                   // Lean executable (required for a sound aggregate)
+    std::vector<fs::path> lean_paths;
+    fs::path lean_build_graph;       // path to search/lean_build_graph.py (the auditor)
+    std::string python{"python3"};
+    int cpus{0};
+    int lean_seconds{220};
+};
+struct WordAggregateResult {
+    fs::path manifest;
+    std::string aggregate_theorem;
+    std::string claim;
+    std::string theorem;
+};
+WordAggregateResult emit_word_aggregate(const WordAggregateOptions& opts);
 
-// ---- prepare_lean.py --------------------------------------------------------
-// DEFERRED (P4 4.7): the proof-source driver reconstructs the complete row list
-// with booth_splice.make_rows (see booth_candidates.selectors); porting those is
-// the remaining dependency for a Python-free prepare_lean.  The emitters it
-// orchestrates are already ported (see the entry points above).
+// The per-bit module resolver (lean_build_graph.find_source): the unique source
+// of ``name`` under the ordered ``roots``, or an empty path when absent.  Throws
+// std::runtime_error when the module resolves to more than one source (the B1
+// source-root shadowing refusal).
+[[nodiscard]] fs::path find_source(const std::string& name, const std::vector<fs::path>& roots);
 
 // ---- prepare_lean.py --------------------------------------------------------
 // The proof-source driver: reconstruct the complete Booth row list from the
