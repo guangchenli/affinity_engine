@@ -78,12 +78,16 @@ made where the plan is open, and what is deliberately deferred to P2.
 
 ## 2. Verification performed (this worktree)
 
+This worktree is pinned to a single CPU core; every build, test and harness run
+uses one core (`cmake --build ... -j1`, no `--jobs >1`, `AFFINITY_ENGINE_CPUS`
+left unset, no `taskset`). The commands below are recorded as run.
+
 C++ build and golden differential (no full regression re-run, per the
 maintainer note):
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j4                       # builds library, CLI, sample, tests
+cmake --build build -j1                       # library, CLI, sample, tests
 ( cd build && ctest --output-on-failure )     # 4/4 golden tests pass
 ./build/cpp/affinity-minimal-consumer
 cmake --install build --prefix /tmp/ae-install
