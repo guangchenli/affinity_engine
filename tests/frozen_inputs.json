@@ -1,0 +1,924 @@
+{
+  "catalog": {
+    "aigs": {
+      "examples/assumed_bits/assumed-simple-4x3-a0-b0.aig": "04d897666818eed8e1ef4139668d227e4945b7e24022d0afd575b11c7879c85c",
+      "examples/assumed_bits/assumed-simple-4x3-a0.aig": "13ae91a305423c4bdb9544d4eeb9ee68d8438ce1b1098f29048b7b261a2b1c49",
+      "examples/assumed_bits/assumed-simple-4x3-b0.aig": "e83feb4e0d1852725aff89006c37c87486c70af4f68576f10e4de811b3f7b826",
+      "examples/assumed_bits/assumed-simple-8x8-a0.aig": "34774d9164266083ec03fc341cadc87ce173fdf53cca2d0f63cec741d5f44b4c",
+      "examples/fixed_bits/and-16x16-a0fixed-16x16.aig": "0550c7f5ad9bd8510d50292b7e404bf2e3e12bdc2e8b951d37dfab5f92f66f25",
+      "examples/fixed_bits/and-16x16-b0-a15-16x16.aig": "7996e123eeeef68119edc35eaeacb4dc996af9e348818987373be850ae79998d",
+      "examples/fixed_bits/and-16x16-mac-simple-a0-16x16-c16.aig": "d9c2bb6e8869ccf91b0c7a4a7c2e258429c256df5bc45da69363a5ea1deaae7e",
+      "examples/fixed_bits/and-16x16-multi-ab-16x16.aig": "a58d63a6bdf0db73f1084b9865e07fea594a50fcf4dd0a8d4fc7922d6e71e1fa",
+      "examples/fixed_bits/and-16x16-radix8-a0-16x16.aig": "ecb2aae73be43ac11276368d499ad4f646edfe1aa9dfde651b56a497e794c4fd",
+      "examples/fixed_bits/and-16x16-radix8-msb-16x16.aig": "ac9d257b26f6dc30620554eb8cea8ade9ace6a206b9b08b21e502d604df8e877",
+      "examples/fixed_bits/and-32x32-a0fixed-32x32.aig": "318f2c93df5a929fd79f30bf05e93388d3774af4cf958830514e6a1c05f5230c",
+      "examples/fixed_bits/and-32x32-a31set-32x32.aig": "a3c6ade1a4a4c218342085c621d69dee755478dd71e8fbab1a56fa824461c63c",
+      "examples/fixed_bits/and-32x32-multi-ab-32x32.aig": "840dcefc1b318b0b8a33f8d4e314bb0c2926aabbcf356d6e30131f85984763c9",
+      "examples/fixed_bits/and-4x3-a-const.aig": "25ea105beb093fac1c7a0e6b8ec4d9f8e1f51ef24718065bd08ca29b310c8e15",
+      "examples/fixed_bits/and-4x3-a-zero.aig": "b94e87d2c582269c111e7b12c03cca65d6e02908c15e47706cedffc0a23218c0",
+      "examples/fixed_bits/and-4x3-a0fixed.aig": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b",
+      "examples/fixed_bits/and-4x3-const-one.aig": "2824c5087b157961b5f78ed557bec838103be9dc81cdcd25ce6748f9cfcd388b",
+      "examples/fixed_bits/and-8x8-a0fixed-8x8.aig": "b57adc98ab2d6cfd1ad260e1e8735b48a0bf9f3da4dcc48b403a1ebb8ba92a07",
+      "examples/fixed_bits/and-8x8-a7set-8x8.aig": "7846d64c93241163d723e1487e1eabc22dfbffd04ece6e10b530d1da0bce8492",
+      "examples/fixed_bits/and-8x8-mac-multi-c8.aig": "5058d36c9d61a8b71fbb77c932357b1faf553153b1f8b1910699b5331ec24c53",
+      "examples/fixed_bits/and-8x8-mac-radix8-a0-8x8-c8.aig": "a96a67b262130fa2669479a35acc600b767dbbe7efa70e6b601941cd675769a2",
+      "examples/fixed_bits/and-8x8-multi-ab-8x8.aig": "46e43ae3952e2f009a758522e20f993d9bc2de98c1c3f178637db6d31f548c5d",
+      "examples/fixed_bits/and-8x8-multi-low-8x8.aig": "506ebb5d63e8f2a8603b0c336268852ed2c4feb8580ebb528a238d4dd95d9994",
+      "examples/fixed_bits/and-8x8-radix4-a0-8x8.aig": "91a34d3c16d8d35e66f40de8e1b244574837c84a89494d88451a7f20140c498c",
+      "examples/fixed_bits/and-8x8-radix8-a0-8x8.aig": "878b9336c08f4e2c831cdef6fc8723b594e5c85add5e44346a65dc2a1a938e72",
+      "examples/fixed_bits/optimized/and-16x16-a0fixed-16x16-opt.aig": "31ecabb6af191cd6735b93d4c7da534593f66934b8d92374ccc6e85d6d6ec534",
+      "examples/fixed_bits/optimized/and-16x16-multi-ab-16x16-opt.aig": "011b2c348e8bcb14617fd7850835f29d4731bf2f46ff1814d8093cdaba078af5",
+      "examples/fixed_bits/optimized/and-32x32-a0fixed-32x32-opt.aig": "d55be98d4b921b96dbb0c42777d1063bc8a5fa1db97d314f5e9a6d1d0225c0a6",
+      "examples/fixed_bits/optimized/and-32x32-multi-ab-32x32-opt.aig": "5a618360b3ca64c2594e9292d3caa755d8c3bcdb30ccb57bd79fe3820da66a92",
+      "examples/mac/acc-next-u-4x4-a8.aig": "6ce2b54a204f9cc2d2d3d19980dd7d906849d8a7193daf772f22b2a016ba4106",
+      "examples/mac/mac-u-2x3-c4.aig": "4b5d9bcfd65b8349509aa6afdd8c307ebab85a5c0f8aab968c5e9bd2a1d7f1d4",
+      "examples/mac/mac-u-4x3-c6.aig": "6e20acc0da06f6bb92428983a7eda6af7bb30fe9c22f5e67745e55f201d73743",
+      "examples/mac/mac-u-4x4-c10.aig": "5afcb613adfc7fc2913676edcd29de3430d6dda6e6006cbbaeb245660870912e",
+      "examples/mac/mac-u-4x4-c2.aig": "6f396ad09d959d6c850c3ae835f87a43c5b43a8ec6bf91dfc029f9a4ace7e53d",
+      "examples/mac/mac-u-4x4-c8.aig": "6ce2b54a204f9cc2d2d3d19980dd7d906849d8a7193daf772f22b2a016ba4106",
+      "examples/mac/mac-u-8x8-c16.aig": "18fdd51fe5b17c0be92ee969a27cf455d30f0b020111dd8fef30985a1e3198a0",
+      "examples/mac/mac_unsigned_16x16_UB2_DT_RP.aig": "0307038f3e9e152c0ffca88f23b5ccc5f418cd0c1c807ff732f625b7e80f34a6",
+      "examples/mac/mac_unsigned_16x16_UB2_c42_HC.aig": "070ed62b7a6238b4d86f84acebb27bfaedb3cee2debc4167803bec322eccb3b1",
+      "examples/mac/mac_unsigned_16x16_UB4_DT_KS.aig": "1740da4f09295ced39f1d3501d150b1db5d90142a291d086d8aeea57c4436da5",
+      "examples/mac/mac_unsigned_16x16_UB8_WT_RP.aig": "62e2ba7901f2e20f7662d6e8e6d43cfe9adf12ee9da0a27863ae36c60b017041",
+      "examples/mac/mac_unsigned_16x16_USP_DT_BK.aig": "56968c832b38c7ca9894c162a32dc6cadb7c029ebeb14515e1a7bc4a317b3f5b",
+      "examples/mac/mac_unsigned_16x16_USP_c42_RP.aig": "c0e1fe8af18027c452a16a42b90bbded065896e9974976e029b79278cb7f501a",
+      "examples/mac/mac_unsigned_32x32_UB2_DT_RP.aig": "98ecd81f66c2519afa2861d25421db5fa60fcf53065c500b3ddbd01af2017eda",
+      "examples/mac/mac_unsigned_32x32_UB8_WT_RP.aig": "74df01cc99a89671a2e34d388fbfbe486ced1dc8b75d7ae5d8b91d22a93f2092",
+      "examples/mac/mac_unsigned_32x32_USP_c42_RP.aig": "20f434b65e9109b5e4f834e1617d9d895fd09f96c52b571a639124dc17a86e4e",
+      "examples/mac/mac_unsigned_64x64_USP_c42_RP.aig": "8c24980e74e2f852d06572c7ce75937853734e531707ad979efea2635e88b9e1",
+      "examples/signed_mac/signed-mac-2x2-c2-radix4.aig": "7095847a19b9c664b4600a75cfb5ec43dc357f800f27bafcd07994588be3eaa0",
+      "examples/signed_mac/signed-mac-2x2-c2.aig": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+      "examples/signed_mac/signed-mac-3x2-c2.aig": "0306fbd674a8a95ef01b9dc051953844d31b0f41901150e5375604ebafc146cd",
+      "examples/signed_mac/signed-mac-fixed-3x2-c2.aig": "1d7ec7a4a6fe967a936c65a5a6bca30ba05192713b8adf39d5e2fc306c35bf7f",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_16bit-BP-AR-BL.aig": "6cb1d89c23b058c68f29b8f73ae253a14dd5bfd5be5025384a8d097859555680",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_16bit-BP-CT-BK.aig": "99d8baecf14c7ef6a148dc4ef6cad8d396d31459070da933c512729a3f80d742",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_16bit-SP-AR-BL.aig": "aa693a178b4a1dd45511543bd33745a7037ba0252e66713cc2868978add66ce5",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_16bit-SP-WT-CL.aig": "08f2454cc328757c7368090f2264c2a7aa1e71ddcb369391025e6ba379fcd023",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_32bit-BP-AR-BL.aig": "6b2cac6b208b0881372a7a968b522225f053b9e27073e6d2d50280bda818eb4d",
+      "examples/signed_multipliers/signed-bms_signed_multipliers_32bit-SP-AR-BL.aig": "886ecaf5bdecc09d9c35c35a37f9bab0309fe4393098acda1601b52e9d5d57b2",
+      "examples/signed_multipliers/signed-genmul_4x4_signed.aig": "1f82536fc58712f5a3740354427e4ff008f83e5ab692418199df036813fcd9a4",
+      "examples/unsigned_irregular_shape/and-16x16.aig": "35df0226c3c5e2983b71d40f8800b2c61cc396e2b79d37fd8ed65204ed137e58",
+      "examples/unsigned_irregular_shape/and-64x64.aig": "c27a2d1459b0a5460faea09df5dc4506531b6fab62439bd83359db3c78d934d6",
+      "examples/unsigned_irregular_shape/radix4-4x3-swapped.aig": "66c9db0cd799159ca62ff61cbfe54042f828034b83de1d4d35d799ef3e37a08a",
+      "examples/unsigned_irregular_shape/simple-1x1.aig": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+      "examples/unsigned_irregular_shape/simple-2x63.aig": "ec147684d2ef5b90883b44d44f5a60906f401123bff328a48120fe36eb084afa",
+      "examples/unsigned_mult_partial_out/radix4-area-high.aig": "128da8f5133c61a77a265da34189bbc890264f9192d601f20bb1fc888f37154e",
+      "examples/unsigned_mult_partial_out/radix4-area-low.aig": "4e813448a58e1a2f20952b93a2cf9074863aa8f2cc807f2fb30ab32393425d92",
+      "examples/unsigned_mult_partial_out/radix4-area-middle.aig": "ba225c7b3ad673e67b8e66cd7acbfee1b8661a4ee7085e23568daa3a2531f56f",
+      "examples/unsigned_mult_partial_out/radix4-area_speed-high.aig": "d3a329a188a24442359326bddba8d9585b156d869a4e8212355f5c6a4dcc7270",
+      "examples/unsigned_mult_partial_out/radix4-area_speed-low.aig": "9764a9a572fde7f4464ac99550b117da7ce42810c812360aed8750725505d263",
+      "examples/unsigned_mult_partial_out/radix4-area_speed-middle.aig": "080d22492afc9c3b55149a706eaa702f2c9b37e9205e5b9768534dbe5bc1c5b7",
+      "examples/unsigned_mult_partial_out/radix4-speed-high.aig": "1c5fd87166f85944dc7c6912515afcf246c4165d7ecc43124cf3aff49b424486",
+      "examples/unsigned_mult_partial_out/radix4-speed-low.aig": "7b451c913c6b8769d1a2f775ca28612f1418562bd19b5c4b2bbca1d8a4c7f367",
+      "examples/unsigned_mult_partial_out/radix4-speed-middle.aig": "020952387dfb883cd576d3d12b5f396a22e58dce64376d083ce31162049bb36e",
+      "examples/unsigned_mult_partial_out/radix4_mux-area-high.aig": "0a86f820d3a11c9962d2ecf09d9f6b0edd30dcb67a150dcf00b37721cf25394d",
+      "examples/unsigned_mult_partial_out/radix4_mux-area-low.aig": "c4ebd1fa8176a4fccd29da0b4c6e4b522c4dc03532ff2be71d086f6eb9ae4bd5",
+      "examples/unsigned_mult_partial_out/radix4_mux-area-middle.aig": "d832cc5c3dd28bb22eda0f023212100fb5a458677b8f1f117bbab4184c4c5271",
+      "examples/unsigned_mult_partial_out/radix4_mux-area_speed-high.aig": "0a35fc22cf8250c6c1e31d16a8ea38fd95f84b7ef459812e8e6ddb2bdfaf7c07",
+      "examples/unsigned_mult_partial_out/radix4_mux-area_speed-low.aig": "54d407b4f0fd01fabd6faa37497890dde21e301ade34ea8646c01f0778f80b99",
+      "examples/unsigned_mult_partial_out/radix4_mux-area_speed-middle.aig": "8384e0883d1426a9a73377f75ece8a96c2470ae19dffa5a453cbc172fcba0aa0",
+      "examples/unsigned_mult_partial_out/radix4_mux-speed-high.aig": "e16d07aabe941e99f2ac5475c8ec54dcd771c5428e13114dd62c6d9fa9b83f4c",
+      "examples/unsigned_mult_partial_out/radix4_mux-speed-low.aig": "5e7117d99e0edcabee92ca59a212674736457bf8044e5efe70467adfbb941f2e",
+      "examples/unsigned_mult_partial_out/radix4_mux-speed-middle.aig": "811271e77788de59c9be4e5267c8830be241fbd9d333100fbe9db5b6807d85de",
+      "examples/unsigned_mult_partial_out/radix8-area-high.aig": "3a17e6ff7cc1210a3b932375a96572f0c9e06b6b630276859a2a24b8351e38c9",
+      "examples/unsigned_mult_partial_out/radix8-area-low.aig": "94fab216232ca3f4de28cbccfb2b827309a6616098441844922b4ce7aeba9060",
+      "examples/unsigned_mult_partial_out/radix8-area-middle.aig": "0154a7dfdfccfcecd83f92e658f8aaeee2c71c1c59525f229cb009e5c046f9eb",
+      "examples/unsigned_mult_partial_out/radix8-area_speed-high.aig": "e1c510458a707e1f16c75255fe44895f585cb56d29e3d4e4b87d4c244bf3c5e9",
+      "examples/unsigned_mult_partial_out/radix8-area_speed-low.aig": "78322dfd3e80e1f7b8b2d682708586ea7e828cb2828296707823bf637adf0bd0",
+      "examples/unsigned_mult_partial_out/radix8-area_speed-middle.aig": "96af460a1be902009ec5a6e216fdc657725d3fe5e54bac955793ca042f34dd08",
+      "examples/unsigned_mult_partial_out/radix8-speed-high.aig": "b2c9170c27d0ecf296a1ab048e6b8301439f9454e7070a03455bd2fd33dce87c",
+      "examples/unsigned_mult_partial_out/radix8-speed-low.aig": "acaccf30dc669d61c2496571cbfb05b681ea8b45dd379fc2de661c4be02ca6de",
+      "examples/unsigned_mult_partial_out/radix8-speed-middle.aig": "4f11cc33c8d1919d37dd9a5205916904598cedd9a0288e7338c950439e69f759",
+      "examples/unsigned_mult_partial_out/radix8_mux-area-high.aig": "3c9df8b030ed6ed96b69d8e5cab6bb5dc9be8d7fe63134c4d4aa5a7bc7256e5d",
+      "examples/unsigned_mult_partial_out/radix8_mux-area-low.aig": "82e4faad52d1890c0b7f79e04d7abf7fcd950f7fbb8a4ec59feec81fe94649d8",
+      "examples/unsigned_mult_partial_out/radix8_mux-area-middle.aig": "955fbf624545b6f1bef2bd510679ec013214e91013a69a07a7d81de5676eeb65",
+      "examples/unsigned_mult_partial_out/radix8_mux-area_speed-high.aig": "45758e8135ac99582e27fd945c937c65f138dc9d2cf179e9474297a570d5a08e",
+      "examples/unsigned_mult_partial_out/radix8_mux-area_speed-low.aig": "7313194d77508deccc800b3225b043858b6037c0c6f0080e160ea94a51568342",
+      "examples/unsigned_mult_partial_out/radix8_mux-area_speed-middle.aig": "39ed855cb20f1cae583193cb167af247aef7caa1f2b4ce8a31fd908395dcbc83",
+      "examples/unsigned_mult_partial_out/radix8_mux-speed-high.aig": "eb1bdc43ed6f972683f889a368ae6c98e213f052a9d428d0436d4282fe72ef89",
+      "examples/unsigned_mult_partial_out/radix8_mux-speed-low.aig": "d898f6e7c075c4d91700292fb36d3646fd5369f4e090f1f6a353aa7f26389221",
+      "examples/unsigned_mult_partial_out/radix8_mux-speed-middle.aig": "15657de1d601c440cf187bfd7628dc045c604fcebe95da7b8e9bfce704d574b0",
+      "examples/unsigned_mult_partial_out/simple-area-p27.aig": "b9cc4ee97fe0b99290fc5d435e3afbf67be9681ae325de0a9c6aec145c5e3c44",
+      "examples/unsigned_mult_partial_out/simple-area-p63.aig": "c285b9f99350a8b8c26a8bd34299d4d0de3023a926f589c97ef5697ad12a9dac",
+      "examples/unsigned_mult_partial_out/simple-area-p8.aig": "92e5b31a9a2f2a6d64abfbe96318ceccdd02dbc89a3c4e85de0ae0d928790431",
+      "examples/word/word-s-2x2-c2-full.aig": "4146c8a0bc3b6dde45ec405eb85d53c8426c1e4cffce726ea838c4659b98f0ae",
+      "examples/word/word-s-2x2-full.aig": "6bebb4b8099802ed7da2adaecb8d411ab9910f667c4376fb0cc584734fa7126f",
+      "examples/word/word-s-2x3-c2-full.aig": "63075e8c2feb4e7136590032c1db14ebbe6fe501a5823016e9e4938914834321",
+      "examples/word/word-s-2x3-full.aig": "adbe7ef2582fc1c24cdd10fd16a10f39def218ae93dc82e2e862e7e8d8895ece",
+      "examples/word/word-s-fixed-2x3-full.aig": "0f2682653a5dcb91262d839e11761494959c0585a2e4bacacf93ce992b1d302f",
+      "examples/word/word-s-fixed-c5-full.aig": "0b07f88c6ba2d60a28d33ff2b5d9fff6fcacd4035c8c14864871e3ec268c9053",
+      "examples/word/word-u-2x2-c3-full.aig": "2601d99987e1d059b0eb1a052903ffc1600e121201a738d1769b48838af175ac",
+      "examples/word/word-u-2x2-c3-order.aig": "39e3366118bcaaed349dd541f2a73d138a4248ed61fb7ad500a31321386ae459",
+      "examples/word/word-u-2x2-c3-partial.aig": "b022a68dcd7eb7e73090f76643e66bc63491f3841169307ba294f1b3f72c379c",
+      "examples/word/word-u-2x2-c4-full.aig": "26b10a105cf5d48c80ec0fcc6429812da5a5613d987365fc6c6798bfeb4954d7",
+      "examples/word/word-u-2x2-c4-order.aig": "4431206cdd83e3f1f36b02e8aa18037cbb11e99480e2568626f0ea39e7e6acf1",
+      "examples/word/word-u-2x2-c4-partial.aig": "9be49ca9ed747931f2bb098b7c739383c809793de892b8d8795717eb4d2bd9e2",
+      "examples/word/word-u-2x2-c5-full.aig": "bee8477eff173f14363c68d0adedc17afffba831661e5e6e4e51460d2c1a20ba",
+      "examples/word/word-u-2x2-c5-order.aig": "4953c63339f8e6dc5b6aa3deab48f83b537d1d5b6fdc6671d6c8ab1f13a5a9c6",
+      "examples/word/word-u-2x2-c5-partial.aig": "63be2ca754f144c27961a4259bd394602569e1eb89014b93ce2017b66ac3eae4",
+      "examples/word/word-u-2x3-full.aig": "82c6ea8d25ebcae66264f8e9ca667615f35464c74adbcdb6c7e61f33ebe2f72c",
+      "examples/word/word-u-2x3-order.aig": "d11a110010ed161d54b337db192d3b91da9054376457c6a26b056b561ba9a186",
+      "examples/word/word-u-2x3-partial.aig": "01af8992b034aeb13535095b239d800b06c60086ecc9c705b6b58403b922d4a9"
+    },
+    "baseline_sha256": {
+      "tests/baseline.json": "5df8246b4ade9fb4618ad443d96f4fbf67447906e92c3a800391947eadba0847",
+      "tests/baseline_summary.json": "21079f59307f6a9dfab0e8cf6dff17e090a7fc25f43517509c3f1cf887be07bf"
+    },
+    "case_count": 339,
+    "catalog_path": "tests/regression_cases.json",
+    "catalog_sha256": "e56e0946048757a919466f512ed84583397c921907122eff5b72808629c4580e",
+    "csvs": {
+      "examples/mac/outputs.csv": "450940064e51a0fae100d984eaa9682bf36cc9d479355bd85456eb0c70f0624d",
+      "examples/signed_multipliers/outputs.csv": "8398eb5305823293e72bfd57759a543e6e1fa2bef2a6607a54f1f2f7c3811ed2",
+      "examples/unsigned_mult_partial_out/outputs.csv": "f94a120363d1a44be1e800c96f6bee8bd812a527669e30d6a9f28655e8bdea94"
+    },
+    "specs": {
+      "examples/fixed_bits/optimized/spec-a0fixed-16x16-opt.json": "41320c6d63f63c43e22b89f003a552e9a13bb5e1fc7befddb616708f3a64c8c8",
+      "examples/fixed_bits/optimized/spec-a0fixed-32x32-opt.json": "88327c8151fd86ed6ae5257857a6a9a46f1b25ea5a8dd279b191f21138b9cc1b",
+      "examples/fixed_bits/optimized/spec-multi-ab-16x16-opt.json": "d613eb59ab87ed9386678101ab8c2561e3a1814b8990f9f15c617e1bdcc76b49",
+      "examples/fixed_bits/optimized/spec-multi-ab-32x32-opt.json": "288a67593688852073bcff6c0d04107f8b4bb91a02881d3538ebbdeed3d523cb",
+      "examples/fixed_bits/spec-a-const.json": "185ed2436abc584bce7412aa82c7b1a3283f9b6849774f363e1212d9bd153a8c",
+      "examples/fixed_bits/spec-a-zero.json": "9aa2eff80e85cc4d30ab7ae51dcc248faf7916a93cf2f85ce0a23b9cc8668f6d",
+      "examples/fixed_bits/spec-a0fixed-16x16.json": "41320c6d63f63c43e22b89f003a552e9a13bb5e1fc7befddb616708f3a64c8c8",
+      "examples/fixed_bits/spec-a0fixed-32x32.json": "88327c8151fd86ed6ae5257857a6a9a46f1b25ea5a8dd279b191f21138b9cc1b",
+      "examples/fixed_bits/spec-a0fixed-8x8.json": "5ec933a17f2560365d40cdd0ef4ddaf8f517cd3a37833ed1de13690e1c70ab3c",
+      "examples/fixed_bits/spec-a0fixed.json": "25e4e661c6808f095a4a596cd145f456b0bd54560fc182a83885fd593d34300b",
+      "examples/fixed_bits/spec-a31set-32x32.json": "135ce76425be6414425b16911064ad7f48f93381ffefbd96bb77ff5db20c1870",
+      "examples/fixed_bits/spec-a7set-8x8.json": "c3178b6656e89bfb078da5e1c7b0ad3c2972657596d3ff7c9b28413c8eb23d65",
+      "examples/fixed_bits/spec-b0-a15-16x16.json": "d4c8bcd59253d785bf9973f4884570cf4f2559bbe69e0df6fef4d543019969ce",
+      "examples/fixed_bits/spec-const-one.json": "b8e56cff6976a12dfc91a7099e1bccd4d18576d418891e174e3d20a76f3b80b4",
+      "examples/fixed_bits/spec-mac-multi-c8.json": "2b6e91f1a60c0f4da66430dcc9f28305c068b0a5ea34310645415fd944562407",
+      "examples/fixed_bits/spec-mac-radix8-a0-8x8-c8.json": "3040ff95984484bf2832438e116a0802e79c613e541ccf3c0f02090c632be121",
+      "examples/fixed_bits/spec-mac-simple-a0-16x16-c16.json": "4d2f32dd128aa7938042ab66df25b36bb4f36c9f8da64a3878581fb8940553ed",
+      "examples/fixed_bits/spec-multi-ab-16x16.json": "d613eb59ab87ed9386678101ab8c2561e3a1814b8990f9f15c617e1bdcc76b49",
+      "examples/fixed_bits/spec-multi-ab-32x32.json": "288a67593688852073bcff6c0d04107f8b4bb91a02881d3538ebbdeed3d523cb",
+      "examples/fixed_bits/spec-multi-ab-8x8.json": "ce42d27c73f85bb18ee86f20c712f27741b141859921dca69b80fa0ed6e2466f",
+      "examples/fixed_bits/spec-multi-low-8x8.json": "368881a0da03b49fa7292c753761539fded1fd7c31f440037537276a50cf3f03",
+      "examples/fixed_bits/spec-radix4-a0-8x8.json": "5ec933a17f2560365d40cdd0ef4ddaf8f517cd3a37833ed1de13690e1c70ab3c",
+      "examples/fixed_bits/spec-radix8-a0-16x16.json": "41320c6d63f63c43e22b89f003a552e9a13bb5e1fc7befddb616708f3a64c8c8",
+      "examples/fixed_bits/spec-radix8-a0-8x8.json": "5ec933a17f2560365d40cdd0ef4ddaf8f517cd3a37833ed1de13690e1c70ab3c",
+      "examples/fixed_bits/spec-radix8-msb-16x16.json": "6d4110dfde7d9f68c0bdd22ca48fdc178a40572ec692272e2f8db0c84a4392cc",
+      "examples/signed_mac/spec-signed-mac-2x2-c2-radix4.json": "98bd23aa15bf0babb06b54b68675a37c9138c70f042ad6d21dd51e5f67e8904f",
+      "examples/signed_mac/spec-signed-mac-2x2-c2.json": "98bd23aa15bf0babb06b54b68675a37c9138c70f042ad6d21dd51e5f67e8904f",
+      "examples/signed_mac/spec-signed-mac-3x2-c2.json": "6fde24f8f496908ab6e8c401ecc175ea13fa3f43607164f9d1c121c1a4d6df44",
+      "examples/signed_mac/spec-signed-mac-fixed-3x2-c2.json": "e67b5a83ab869ea6c0f834c453e7f1ae5e5d2aa79aaa0525f04bc2f4b0e9baf0",
+      "examples/word/word-s-2x2-c2-full.spec.json": "ff26ec444b36611bbc4619c2ebf7777d3739a404f035a722309c9dd8008a0ed8",
+      "examples/word/word-s-2x2-c2-partial.spec.json": "c3f06f8a7ac80ec633465f1b33f75d6e6686d80409fd0ff1f5497cac8f2f5d7d",
+      "examples/word/word-s-2x2-full.spec.json": "5ae35a42278a43c86f67220fbec8985d1fa2c22164a10320e36e7d889d448ac0",
+      "examples/word/word-s-2x2-partial.spec.json": "f6fbb88b3e7e15c5fcd5234c7e8c2b0250c5847f23d7f9d46377aab0c0e7e04d",
+      "examples/word/word-s-2x3-c2-full.spec.json": "a581f40cb5375b0555e06c9981ea852f28b5dc33c51dad32fd6b7a591212b2ad",
+      "examples/word/word-s-2x3-c2-partial.spec.json": "acf18dfa929fe8b4d42ce00d7288852c474763b115dd58c664b981b7dda8130c",
+      "examples/word/word-s-2x3-full.spec.json": "502e66c15bb66a5b383eedd313364279c9e26ff4405abe9709df848dc58d68ea",
+      "examples/word/word-s-2x3-partial.spec.json": "f3773ddd5d421ad86429f2c9fee535db6ec3d3cf60301f1d8f00bbf7de389157",
+      "examples/word/word-s-fixed-2x3-full.spec.json": "ac9d4f011de30cc4b215cd8a749f2a98e81637a0f316c4bef4db6132b96ba9ba",
+      "examples/word/word-s-fixed-2x3-partial.spec.json": "2409d702e74cbc4ec112ed1b3b17f079c6829ef3786e39fad8cc5c3055c533db",
+      "examples/word/word-s-fixed-c5-full.spec.json": "cb8ac6feaa19f99f82d3bbf4f888154cfcb01898d7786ffd45ef7bb13829147e",
+      "examples/word/word-s-fixed-c5-partial.spec.json": "e9e8f868589f683e3b037ac25dbe7948333214f29f30414187c1d554a33c0899",
+      "examples/word/word-u-2x2-c3-full.spec.json": "630f6dab81ed3f33e918886b02864b13f968e8e3e33440161f253fd1864bf9b4",
+      "examples/word/word-u-2x2-c3-order.spec.json": "8cd565c94a3a3ea64ecafb2d61b8b91ae0f3b393ed0e9222316f611da35b1cc6",
+      "examples/word/word-u-2x2-c3-partial.spec.json": "baaba471b9942094418b66828e43cc9ca6c68aeeb6a4da34c128f41499295cda",
+      "examples/word/word-u-2x2-c4-full.spec.json": "d71de28baf702ce6079b7ae7a7deea345c6a967578768a218167ce516d537c4e",
+      "examples/word/word-u-2x2-c4-order.spec.json": "42e571e7304fbdd71a4b83dca642c7cfca1974aa85d388fb909a0900857340c1",
+      "examples/word/word-u-2x2-c4-partial.spec.json": "7134a601bcf7177bd99593590ab3c654df52e7d70561131936b82a3b215b4303",
+      "examples/word/word-u-2x2-c5-full.spec.json": "066d9150b799dd16a1adc7adef7f7b02acfa187e3edc56534a3b2e7bbd7123c0",
+      "examples/word/word-u-2x2-c5-order.spec.json": "139a19e32c54c694097086b7970b4e95a1e780a39f202f9623d46c39726c8d14",
+      "examples/word/word-u-2x2-c5-partial.spec.json": "b665bc41f1ff3ffc38d88d5e64b87c65f93c80b5668162cbdf6a77ae0f58c3dc",
+      "examples/word/word-u-2x3-full.spec.json": "d18dfc8db71cedd1e1fb101dd3314528ada9a82a3934f0f0f598380b73ce1ecd",
+      "examples/word/word-u-2x3-order.spec.json": "a7c2122e23aa9b99ca0a16f2cd06c372ae4393f454572157b3e4e2ffe6875188",
+      "examples/word/word-u-2x3-partial.spec.json": "ef9051ebd4eb0193c68ab93eac9dfda39669f1ea078239edfc7dce4ffe59ee0a"
+    }
+  },
+  "contract": {
+    "contract_sha256": "4aa8e6b7d7e90ed77652e200adce7db706d47ab7bf0a724b1c6152bc128659ef",
+    "contract_version": 1,
+    "file_type_count": 16,
+    "file_types": [
+      {
+        "canonical": "json.dumps(obj, sort_keys=True, separators=(',', ':'))",
+        "consumer": [
+          "search/run_with_lean.py",
+          "search/prepare_lean.py",
+          "search/run_search.py"
+        ],
+        "current_version": 1,
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SemanticFaultMatrixTest::test_wrong_signedness_changes_identity",
+            "tests/differential/test_contract_faults.py::SemanticFaultMatrixTest::test_fixed_bit_flip_changes_identity",
+            "tests/differential/test_contract_faults.py::SemanticFaultMatrixTest::test_addend_pi_move_changes_identity"
+          ],
+          "positive": [
+            "tests/test_input_spec.py",
+            "tests/test_spec_identity.py"
+          ],
+          "validator": "tests/schema/validator.py:validate_input_spec"
+        },
+        "id": "input-spec",
+        "identity": [
+          "spec_sha256"
+        ],
+        "kind": "spec",
+        "producer": "search/input_spec.py:InputSpec.obj",
+        "schema": "input-spec.schema.json",
+        "schema_sha256": "d9ca1ecbb7113958e7b9f0ef66a928869b49c924a96bd1ea39a8e991a6f08ac9",
+        "strict_loader": true,
+        "version_field": "spec_version"
+      },
+      {
+        "canonical": "json.dumps(obj, sort_keys=True, separators=(',', ':'))",
+        "consumer": [
+          "search/run_word.py",
+          "search/emit_word_aggregate.py"
+        ],
+        "current_version": 1,
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_unknown_word_version"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_report_accepts_bijection"
+          ],
+          "validator": "tests/schema/validator.py:validate_word_spec"
+        },
+        "id": "word-spec",
+        "identity": [
+          "word_sha256"
+        ],
+        "kind": "spec",
+        "producer": "search/word_spec.py:WordSpec.obj",
+        "schema": "word-spec.schema.json",
+        "schema_sha256": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9",
+        "strict_loader": true,
+        "version_field": "word_version"
+      },
+      {
+        "canonical": "json.dumps(obj, sort_keys=True, separators=(',', ':'))",
+        "consumer": [
+          "search/run_with_lean.py",
+          "search/prepare_lean_assumed.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::AssumedSpecOrderTest::test_out_of_order_picks_rejected"
+          ],
+          "positive": [
+            "tests/test_signed_assumed_mac.py"
+          ],
+          "validator": "tests/schema/validator.py:validate_assumed_spec"
+        },
+        "id": "assumed-spec",
+        "identity": [
+          "assumption_sha256"
+        ],
+        "kind": "spec",
+        "producer": "search/assumed_spec.py:AssumedSpec.obj",
+        "schema": "assumed-spec.schema.json",
+        "schema_sha256": "a71604c6311eb3167a618aac82fc85acd20526aaef0614d41d1970727124f180",
+        "strict_loader": true,
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/prepare_lean.py",
+          "search/run_with_lean.py",
+          "search/emit_weighted_chain.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_frontier_summary_identity_tamper",
+            "tests/schema/test_f2_bindings.py::FrontierLegacyBindingTest::test_legacy_unknown_spec_version_is_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py::test_unsigned_search_artifacts"
+          ],
+          "validator": "tests/schema/validator.py:validate_frontier_summary"
+        },
+        "id": "frontier-summary",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "artifact",
+        "legacy_profiles": [
+          "legacy_unsigned_summary"
+        ],
+        "producer": "search/run_raw_frontier.py",
+        "schema": "frontier-summary.schema.json",
+        "schema_sha256": "34172e41f5da8dac224d6a32ef980a1a235c7172be218f84b066c81935700220",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/run_search.py",
+          "search/emit_terminal_bound.py",
+          "search/prepare_lean.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_weighted_frontier_bad_column_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py"
+          ],
+          "validator": "tests/schema/validator.py:validate_weighted_frontiers"
+        },
+        "id": "weighted-frontiers",
+        "identity": [],
+        "kind": "artifact",
+        "producer": "search/run_raw_frontier.py",
+        "schema": "weighted-frontiers.schema.json",
+        "schema_sha256": "f7816e571bb0d33b90615c598b6e944e063b736cf5cde25ced8a89fa56013654",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/emit_booth_math.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::RowAliasesGeometryTest::test_empty_row_set_with_required_rows_is_rejected",
+            "tests/schema/test_f2_bindings.py::RowAliasesGeometryTest::test_out_of_geometry_row_is_rejected_for_every_model",
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_row_aliases_renumbering_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::RowAliasesGeometryTest::test_low_bit_one_row_sparse_subset_is_accepted",
+            "tests/schema/test_f2_bindings.py::RowAliasesGeometryTest::test_literal_reference_sign_is_accepted"
+          ],
+          "validator": "tests/schema/validator.py:validate_row_aliases"
+        },
+        "id": "row-aliases",
+        "identity": [],
+        "kind": "artifact",
+        "producer": "search/prepare_lean.py",
+        "schema": "row-aliases.schema.json",
+        "schema_sha256": "b935f260f56b7927c41fbddbd2aa9afdf48191ee758aa7f09ea5a108e55c149a",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/receipt_route.py",
+          "search/prepare_lean.py",
+          "search/check_terminal.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_carry_index_without_qualification_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py::test_unsigned_search_artifacts"
+          ],
+          "validator": "tests/schema/validator.py:validate_carry_index"
+        },
+        "id": "carry-index",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "artifact",
+        "legacy_profiles": [
+          "legacy_receipt_without_identity"
+        ],
+        "producer": "search/carry_edges.py",
+        "schema": "carry-index.schema.json",
+        "schema_sha256": "97e3de5c079241d7a8babb2c04bfb2cc09304512529237eca7eea3ad43528759",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/carry_edges.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_artifacts.py"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py::test_unsigned_search_artifacts"
+          ],
+          "validator": "tests/schema/validator.py:validate_candidate_roster"
+        },
+        "id": "candidate-roster",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "artifact",
+        "producer": "search/run_carry_discovery.py",
+        "schema": "candidate-roster.schema.json",
+        "schema_sha256": "752613b7a35bc065a6d49c13d2ac552e568b68559982c1ffd29a05203640df1a",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/emit_screened_lrat.py",
+          "search/prepare_lean.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SyntheticFaults::test_edge_receipt_direction"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py::test_unsigned_search_artifacts"
+          ],
+          "validator": "tests/schema/validator.py:validate_edge_receipt"
+        },
+        "id": "edge-receipt",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "receipt",
+        "legacy_profiles": [
+          "legacy_receipt_without_identity"
+        ],
+        "producer": "search/carry_edges.py",
+        "schema": "edge-receipt.schema.json",
+        "schema_sha256": "87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/emit_terminal_bound.py",
+          "search/receipt_route.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_terminal_receipt_bit_mapping_and_root"
+          ],
+          "positive": [
+            "tests/schema/test_artifacts.py::test_terminal_receipt_reconstructs_root_relation"
+          ],
+          "validator": "tests/schema/validator.py:validate_terminal_receipt"
+        },
+        "id": "terminal-receipt",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "receipt",
+        "legacy_profiles": [
+          "legacy_receipt_without_identity"
+        ],
+        "producer": "search/check_terminal.py",
+        "schema": "terminal-receipt.schema.json",
+        "schema_sha256": "8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab",
+        "semantic": [
+          "terminal.cut_plus_window_equals_bit_plus_one",
+          "root_parity_relation"
+        ],
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/prepare_lean_assumed.py",
+          "search/emit_cofactor_transfer.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::TransferBindingTest::test_assumption_hash_tamper_rejected",
+            "tests/schema/test_f2_bindings.py::TransferGoodChainTest::test_forged_chain_is_rejected",
+            "tests/differential/test_contract_faults.py::SyntheticFaults::test_transfer_receipt_root_relation"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::TransferBindingTest::test_consistent_transfer_is_accepted",
+            "tests/schema/test_f2_bindings.py::TransferGoodChainTest::test_producer_reversed_chain_is_accepted"
+          ],
+          "validator": "tests/schema/validator.py:validate_transfer_receipt"
+        },
+        "id": "transfer-receipt",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version",
+          "assumption_sha256",
+          "cofactor_sha256"
+        ],
+        "kind": "receipt",
+        "producer": "search/transfer_check.py",
+        "schema": "transfer-receipt.schema.json",
+        "schema_sha256": "fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9",
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/lean_build_graph.py (driver)",
+          "search/run_with_lean.py",
+          "search/emit_word_aggregate.py"
+        ],
+        "current_version": 1,
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::ManifestBindingTest::test_spec_hash_is_recomputed",
+            "tests/schema/test_f2_bindings.py::ManifestIdentityRequiredTest::test_identity_cannot_be_deleted_field_by_field_or_wholly",
+            "tests/differential/test_contract_faults.py::SyntheticFaults::test_build_manifest_and_audit_index"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::ManifestBindingTest::test_consistent_manifest_is_accepted"
+          ],
+          "validator": "tests/schema/validator.py:validate_build_manifest"
+        },
+        "id": "build-manifest",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "manifest",
+        "producer": "search/prepare_lean.py:main",
+        "schema": "build-manifest.schema.json",
+        "schema_sha256": "b184b6f2daae2fbf9ac3a2bc845f710f0840db30c0dd20bf2700eeb8dc1cf4da",
+        "semantic": [
+          "entry_inside_roots",
+          "audit_theorem_namespace_matches_entry"
+        ],
+        "version_field": "spec_version"
+      },
+      {
+        "consumer": [
+          "search/run_with_lean.py",
+          "search/run_word.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::AuditIndexBindingTest::test_unapproved_axiom_is_rejected",
+            "tests/schema/test_f2_bindings.py::AuditIndexBindingTest::test_replaced_policy_sha256_is_rejected",
+            "tests/schema/test_f2_bindings.py::LeanAxiomPolicyTest::test_hand_written_axiom_fails_the_audit"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::AuditIndexBindingTest::test_consistent_index_is_accepted"
+          ],
+          "validator": "tests/schema/validator.py:validate_audit_index"
+        },
+        "id": "audit-index",
+        "identity": [
+          "entry"
+        ],
+        "kind": "manifest",
+        "producer": "search/lean_build_graph.py:main",
+        "schema": "audit-index.schema.json",
+        "schema_sha256": "8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97",
+        "semantic": [
+          "independent_audit_requires_entry_and_audit_pass"
+        ],
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "tests/regression.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_duplicate_bit_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_report_accepts_bijection"
+          ],
+          "validator": "tests/schema/validator.py:validate_word_report"
+        },
+        "id": "word-report",
+        "identity": [
+          "raw_sha256",
+          "word_sha256"
+        ],
+        "kind": "report",
+        "producer": "search/run_word.py:main",
+        "schema": "word-report.schema.json",
+        "schema_sha256": "ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6",
+        "semantic": [
+          "budget_readback",
+          "per_bit_identity_matches_word_spec"
+        ],
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "search/run_word.py"
+        ],
+        "current_version": "unversioned",
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_aggregate_output_index_and_theorem_rejected",
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_aggregate_per_bit_identity_is_required"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::WordMappingTest::test_aggregate_accepts_consistent"
+          ],
+          "validator": "tests/schema/validator.py:validate_word_aggregate_manifest"
+        },
+        "id": "word-aggregate-manifest",
+        "identity": [
+          "raw_sha256",
+          "word_sha256"
+        ],
+        "kind": "manifest",
+        "producer": "search/emit_word_aggregate.py:main",
+        "schema": "word-aggregate-manifest.schema.json",
+        "schema_sha256": "6b7ee4eb06053a771ffb942d32accca345eaa4abc33903b1a07ff86817f038bc",
+        "semantic": [
+          "per_bit_spec_sha256_matches_word_spec",
+          "bijection_for_word_claim"
+        ],
+        "version_field": null
+      },
+      {
+        "consumer": [
+          "tests/regression.py",
+          "tests/test_differential_faults.py"
+        ],
+        "current_version": 1,
+        "examples": {
+          "negative": [
+            "tests/schema/test_f2_bindings.py::StatusBindingTest::test_incomplete_identity_is_rejected",
+            "tests/schema/test_f2_bindings.py::StatusBindingTest::test_unknown_spec_version_is_rejected",
+            "tests/differential/test_contract_faults.py::SearchArtifactFaults::test_status_cert_mode_inconsistency_rejected"
+          ],
+          "positive": [
+            "tests/schema/test_f2_bindings.py::StatusBindingTest::test_consistent_status_is_accepted"
+          ],
+          "validator": "tests/schema/validator.py:validate_status"
+        },
+        "id": "status",
+        "identity": [
+          "raw_sha256",
+          "spec_sha256",
+          "spec_version"
+        ],
+        "kind": "report",
+        "producer": "search/run_with_lean.py:main",
+        "schema": "status.schema.json",
+        "schema_sha256": "0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f",
+        "semantic": [
+          "cert_mode_lrat_requires_audit",
+          "identity_recomputed_from_spec"
+        ],
+        "version_field": "spec_version"
+      }
+    ]
+  },
+  "f2_hashes": [
+    {
+      "actual": "4aa8e6b7d7e90ed77652e200adce7db706d47ab7bf0a724b1c6152bc128659ef",
+      "expected": "4aa8e6b7d7e90ed77652e200adce7db706d47ab7bf0a724b1c6152bc128659ef",
+      "match": true,
+      "path": "schemas/contract-v1.json",
+      "token": "contract-v1.json"
+    },
+    {
+      "actual": "d9ca1ecbb7113958e7b9f0ef66a928869b49c924a96bd1ea39a8e991a6f08ac9",
+      "expected": "d9ca1ecbb7113958e7b9f0ef66a928869b49c924a96bd1ea39a8e991a6f08ac9",
+      "match": true,
+      "path": "schemas/input-spec.schema.json",
+      "token": "input-spec.schema.json"
+    },
+    {
+      "actual": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9",
+      "expected": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9",
+      "match": true,
+      "path": "schemas/word-spec.schema.json",
+      "token": "word-spec.schema.json"
+    },
+    {
+      "actual": "a71604c6311eb3167a618aac82fc85acd20526aaef0614d41d1970727124f180",
+      "expected": "a71604c6311eb3167a618aac82fc85acd20526aaef0614d41d1970727124f180",
+      "match": true,
+      "path": "schemas/assumed-spec.schema.json",
+      "token": "assumed-spec.schema.json"
+    },
+    {
+      "actual": "34172e41f5da8dac224d6a32ef980a1a235c7172be218f84b066c81935700220",
+      "expected": "34172e41f5da8dac224d6a32ef980a1a235c7172be218f84b066c81935700220",
+      "match": true,
+      "path": "schemas/frontier-summary.schema.json",
+      "token": "frontier-summary.schema.json"
+    },
+    {
+      "actual": "f7816e571bb0d33b90615c598b6e944e063b736cf5cde25ced8a89fa56013654",
+      "expected": "f7816e571bb0d33b90615c598b6e944e063b736cf5cde25ced8a89fa56013654",
+      "match": true,
+      "path": "schemas/weighted-frontiers.schema.json",
+      "token": "weighted-frontiers.schema.json"
+    },
+    {
+      "actual": "b935f260f56b7927c41fbddbd2aa9afdf48191ee758aa7f09ea5a108e55c149a",
+      "expected": "b935f260f56b7927c41fbddbd2aa9afdf48191ee758aa7f09ea5a108e55c149a",
+      "match": true,
+      "path": "schemas/row-aliases.schema.json",
+      "token": "row-aliases.schema.json"
+    },
+    {
+      "actual": "97e3de5c079241d7a8babb2c04bfb2cc09304512529237eca7eea3ad43528759",
+      "expected": "97e3de5c079241d7a8babb2c04bfb2cc09304512529237eca7eea3ad43528759",
+      "match": true,
+      "path": "schemas/carry-index.schema.json",
+      "token": "carry-index.schema.json"
+    },
+    {
+      "actual": "752613b7a35bc065a6d49c13d2ac552e568b68559982c1ffd29a05203640df1a",
+      "expected": "752613b7a35bc065a6d49c13d2ac552e568b68559982c1ffd29a05203640df1a",
+      "match": true,
+      "path": "schemas/candidate-roster.schema.json",
+      "token": "candidate-roster.schema.json"
+    },
+    {
+      "actual": "87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899",
+      "expected": "87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899",
+      "match": true,
+      "path": "schemas/edge-receipt.schema.json",
+      "token": "edge-receipt.schema.json"
+    },
+    {
+      "actual": "8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab",
+      "expected": "8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab",
+      "match": true,
+      "path": "schemas/terminal-receipt.schema.json",
+      "token": "terminal-receipt.schema.json"
+    },
+    {
+      "actual": "fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9",
+      "expected": "fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9",
+      "match": true,
+      "path": "schemas/transfer-receipt.schema.json",
+      "token": "transfer-receipt.schema.json"
+    },
+    {
+      "actual": "b184b6f2daae2fbf9ac3a2bc845f710f0840db30c0dd20bf2700eeb8dc1cf4da",
+      "expected": "b184b6f2daae2fbf9ac3a2bc845f710f0840db30c0dd20bf2700eeb8dc1cf4da",
+      "match": true,
+      "path": "schemas/build-manifest.schema.json",
+      "token": "build-manifest.schema.json"
+    },
+    {
+      "actual": "8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97",
+      "expected": "8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97",
+      "match": true,
+      "path": "schemas/audit-index.schema.json",
+      "token": "audit-index.schema.json"
+    },
+    {
+      "actual": "ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6",
+      "expected": "ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6",
+      "match": true,
+      "path": "schemas/word-report.schema.json",
+      "token": "word-report.schema.json"
+    },
+    {
+      "actual": "6b7ee4eb06053a771ffb942d32accca345eaa4abc33903b1a07ff86817f038bc",
+      "expected": "6b7ee4eb06053a771ffb942d32accca345eaa4abc33903b1a07ff86817f038bc",
+      "match": true,
+      "path": "schemas/word-aggregate-manifest.schema.json",
+      "token": "word-aggregate-manifest.schema.json"
+    },
+    {
+      "actual": "0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f",
+      "expected": "0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f",
+      "match": true,
+      "path": "schemas/status.schema.json",
+      "token": "status.schema.json"
+    },
+    {
+      "actual": "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81",
+      "expected": "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81",
+      "match": true,
+      "path": "schemas/axiom-policy.json",
+      "token": "axiom-policy.json"
+    },
+    {
+      "actual": "c9df517abf915814d96518c54fcf9d80ad4183b5f554fe2cc289cd899a9be9f0",
+      "expected": "c9df517abf915814d96518c54fcf9d80ad4183b5f554fe2cc289cd899a9be9f0",
+      "match": true,
+      "path": "tests/schema/validator.py",
+      "token": "tests/schema/validator.py"
+    },
+    {
+      "actual": "f2f6768672f382c35b9c51c968e28fd490dda5cc307adadb8937ac3905ff97fb",
+      "expected": "f2f6768672f382c35b9c51c968e28fd490dda5cc307adadb8937ac3905ff97fb",
+      "match": true,
+      "path": "tests/schema/test_f2_bindings.py",
+      "token": "tests/schema/test_f2_bindings.py"
+    },
+    {
+      "actual": "e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5",
+      "expected": "e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5",
+      "match": true,
+      "path": "search/lean_build_graph.py",
+      "token": "search/lean_build_graph.py"
+    },
+    {
+      "actual": "5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1",
+      "expected": "5a38d33ccc4968e45a3b476405aecd0b4ace9f1326f0bb369e5deb35838154e1",
+      "match": true,
+      "path": "tests/differential/test_contract_faults.py",
+      "token": "tests/differential/test_contract_faults.py"
+    },
+    {
+      "actual": "dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1",
+      "expected": "dbf82e3ebb4ec946a38de6d919f9768fb175f8280cddbc39945fc9492056cdf1",
+      "match": true,
+      "path": "tests/schema/golden/aiger_cases.json",
+      "token": "tests/schema/golden/aiger_cases.json"
+    },
+    {
+      "actual": "3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3",
+      "expected": "3997f9ec66f86464b8c4816c113db51a4848bad29370cc932831422086a810a3",
+      "match": true,
+      "path": "tests/schema/golden/affine_linear.json",
+      "token": "tests/schema/golden/affine_linear.json"
+    },
+    {
+      "actual": "235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c",
+      "expected": "235020b605ccf807cdba9a6bc60c5a67826b5d1b070a0613beb3a29e51d7c12c",
+      "match": true,
+      "path": "tests/schema/golden/affine_rules.jsonl",
+      "token": "tests/schema/golden/affine_rules.jsonl"
+    },
+    {
+      "actual": "190ca5d5306ba0f19ad8aa0202a908c8e5ce47af86819302a3218c8da7196437",
+      "expected": "190ca5d5306ba0f19ad8aa0202a908c8e5ce47af86819302a3218c8da7196437",
+      "match": true,
+      "path": "tests/schema/golden/legacy_fixtures.json",
+      "token": "tests/schema/golden/legacy_fixtures.json"
+    },
+    {
+      "actual": "c1a8373615c2f399f026e82f052a36a5d764e2ca9839043141054dea5af1b367",
+      "expected": "c1a8373615c2f399f026e82f052a36a5d764e2ca9839043141054dea5af1b367",
+      "match": true,
+      "path": "tests/schema/golden/python_cpp_diff.json",
+      "token": "tests/schema/golden/python_cpp_diff.json"
+    }
+  ],
+  "f2_summary": {
+    "count": 27,
+    "matching": 27,
+    "mismatched": []
+  },
+  "generated_by": "scripts/freeze_inputs.py",
+  "runners": {
+    "scripts/freeze_inputs.py": "25ce265018ef3a95c4082efb0f96c54fea98a9c17f44897624cd9ebcb43436f8",
+    "search/assumed_spec.py": "d7a5dca4af96acd0a114f400c7129ef773307208bbd24cbdd6b2376e10448bdc",
+    "search/emit_word_aggregate.py": "4ee8df01d074af04d0e231c359531018704269bb69749a0adb52db3c4b984175",
+    "search/input_spec.py": "7ff97f2e7debd9183bde9924abf722c0303d7da975e11c5b2fcf9f89a8d4e841",
+    "search/lean_build_graph.py": "e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5",
+    "search/prepare_lean.py": "0294546fb8cc0ae6dffd1001eecb3a2b699a201fc05321424b7362e5798edb0d",
+    "search/prepare_lean_assumed.py": "6c56d697de9f45cf15856d76d24c15c8e26c78623a3e8cd6e3a2eec121a3cd4d",
+    "search/run_search.py": "998cf95469ebe0c2b77495496c9214f3a515cf2f0f5d4819c1866c37d97106a1",
+    "search/run_with_lean.py": "96a3f7fa140c0ab167a15fa172986e4c9d4063341674308df86bef0892e952e4",
+    "search/run_word.py": "11ba8d3c8e5ff04d94220012d76129f90a17a2e975875e00fba684c20286267a",
+    "search/word_spec.py": "54fa73d1629e7964ad3f47456197a78d1acf8c43daf45e38488278e5655c6628",
+    "tests/regression.py": "d90a617d32db2668a1b192ee9e5eeb08479bc703fa61e9cc2d4643dbb2ae9daf",
+    "tests/schema/validator.py": "c9df517abf915814d96518c54fcf9d80ad4183b5f554fe2cc289cd899a9be9f0"
+  },
+  "schemas": {
+    "schemas/assumed-spec.schema.json": "a71604c6311eb3167a618aac82fc85acd20526aaef0614d41d1970727124f180",
+    "schemas/audit-index.schema.json": "8828f3f491a81fad016a6d4badbb15c6f36bf45ac2ec7c15dcd554b0f9615f97",
+    "schemas/axiom-policy.json": "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81",
+    "schemas/build-manifest.schema.json": "b184b6f2daae2fbf9ac3a2bc845f710f0840db30c0dd20bf2700eeb8dc1cf4da",
+    "schemas/candidate-roster.schema.json": "752613b7a35bc065a6d49c13d2ac552e568b68559982c1ffd29a05203640df1a",
+    "schemas/carry-index.schema.json": "97e3de5c079241d7a8babb2c04bfb2cc09304512529237eca7eea3ad43528759",
+    "schemas/contract-v1.json": "4aa8e6b7d7e90ed77652e200adce7db706d47ab7bf0a724b1c6152bc128659ef",
+    "schemas/edge-receipt.schema.json": "87dbbe6b22ad7789d13bea58037f1f14cc1d8ff360e120e1b2bbc4d8f9d9b899",
+    "schemas/frontier-summary.schema.json": "34172e41f5da8dac224d6a32ef980a1a235c7172be218f84b066c81935700220",
+    "schemas/input-spec.schema.json": "d9ca1ecbb7113958e7b9f0ef66a928869b49c924a96bd1ea39a8e991a6f08ac9",
+    "schemas/row-aliases.schema.json": "b935f260f56b7927c41fbddbd2aa9afdf48191ee758aa7f09ea5a108e55c149a",
+    "schemas/status.schema.json": "0c6ef38d8ff1b002444f0f92041ba6d08d0ef01ffb4bff00d902a86981431f4f",
+    "schemas/terminal-receipt.schema.json": "8dd82fc82b80a9a55bd9c5df3f4a23619cd41c42ffc52034a411c703de4369ab",
+    "schemas/transfer-receipt.schema.json": "fc542f8bb43ccb51c02ce22639a550dcab9a198bacad81ed17284f03f3b0c2b9",
+    "schemas/weighted-frontiers.schema.json": "f7816e571bb0d33b90615c598b6e944e063b736cf5cde25ced8a89fa56013654",
+    "schemas/word-aggregate-manifest.schema.json": "6b7ee4eb06053a771ffb942d32accca345eaa4abc33903b1a07ff86817f038bc",
+    "schemas/word-report.schema.json": "ba47f76393c34557bcaef9b66272bdd6f04e149c2d81ce8ec15f3f411b9799d6",
+    "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
+  },
+  "source": {
+    "branch": "guangchenli/m5-p0",
+    "source_sha": "b82cef4804b6eeee39324b0f630ad3c7a7346d2a"
+  },
+  "toolchain": {
+    "cadical": {
+      "path": "/usr/bin/cadical",
+      "version": "2.1.3"
+    },
+    "foundation_built": false,
+    "lean": {
+      "path": "/usr/bin/lean",
+      "version": "Lean (version 4.31.0, x86_64-unknown-linux-gnu, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)"
+    },
+    "pacsat_built": false,
+    "python": "3.14.4"
+  },
+  "version": 1
+}

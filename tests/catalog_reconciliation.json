@@ -1,0 +1,386 @@
+{
+  "base_sha": "09d917d",
+  "catalog": "tests/regression_cases.json",
+  "counts": {
+    "fail_to_pass": 17,
+    "pass_to_fail": 1,
+    "word_u_model_pin": 12
+  },
+  "entries": [
+    {
+      "changes": {
+        "expected": {
+          "new": "fail",
+          "old": "pass"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 8 (2026-12-21 maintainer decision)",
+      "group": "pass_to_fail",
+      "id": "radix4-area-high:po0",
+      "reason": "The full-tier search no longer closes within the frozen 1200 s budget; expected is lowered from pass to fail with a TODO. The maintainer decision keeps the registered fail (budget-wart, not a code regression)."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "radix8_mux-area-high:po0",
+      "reason": "The stale exclusions note (\"radix4_mux/radix8_mux *-high expected fail in M3\") must not filter the real catalog; the actual closed case flips to pass."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-BP-AR-BL:po30",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-BP-CT-BK:po16",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-BP-CT-BK:po30",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-BP-CT-BK:po31",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-AR-BL:po16",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-AR-BL:po30",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-AR-BL:po31",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-WT-CL:po16",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-WT-CL:po30",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_16bit-SP-WT-CL:po31",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_32bit-BP-AR-BL:po32",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_32bit-BP-AR-BL:po62",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_32bit-BP-AR-BL:po63",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-bms_signed_multipliers_32bit-SP-AR-BL:po32",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-genmul_4x4_signed:po5",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "expected": {
+          "new": "pass",
+          "old": "fail"
+        }
+      },
+      "evidence": "commit 4529a95; M5-plan section 1 (G6/G8 rerun) and section 3 P0 item 2",
+      "group": "fail_to_pass",
+      "id": "signed-genmul_4x4_signed:po6",
+      "reason": "Improved signed BP/SP and genmul closure: exact-terminal carry search now closes these previously-failing high bits."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c3-full",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c3-order",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c3-partial",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c4-full",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c4-order",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c4-partial",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c5-full",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c5-order",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x2-c5-partial",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x3-full",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x3-order",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    },
+    {
+      "changes": {
+        "model": {
+          "new": "simple",
+          "old": "auto"
+        }
+      },
+      "evidence": "commit 6ee699e; M5-plan section 3 P0 item 2",
+      "group": "word_u_model_pin",
+      "id": "word-u-2x3-partial",
+      "reason": "W17 uniform-model constraint: the whole-word aggregate refuses cross-model aggregation, so every word-u case is pinned to a single search model (auto -> simple). Only the configuration changes; the expected outcome stays pass."
+    }
+  ],
+  "generated_by": "scripts/build_reconciliation.py",
+  "head_sha": "4529a95",
+  "note": "The maintainer G6/G8 rerun reported 27 drifted IDs. This table covers every effective catalog change introduced by the two commits: the 12 word-u model pins (9 W17-triggered + 3 additional word-u-2x3 pins), the 17 fail->pass cases (radix8_mux plus 16 signed) and the single radix4-area-high:po0 pass->fail. The 27 reported drifts are the 9 W17-triggered word-u pins plus the 17 fail->pass plus radix4.",
+  "source_commits": [
+    {
+      "sha": "6ee699e",
+      "summary": "pin word-u whole-word cases to model=simple"
+    },
+    {
+      "sha": "4529a95",
+      "summary": "17 cases fail->pass; radix4-area-high:po0 -> fail"
+    }
+  ],
+  "total": 30,
+  "version": 1
+}
