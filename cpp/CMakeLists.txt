@@ -1,0 +1,78 @@
+include(GNUInstallDirs)
+
+# The AffinityEngine static library target.  The installed target is
+# AffinityEngine::affinity_engine, built position independent so it can be
+# linked into a shared object (M5 P1.3/P5).
+add_library(affinity_engine STATIC
+    src/aig.cpp
+    src/affine.cpp
+    src/bitvec.cpp
+    src/engine.cpp
+    src/io.cpp
+    src/json.cpp
+    src/sha256.cpp
+    src/spec.cpp)
+add_library(AffinityEngine::affinity_engine ALIAS affinity_engine)
+
+set_target_properties(affinity_engine PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    OUTPUT_NAME affinity_engine
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+
+target_compile_features(affinity_engine PUBLIC cxx_std_20)
+target_include_directories(affinity_engine PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+
+find_package(Threads REQUIRED)
+# GMP/GMPXX are declared link dependencies of the exported target (M5 P1.2).
+target_link_libraries(affinity_engine PUBLIC gmpxx gmp Threads::Threads)
+
+if(AFFINITY_ENGINE_BUILD_TOOLS)
+    # Thin CLI: the affine extractor the Python search still drives.  main() is
+    # built separately and never enters the static library (P1.3).
+    add_executable(affinity-extract "${CMAKE_CURRENT_SOURCE_DIR}/../search/affine_extract.cpp")
+    target_link_libraries(affinity-extract PRIVATE affinity_engine)
+    set_target_properties(affinity-extract PROPERTIES OUTPUT_NAME affinity-extract)
+
+    # M5 P1.4 call sample: depends on the public header only.
+    add_executable(affinity-minimal-consumer examples/minimal_consumer.cpp)
+    target_link_libraries(affinity-minimal-consumer PRIVATE affinity_engine)
+endif()
+
+if(AFFINITY_ENGINE_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
+
+include(CMakePackageConfigHelpers)
+
+install(TARGETS affinity_engine
+    EXPORT AffinityEngineTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# Only the public headers are installed; detail/ is internal (M5 P1.3).
+install(FILES
+    include/affinity_engine/version.hpp
+    include/affinity_engine/types.hpp
+    include/affinity_engine/engine.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/affinity_engine)
+
+install(EXPORT AffinityEngineTargets
+    NAMESPACE AffinityEngine::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)
+
+configure_package_config_file(
+    cmake/AffinityEngineConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)

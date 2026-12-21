@@ -2,6 +2,8 @@
 /.aws/
 /.codex/
 /affine-extract
+/build/
+/CMakeCache.txt
 __pycache__/
 *.py[cod]
 .lake/
