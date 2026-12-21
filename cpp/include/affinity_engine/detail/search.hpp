@@ -191,6 +191,10 @@ struct SolverConfig {
     int hang_seconds{600};
     long long retry_mib{512};
     bool no_cert{false};
+    // When true the LRAT screen runs in-process with the project-owned C++ RUP
+    // checker (detail::emit::screen_rup_check); no Python or external helper is
+    // invoked.  checker_path is then ignored (M5 P1.2/P5).
+    bool inproc_rup{false};
 };
 [[nodiscard]] std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder,
                                      int seconds, int mib, long long conflicts = 0);

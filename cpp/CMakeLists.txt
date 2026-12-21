@@ -13,8 +13,10 @@ add_library(affinity_engine STATIC
     src/json.cpp
     src/search.cpp
     src/search_edges.cpp
+    src/run.cpp
     src/sha256.cpp
-    src/spec.cpp)
+    src/spec.cpp
+    src/workspace.cpp)
 add_library(AffinityEngine::affinity_engine ALIAS affinity_engine)
 
 set_target_properties(affinity_engine PROPERTIES
@@ -43,6 +45,12 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     add_executable(affinity-minimal-consumer examples/minimal_consumer.cpp)
     target_link_libraries(affinity-minimal-consumer PRIVATE affinity_engine)
 
+    # M5 P5 call sample: drives search / emit_proof / prove_unaudited through
+    # the public Engine (used by tests/schema/test_cpp_engine_p5.py).  Not
+    # installed; it is an adapter, not part of the SDK.
+    add_executable(affinity-engine-consumer examples/engine_consumer.cpp)
+    target_link_libraries(affinity-engine-consumer PRIVATE affinity_engine)
+
     # M5 P2 hybrid search driver: C++ carry edges + terminal over a Python
     # frontier.  Not installed; the public library stays entry-point free.
     add_executable(ae-carry tools/ae_carry.cpp)
@@ -62,20 +70,25 @@ include(CMakePackageConfigHelpers)
 
 install(TARGETS affinity_engine
     EXPORT AffinityEngineTargets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+
+# The thin CLI is part of the SDK; generation needs no Python, Lean or solver.
+install(TARGETS affinity-extract
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
 
 # Only the public headers are installed; detail/ is internal (M5 P1.3).
 install(FILES
     include/affinity_engine/version.hpp
     include/affinity_engine/types.hpp
     include/affinity_engine/engine.hpp
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/affinity_engine)
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/affinity_engine COMPONENT sdk)
 
 install(EXPORT AffinityEngineTargets
     NAMESPACE AffinityEngine::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine
+    COMPONENT sdk)
 
 configure_package_config_file(
     cmake/AffinityEngineConfig.cmake.in
@@ -88,4 +101,5 @@ write_basic_package_version_file(
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine
+    COMPONENT sdk)

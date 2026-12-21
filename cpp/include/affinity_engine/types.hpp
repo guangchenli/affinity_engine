@@ -83,11 +83,32 @@ struct Budget {
 
 // Run configuration shared by every call on one Engine.  Mutable solver state,
 // caches and temporaries are created per run, never stored on the Engine.
+//
+// Budget, concurrency, workspace, recovery and certificate mode are all passed
+// explicitly (M5 P5a): there is no process-level configuration, no working-
+// directory change and no process exit in the library.
 struct RunConfig {
     Model model{Model::Auto};
     CertMode cert_mode{CertMode::Lrat};
     Budget budget{};
+    // The per-run output directory the call owns exclusively.  The Engine
+    // creates it; a second call contending for the same path fails.
     std::filesystem::path workspace;
+    // A prepared search-input directory (frontier bundle + candidate roster).
+    // When empty the Engine looks inside ``workspace``.  This is the only input
+    // that still comes from the Python front end today (M5 P2/P4 recorded gap);
+    // the proof-generation end needs no Python.
+    std::filesystem::path inputs;
+    // Reopen a committed run and regenerate into it instead of failing when a
+    // stage already exists.
+    bool recover{false};
+    // Explicit third-party programs.  The CaDiCaL solver is passed verbatim; the
+    // LRAT screen runs in-process (project-owned C++), so checker_path is only
+    // used by the hybrid CLI for Python parity and is ignored by the Engine.
+    std::filesystem::path solver_path;
+    std::filesystem::path checker_path;
+    // Lean module prefix applied to the generated proof source ("" default).
+    std::string module_prefix;
     CancelToken cancel{};
 };
 

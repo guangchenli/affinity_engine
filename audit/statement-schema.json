@@ -1,0 +1,12 @@
+{
+  "title": "AffinityEngine independent-audit statement reconstruction",
+  "description": "Trusted, versioned template the out-of-library auditor uses to reconstruct the expected proposition from the raw AIG and the specification. It mirrors the naming of the ported proof emitters (M5 P4): the entry modulus is the `retained` theorem of the weighted-chain module. A run that renames modules (e.g. a Lean module prefix) installs a matching schema; the reconstruction itself remains the auditor's own, never read from the generated sources.",
+  "schema_version": 1,
+  "entry_namespace": "AffinityEngine.WeightedChain",
+  "theorem": "retained",
+  "front_module": "AffinityEngine.FreshRawInput",
+  "terminal_module": "AffinityEngine.RawTerminal",
+  "total": "AffinityEngine.WeightedTraceGeneric.total",
+  "input_type": "Nat → Bool",
+  "import_support": "AffinityEngine.WeightedTraceGeneric"
+}
