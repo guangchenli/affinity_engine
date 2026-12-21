@@ -9,17 +9,15 @@ fresh run that regenerates all evidence are separate acceptance criteria.**
 
 ## Stage 1: rediscover the weighted frontier
 
-From a checkout with `aiglean_core` already built:
+From a checkout, build the C++ affine extractor (it now links the AffinityEngine
+static-library sources):
 
 ```sh
-g++ -std=c++20 -O2 -I aiglean_cpp/include \
-  search/affine_extract.cpp \
-  aiglean_cpp/build-cmake/libaiglean_core.a \
-  -lgmpxx -lgmp -lcrypto -o /tmp/affinity_engine-affine-search
+scripts/build_affine.sh          # produces ./affine-extract at the repo root
 
 python3 search/run_raw_frontier.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
-  --solver /path/to/cadical --affine-extractor /tmp/affinity_engine-affine-search \
+  --solver /path/to/cadical --affine-extractor ./affine-extract \
   --out /tmp/fresh-frontier
 ```
 
@@ -70,7 +68,7 @@ the column terms is compared with the retained original output.
 ```sh
 python3 search/run_search.py INPUT.aig \
   --a-width 32 --b-width 32 --product-bit 63 --output-index 0 \
-  --solver /path/to/cadical --affine-extractor /tmp/affinity_engine-affine-search \
+  --solver /path/to/cadical --affine-extractor ./affine-extract \
   --out /tmp/search-one-command --external-only
 ```
 
