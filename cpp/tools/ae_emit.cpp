@@ -28,7 +28,13 @@ namespace {
                  "  ae-emit weighted-chain EVIDENCE OUT [--module-prefix P]\n"
                  "  ae-emit terminal-bound RESULT FRONTIER.json CNF_MODULE OUT [--module-prefix P]\n"
                  "  ae-emit frontier-bound ORIGINAL FRONTIER_DIR OUT [--module-prefix P]\n"
-                 "  ae-emit edge-composition FOLDER FRONTIER LO_MODULE HI_MODULE OUT [--module-prefix P]\n";
+                 "  ae-emit edge-composition FOLDER FRONTIER LO_MODULE HI_MODULE OUT [--module-prefix P]\n"
+                 "  ae-emit edge-bound FOLDER CNF_MODULE OUT RULES... [--bind-only] [--base-aig A] "
+                 "[--module-prefix P]\n"
+                 "  ae-emit direct-chain DIRECT_PATHS FRONTIER OUT RULES... [--module-prefix P]\n"
+                 "  ae-emit guard-selectors REFINEMENT OUT RULES... [--module-prefix P]\n"
+                 "  ae-emit guard-bridge EVIDENCE OUT [--endpoint-path NAME] "
+                 "[--frontier-module M] [--module-prefix P]\n";
     std::exit(2);
 }
 
@@ -128,6 +134,80 @@ int main(int argc, char** argv) {
             emit::emit_edge_composition(argv[2], argv[3], argv[4], argv[5], argv[6], "FreshRawInput",
                                         o.prefix);
             std::cout << argv[6] << "\n";
+            return 0;
+        }
+        if (cmd == "edge-bound" || cmd == "direct-chain") {
+            const int fixed = cmd == "edge-bound" ? 5 : 5;  // folder cnf out / paths frontier out
+            if (cmd == "edge-bound" && argc < 6) usage("edge-bound needs FOLDER CNF_MODULE OUT RULES...");
+            if (cmd == "direct-chain" && argc < 6) usage("direct-chain needs DIRECT_PATHS FRONTIER OUT RULES...");
+            std::vector<std::string> rules;
+            std::string prefix;
+            bool bind_only = false;
+            std::string base_aig;
+            for (int i = fixed; i < argc; ++i) {
+                const std::string flag = argv[i];
+                if (flag == "--bind-only") {
+                    if (cmd != "edge-bound") usage("--bind-only is edge-bound only");
+                    bind_only = true;
+                } else if (flag == "--base-aig") {
+                    if (i + 1 >= argc) usage("missing value for --base-aig");
+                    base_aig = argv[++i];
+                } else if (flag == "--module-prefix") {
+                    if (i + 1 >= argc) usage("missing value for --module-prefix");
+                    prefix = argv[++i];
+                } else if (flag.starts_with("--")) {
+                    usage("unknown flag " + flag);
+                } else {
+                    rules.push_back(flag);
+                }
+            }
+            prefix = emit::validated_prefix(prefix);
+            std::vector<fs::path> rule_paths;
+            for (const std::string& r : rules) rule_paths.emplace_back(r);
+            if (cmd == "edge-bound") {
+                std::optional<fs::path> base;
+                if (!base_aig.empty()) base = fs::path(base_aig);
+                emit::emit_edge_bound(argv[2], rule_paths, argv[3], argv[4], bind_only, base, prefix);
+            } else {
+                emit::emit_direct_chain(argv[2], argv[3], argv[4], rule_paths, prefix);
+            }
+            return 0;
+        }
+        if (cmd == "guard-selectors") {
+            if (argc < 5) usage("guard-selectors needs REFINEMENT OUT RULES...");
+            std::vector<fs::path> rules;
+            std::string prefix;
+            for (int i = 4; i < argc; ++i) {
+                const std::string flag = argv[i];
+                if (flag == "--module-prefix") {
+                    if (i + 1 >= argc) usage("missing value for --module-prefix");
+                    prefix = argv[++i];
+                } else if (flag.starts_with("--")) {
+                    usage("unknown flag " + flag);
+                } else {
+                    rules.emplace_back(flag);
+                }
+            }
+            prefix = emit::validated_prefix(prefix);
+            emit::emit_guard_selectors(argv[2], argv[3], rules, prefix);
+            return 0;
+        }
+        if (cmd == "guard-bridge") {
+            if (argc < 4) usage("guard-bridge needs EVIDENCE OUT");
+            std::string prefix, endpoint_path, frontier_module = "FreshRawInput";
+            for (int i = 4; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--module-prefix") prefix = next();
+                else if (flag == "--endpoint-path") endpoint_path = next();
+                else if (flag == "--frontier-module") frontier_module = next();
+                else usage("unknown flag " + flag);
+            }
+            prefix = emit::validated_prefix(prefix);
+            emit::emit_guard_bridge(argv[2], argv[3], endpoint_path, frontier_module, prefix);
             return 0;
         }
         usage("unknown subcommand " + cmd);

@@ -9,11 +9,13 @@ output directory) and independently compiles the C++-generated sub-chain.
 
 The four named cases of the plan are enumerated so the report records, for every
 ``search x generation`` combination, whether it ran and where it diverged.  The
-C++ generation backend currently covers the 4.1/4.2 branches (screen_rup,
+C++ generation backend covers the 4.1/4.2 branches (screen_rup,
 emit_screened_lrat, emit_frontier_bound, emit_weighted_chain,
-emit_terminal_bound, emit_edge_composition); the remaining rows (4.3 edge
-bounds, 4.4 guard/bridge, 4.5 row/booth/math-join, 4.6 cofactor/word) are
-reported as deferred with their blocking row instead of being silently skipped.
+emit_terminal_bound, emit_edge_composition), the 4.3 edge bounds
+(emit_edge_bound / emit_direct_chain) and the 4.4 guard selectors / bridge
+(emit_guard_selectors / emit_guard_bridge); the remaining rows (4.5
+row/booth/math-join, 4.6 cofactor/word) are reported as deferred with their
+blocking row instead of being silently skipped.
 
 Usage:
     PAC_SAT_LEAN_DIR=... LEAN=/usr/bin/lean \
@@ -30,6 +32,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / 'search'))
 
+from emit_screened_lrat import leaf_name  # noqa: E402
+
 CASES = {
     'irr-simple-1x1-b0': dict(
         aig='examples/unsigned_irregular_shape/simple-1x1.aig',
@@ -45,7 +49,7 @@ CASES = {
         aig='examples/unsigned_mult_partial_out/radix8-area-high.aig',
         args=['--a-width', '32', '--b-width', '32', '--product-bit', '63',
               '--output-index', '0', '--model', 'auto', '--module-prefix', 'Bit0'],
-        ported=False, blocked_by='4.4 emit_guard_bridge/emit_guard_selectors'),
+        module_prefix='Bit0', ported=True),
     'm4-signed-assumed-2x2-c2': dict(
         aig='examples/signed_mac/signed-mac-2x2-c2.aig',
         args=['--a-width', '2', '--b-width', '2', '--c-width', '2', '--product-bit', '4',
@@ -89,52 +93,123 @@ def run_reference(case, work):
     return run_dir, proc.returncode == 0, proc.stderr[-400:]
 
 
+def _moddir(out, prefix):
+    return out / Path(*prefix.split('.')) if prefix else out
+
+
 def cpp_generate(case, run_dir, work):
     """Regenerate the ported modules with ae-emit; return (out_dir, modules, audit)."""
     ae = ae_emit()
+    prefix = case.get('module_prefix', '')
     out = work / 'cpp-source'
     out.mkdir()
     evidence = run_dir / 'search'
     reference = run_dir / 'proof-source'
-    leaf = next(reference.glob('Run_*.lean')).stem
+    base = (reference / prefix) if prefix else reference
+    md = _moddir(out, prefix)
+    md.mkdir(parents=True, exist_ok=True)
+    pre = ['--module-prefix', prefix] if prefix else []
+    leaf = next(base.glob('Run_*.lean')).stem
     subprocess.run([str(ae), 'screened-lrat', str(evidence / 'terminal' / 'candidate-0'), str(out),
-                    str(reference / 'original-source.hex')], check=True, capture_output=True)
+                    str(base / 'original-source.hex'), *pre], check=True, capture_output=True)
     subprocess.run([str(ae), 'frontier-bound', str(REPO / case['aig']), str(evidence / 'frontier'),
-                    str(out / 'FreshRawInput.lean')], check=True, capture_output=True)
+                    str(md / 'FreshRawInput.lean'), *pre], check=True, capture_output=True)
+    # 4.3: the per-edge typed bounds and the composed CheckedEdge modules.
+    subprocess.run([str(ae), 'direct-chain', str(base / 'direct-paths.json'),
+                    str(evidence / 'frontier' / 'weighted-frontiers.json'), str(out),
+                    str(evidence / 'frontier' / 'affine.jsonl'),
+                    str(evidence / 'frontier' / 'affine-four.jsonl'), *pre],
+                   check=True, capture_output=True)
+    # 4.4: the guard selectors and the composed bridge, when the case has an
+    # endpoint refinement.
+    guard = []
+    idx = evidence / 'endpoint' / 'index.json'
+    if idx.exists():
+        for ep in json.loads(idx.read_text())['attempts']:
+            if ep['status'] != 'screened':
+                continue
+            refinement = evidence / 'endpoint' / ep['path']
+            subprocess.run([str(ae), 'guard-selectors', str(refinement),
+                            str(out), str(evidence / 'frontier' / 'affine.jsonl'),
+                            str(evidence / 'frontier' / 'affine-four.jsonl'), *pre],
+                           check=True, capture_output=True)
+            # The endpoint refinement bounds (prepare_lean.py generate step).
+            for rec in sorted(refinement.rglob('receipt.json')):
+                x = json.loads(rec.read_text())
+                if x.get('status') == 'rup_checked' and 'comparison' in x:
+                    nm = leaf_name(rec.parent)
+                    mod = 'Bound_' + nm[len('Run_'):]
+                    subprocess.run([str(ae), 'edge-bound', str(rec.parent), nm,
+                                    str(md / (mod + '.lean')),
+                                    str(evidence / 'frontier' / 'affine.jsonl'),
+                                    str(evidence / 'frontier' / 'affine-four.jsonl'), *pre],
+                                   check=True, capture_output=True)
+            name = 'GuardBridge_' + ep['path'].replace('-', '_')
+            subprocess.run([str(ae), 'guard-bridge', str(evidence), str(md / (name + '.lean')),
+                            '--endpoint-path', ep['path'], '--frontier-module', 'FreshRawInput', *pre],
+                           check=True, capture_output=True)
     subprocess.run([str(ae), 'terminal-bound', str(evidence / 'terminal' / 'candidate-0'),
                     str(evidence / 'frontier' / 'weighted-frontiers.json'), leaf,
-                    str(out / 'RawTerminal.lean')], check=True, capture_output=True)
-    subprocess.run([str(ae), 'weighted-chain', str(evidence), str(out / 'WeightedChain.lean')],
+                    str(md / 'RawTerminal.lean'), *pre], check=True, capture_output=True)
+    subprocess.run([str(ae), 'weighted-chain', str(evidence), str(md / 'WeightedChain.lean'), *pre],
                    check=True, capture_output=True)
-    modules = [leaf + '.lean', 'FreshRawInput.lean', 'RawTerminal.lean', 'WeightedChain.lean']
+    # Every checked receipt still needs its screened-LRAT leaf (the ``Run_*``
+    # modules the typed bounds import), exactly as prepare_lean.py enumerates them.
+    for root in (evidence / 'edges', evidence / 'endpoint'):
+        if not root.exists():
+            continue
+        for rec_path in sorted(root.rglob('receipt.json')):
+            if json.loads(rec_path.read_text()).get('status') != 'rup_checked':
+                continue
+            subprocess.run([str(ae), 'screened-lrat', str(rec_path.parent), str(out),
+                            str(base / 'original-source.hex'), *pre],
+                           check=True, capture_output=True)
+    edge_modules = sorted(p.name for p in md.glob('CheckedBound_*.lean'))
+    edge_modules += sorted(p.name for p in md.glob('CheckedEdge_*.lean'))
+    edge_modules += sorted(p.name for p in md.glob('Bound_*.lean'))
+    edge_modules += sorted(p.name for p in md.glob('Select_*.lean'))
+    edge_modules += sorted(p.name for p in md.glob('GuardBridge_*.lean'))
+    modules = [leaf + '.lean', 'FreshRawInput.lean', *edge_modules, 'RawTerminal.lean',
+               'WeightedChain.lean']
     mismatches = []
     for name in modules:
-        cpp = (out / name).read_text()
+        cpp = (md / name).read_text()
         for a, b in ((str(out), str(reference)),
-                     (str(out.parent / 'fresh-source.hex'),
-                      str(reference.parent / 'fresh-source.hex')),
-                     (str(out.parent / 'fresh-augmented.hex'),
-                      str(reference.parent / 'fresh-augmented.hex'))):
+                     (str(md / 'fresh-source.hex'), str(base / 'fresh-source.hex')),
+                     (str(md / 'fresh-augmented.hex'), str(base / 'fresh-augmented.hex'))):
             cpp = cpp.replace(a, b)
-        if cpp != (reference / name).read_text():
+        if cpp != (base / name).read_text():
             mismatches.append(name)
     audit = None
     if lean_ok():
-        env = {**os.environ, 'LEAN_PATH': f'{out}:{lean_path()}'}
         lean = os.environ.get('LEAN') or shutil.which('lean')
+        env = {**os.environ, 'LEAN_PATH': str(out) + ('' if not lean_path() else ':') + lean_path()}
         compiled = []
-        for module in (leaf, 'FreshRawInput', 'RawTerminal', 'WeightedChain'):
-            r = subprocess.run([lean, '-R', str(out), '-o', str(out / (module + '.olean')),
-                                str(out / (module + '.lean'))], env=env, capture_output=True,
+
+        def compile_one(name):
+            r = subprocess.run([lean, '-R', str(out), '-o', str(md / (name + '.olean')),
+                                str(md / (name + '.lean'))], env=env, capture_output=True,
                                text=True, timeout=600)
             if r.returncode == 0:
-                compiled.append(module)
-            elif module == 'WeightedChain':
-                # WeightedChain imports the per-edge CheckedEdge_* modules, which
-                # the C++ edge-bound emitter (4.3) does not yet produce; that is
-                # the only expected gap.
-                break
-            else:
+                compiled.append(name)
+            return r.returncode == 0
+
+        # Dependencies before dependents; the top chain last.
+        order = sorted(p.stem for p in md.glob('Run_*.lean'))
+        order += ['FreshRawInput']
+        order += [m[:-5] for m in edge_modules if 'CheckedBound_' in m]
+        order += [m[:-5] for m in edge_modules if 'CheckedEdge_' in m]
+        order += [m[:-5] for m in edge_modules if m.startswith('Bound_')]
+        order += [m[:-5] for m in edge_modules if m.startswith('Select_') and
+                  (m.endswith('_lower.lean') or m.endswith('_upper.lean'))]
+        order += [m[:-5] for m in edge_modules if m.startswith('Select_') and not
+                  (m.endswith('_lower.lean') or m.endswith('_upper.lean'))]
+        order += [m[:-5] for m in edge_modules if m.startswith('GuardBridge_')]
+        order += ['RawTerminal', 'WeightedChain']
+        for module in order:
+            if not (md / (module + '.lean')).exists():
+                continue
+            if not compile_one(module):
                 break
         audit = dict(compiled_modules=compiled)
     return out, modules, mismatches, audit
