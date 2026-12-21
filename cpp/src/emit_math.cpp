@@ -2330,5 +2330,74 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     return result;
 }
 
+// ---- prepare_lean_assumed.py ------------------------------------------------
+AssumedResult prepare_lean_assumed(const fs::path& raw, const fs::path& cofactor,
+                                   const fs::path& evidence, const fs::path& transfer_dir,
+                                   const fs::path& out, const spec::AssumedSpec& assumed,
+                                   const std::string& solver, const fs::path& support_dir,
+                                   const std::string& prefix) {
+    AssumedResult result;
+    const fs::path odir = out;
+
+    // 1. The unconditional certificate for the cofactor graph (creates ``out``).
+    prepare_lean(cofactor, evidence, out, solver, support_dir, prefix);
+    const fs::path datadir = prefixed_dir(odir, prefix);
+
+    // 2. The transfer query (its receipt comes from the Python transfer_check).
+    const fs::path orig_hex = odir / "assumed-original.hex";
+    write_file(orig_hex, hex_encode(read_file(raw)));
+    const Json receipt = parse_json(read_file(transfer_dir / "receipt.json"), true);
+    if (!receipt.find("status") || receipt.at("status").as_string() != "rup_checked")
+        throw std::runtime_error("the transfer query did not discharge; refusing to emit a "
+                                 "conditional theorem");
+    const std::string core_name = leaf_name(transfer_dir);
+    const std::string core_ns = namespace_name(core_name, prefix);
+    const std::string transfer_ns = namespace_name("Assumed", prefix);
+    auto core = emit_screened_lrat_artifact(transfer_dir, odir, orig_hex, prefix);
+    if (!core) throw std::runtime_error("the transfer core leaf is not rup_checked");
+    emit_cofactor_transfer(odir, receipt, core_name, core_ns, transfer_ns, prefix);
+
+    // 3. The conditional top: rewrite the cofactor operands onto the original ones.
+    const InputSpec base = assumed.base;
+    const long bit = static_cast<long>(base.result_bit), order = static_cast<long>(base.output_index);
+    InputSpec cof = base;
+    for (const spec::Pick& pick : assumed.picks) {
+        Operand* op = pick.name == "a" ? &cof.a : pick.name == "b" ? &cof.b : &cof.c.value();
+        op->bits[pick.bit] = BitSource::constant(pick.value);
+    }
+    const Json summary = parse_json(read_file(fs::weakly_canonical(evidence) / "frontier" / "summary.json"),
+                                    true);
+    const std::string model = summary.find("model") ? summary.at("model").as_string() : "radix8";
+    const bool swap = summary.find("swap_operands") && summary.at("swap_operands").as_bool();
+    const std::string ns = namespace_name("End2EndAssuming", prefix);
+    emit_cofactor_top(odir, order, bit, receipt.at("orig_po").as_int().get_si(),
+                      receipt.at("cof_po").as_int().get_si(), ns, transfer_ns, base, cof, model,
+                      swap, prefix);
+
+    const bool with_c = base.c.has_value();
+    const std::string assuming = with_c ? "macAssuming" : "multAssuming";
+    std::vector<std::pair<std::string, Json>> man;
+    man.emplace_back("source_sha256", Json::string(assumed.raw_sha256));
+    man.emplace_back("input_widths", Json::array({Json::integer(static_cast<long>(base.a.width)),
+                                                  Json::integer(static_cast<long>(base.b.width))}));
+    man.emplace_back("product_bit", Json::integer(bit));
+    man.emplace_back("output_index", Json::integer(order));
+    man.emplace_back("raw_sha256", Json::string(assumed.raw_sha256));
+    man.emplace_back("spec_sha256", Json::string(base.spec_sha256()));
+    man.emplace_back("spec_version", Json::integer(base.spec_version));
+    man.emplace_back("assumption_sha256", Json::string(assumed.assumption_sha256()));
+    man.emplace_back("cofactor_sha256", Json::string(assumed.cofactor_sha256));
+    man.emplace_back("entry", Json::string(dest(odir, "End2EndAssuming", prefix).string()));
+    man.emplace_back("roots", Json::array({Json::string(odir.string()),
+                                           Json::string((odir / "rows").string())}));
+    man.emplace_back("audit_theorem", Json::string(ns + "." + assuming));
+    man.emplace_back("transfer_root", Json::integer(receipt.at("root").as_int().get_si()));
+    man.emplace_back("status", Json::string("sources_generated_not_audited"));
+    result.manifest = datadir / "build-manifest.json";
+    write_file(result.manifest, Json::object(std::move(man)).canonical_dump() + "\n");
+    result.audit_theorem = ns + "." + assuming;
+    return result;
+}
+
 }  // namespace affinity_engine::detail::emit
 

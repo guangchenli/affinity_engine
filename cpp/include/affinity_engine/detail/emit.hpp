@@ -226,6 +226,21 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
                            const std::string& solver, const fs::path& support_dir,
                            const std::string& prefix = "");
 
+// ---- prepare_lean_assumed.py ------------------------------------------------
+// The scenario-B driver: assemble the unconditional cofactor certificate
+// (prepare_lean), then the transfer (emit_cofactor_transfer) and the conditional
+// top (emit_cofactor_transfer/emit_top) whose right-hand side is the *original*
+// signed value.  ``transfer_dir`` holds the Python-produced transfer receipt.
+struct AssumedResult {
+    fs::path manifest;
+    std::string audit_theorem;
+};
+AssumedResult prepare_lean_assumed(const fs::path& raw, const fs::path& cofactor,
+                                   const fs::path& evidence, const fs::path& transfer_dir,
+                                   const fs::path& out, const spec::AssumedSpec& assumed,
+                                   const std::string& solver, const fs::path& support_dir,
+                                   const std::string& prefix = "");
+
 // Reconstruct the Booth reference row geometry on ``builder`` (which must already
 // hold the augmented gates + structural canon).  Returns ``(sign, bits)`` per row.
 [[nodiscard]] std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(

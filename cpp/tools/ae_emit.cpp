@@ -49,7 +49,9 @@ namespace {
                  "  ae-emit cofactor-top OUTDIR --base-spec B --cofactor-spec C --transfer-dir D "
                  "--namespace NS --transfer-ns TNS --model M [--swap-operands] [--module-prefix P]\n"
                  "  ae-emit prepare-lean AIG EVIDENCE OUT --solver S --support-dir DIR "
-                 "[--module-prefix P]\n";
+                 "[--module-prefix P]\n"
+                 "  ae-emit prepare-lean-assumed RAW COFACTOR EVIDENCE OUT --assumption A "
+                 "--transfer-dir D --solver S --support-dir DIR [--module-prefix P]\n";
     std::exit(2);
 }
 
@@ -367,6 +369,32 @@ int main(int argc, char** argv) {
             prefix = emit::validated_prefix(prefix);
             const emit::PrepareResult r =
                 emit::prepare_lean(argv[2], argv[3], argv[4], solver, support_dir, prefix);
+            std::cout << r.manifest.string() << "\n";
+            return 0;
+        }
+        if (cmd == "prepare-lean-assumed") {
+            if (argc < 6) usage("prepare-lean-assumed needs RAW COFACTOR EVIDENCE OUT");
+            std::string assumption, transfer_dir, solver, support_dir, prefix;
+            for (int i = 6; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--assumption") assumption = next();
+                else if (flag == "--transfer-dir") transfer_dir = next();
+                else if (flag == "--solver") solver = next();
+                else if (flag == "--support-dir") support_dir = next();
+                else if (flag == "--module-prefix") prefix = next();
+                else usage("unknown flag " + flag);
+            }
+            if (assumption.empty() || transfer_dir.empty() || solver.empty() || support_dir.empty())
+                usage("prepare-lean-assumed needs --assumption --transfer-dir --solver --support-dir");
+            prefix = emit::validated_prefix(prefix);
+            const spec::AssumedSpec assumed = spec::load_assumed_spec(ae::read_file(assumption));
+            const emit::AssumedResult r =
+                emit::prepare_lean_assumed(argv[2], argv[3], argv[4], transfer_dir, argv[5], assumed,
+                                           solver, support_dir, prefix);
             std::cout << r.manifest.string() << "\n";
             return 0;
         }

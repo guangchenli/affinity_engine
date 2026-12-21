@@ -793,6 +793,22 @@ class CofactorTransferAuditTest(unittest.TestCase):
         self.assertEqual(cpp, (self.reference / (transfer_leaf + '.lean')).read_text(),
                          'transfer leaf differs (modulo output path)')
 
+    def test_whole_tree_matches_reference(self):
+        ae = ae_emit()
+        out = Path(self.tmp.name) / 'cpp-assumed-tree'
+        self._run([str(ae), 'prepare-lean-assumed',
+                   str(REPO / 'examples' / 'signed_mac' / 'signed-mac-2x2-c2.aig'),
+                   str(self.run_dir / 'cofactor' / 'cofactor.aig'), str(self.run_dir / 'search'),
+                   str(out), '--assumption', str(self.run_dir / 'cofactor' / 'assumption.json'),
+                   '--transfer-dir', str(self.reference / 'transfer'),
+                   '--solver', str(cadical()), '--support-dir', str(REPO / 'search')])
+        for ref in sorted(self.reference.rglob('*.lean')):
+            rel = ref.relative_to(self.reference)
+            if rel.name == 'AuditGenerated.lean':
+                continue
+            cpp = (out / rel).read_text().replace(str(out), str(self.reference))
+            self.assertEqual(cpp, ref.read_text(), f'{rel} differs from the reference emitter')
+
     def test_top_compiles_and_axioms_approved(self):
         if lean_toolchain() is None:
             self.skipTest('no built Lean toolchain')
