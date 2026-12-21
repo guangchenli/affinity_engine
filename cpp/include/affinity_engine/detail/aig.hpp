@@ -54,6 +54,10 @@ public:
     [[nodiscard]] unsigned input_count() const { return n_; }
     [[nodiscard]] const std::vector<Pair>& gates() const { return gates_; }
     void set_gates(std::vector<Pair> gates) { gates_ = std::move(gates); }
+    // Populate the gate list *and* the structural-hash map so newly built gates
+    // reuse this graph's numbering while fresh nodes append after it.  Mirrors
+    // the Python `b.gates = gates[:]; b.canon = {gate: 2*(n+i+1) ...}` setup.
+    void set_gates_with_canon(std::vector<Pair> gates);
 
 private:
     unsigned n_;

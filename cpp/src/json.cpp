@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace affinity_engine::detail {
@@ -9,6 +10,50 @@ namespace {
 
 [[noreturn]] void fail(const std::string& message) {
     throw std::runtime_error("json: " + message);
+}
+
+// Parse a JSON real (mantissa with an optional fraction and exponent) exactly as
+// a GMP rational; the search summary carries wall-clock floats that are never
+// read back through double.
+mpq_class parse_real(const std::string& text) {
+    std::size_t i = 0;
+    bool negative = false;
+    if (i < text.size() && text[i] == '-') { negative = true; ++i; }
+    mpz_class int_part = 0;
+    while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])))
+        int_part = int_part * 10 + (text[i++] - '0');
+    mpz_class frac = 0;
+    unsigned frac_len = 0;
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            frac = frac * 10 + (text[i++] - '0');
+            ++frac_len;
+        }
+    }
+    long exponent = 0;
+    if (i < text.size() && (text[i] == 'e' || text[i] == 'E')) {
+        ++i;
+        bool exp_negative = false;
+        if (i < text.size() && (text[i] == '+' || text[i] == '-')) {
+            exp_negative = text[i] == '-';
+            ++i;
+        }
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])))
+            exponent = exponent * 10 + (text[i++] - '0');
+        if (exp_negative) exponent = -exponent;
+    }
+    mpz_class scale;
+    mpz_ui_pow_ui(scale.get_mpz_t(), 10, frac_len);
+    mpz_class numerator = int_part * scale + frac;
+    mpq_class value(numerator, scale);
+    mpz_class exp_scale;
+    mpz_ui_pow_ui(exp_scale.get_mpz_t(), 10, static_cast<unsigned long>(std::labs(exponent)));
+    if (exponent >= 0) value *= exp_scale;
+    else value /= exp_scale;
+    value.canonicalize();
+    if (negative) value = -value;
+    return value;
 }
 
 void append_utf8(std::string& out, unsigned code) {
@@ -31,7 +76,7 @@ void append_utf8(std::string& out, unsigned code) {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : text_(text) {}
+    explicit Parser(std::string_view text, bool allow_real) : text_(text), allow_real_(allow_real) {}
 
     Json parse() {
         skip_ws();
@@ -44,6 +89,7 @@ public:
 private:
     std::string_view text_;
     std::size_t pos_{0};
+    bool allow_real_{false};
 
     void skip_ws() {
         while (pos_ < text_.size() &&
@@ -174,8 +220,21 @@ private:
             fail("invalid number");
         while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_])))
             ++pos_;
-        if (peek() == '.' || peek() == 'e' || peek() == 'E')
-            fail("integer-only JSON; fractional/exponent numbers are rejected");
+        if (peek() == '.' || peek() == 'e' || peek() == 'E') {
+            if (!allow_real_) fail("integer-only JSON; fractional/exponent numbers are rejected");
+            if (peek() == '.') {
+                ++pos_;
+                while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_])))
+                    ++pos_;
+            }
+            if (peek() == 'e' || peek() == 'E') {
+                ++pos_;
+                if (peek() == '+' || peek() == '-') ++pos_;
+                while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_])))
+                    ++pos_;
+            }
+            return Json::real(parse_real(std::string(text_.substr(start, pos_ - start))));
+        }
         mpz_class value;
         if (value.set_str(std::string(text_.substr(start, pos_ - start)), 10) != 0)
             fail("invalid integer literal");
@@ -233,6 +292,13 @@ Json Json::integer(mpz_class value) {
 
 Json Json::integer(long long value) { return integer(mpz_class(std::to_string(value))); }
 
+Json Json::real(mpq_class value) {
+    Json json;
+    json.kind_ = Kind::Real;
+    json.real_ = std::move(value);
+    return json;
+}
+
 Json Json::string(std::string value) {
     Json json;
     json.kind_ = Kind::String;
@@ -262,6 +328,11 @@ bool Json::as_bool() const {
 const mpz_class& Json::as_int() const {
     if (kind_ != Kind::Int) fail("expected an integer");
     return int_;
+}
+
+const mpq_class& Json::as_real() const {
+    if (kind_ != Kind::Real) fail("expected a real number");
+    return real_;
 }
 
 const std::string& Json::as_string() const {
@@ -300,6 +371,7 @@ std::string Json::canonical_dump() const {
         case Kind::Null: out = "null"; break;
         case Kind::Bool: out = bool_ ? "true" : "false"; break;
         case Kind::Int: out = int_.get_str(); break;
+        case Kind::Real: out = real_.get_str(); break;
         case Kind::String: dump_string(out, string_, true); break;
         case Kind::Array:
             out.push_back('[');
@@ -329,6 +401,8 @@ std::string Json::canonical_dump() const {
     return out;
 }
 
-Json parse_json(std::string_view text) { return Parser(text).parse(); }
+Json parse_json(std::string_view text, bool allow_real) {
+    return Parser(text, allow_real).parse();
+}
 
 }  // namespace affinity_engine::detail

@@ -10,6 +10,8 @@ add_library(affinity_engine STATIC
     src/engine.cpp
     src/io.cpp
     src/json.cpp
+    src/search.cpp
+    src/search_edges.cpp
     src/sha256.cpp
     src/spec.cpp)
 add_library(AffinityEngine::affinity_engine ALIAS affinity_engine)
@@ -39,6 +41,11 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # M5 P1.4 call sample: depends on the public header only.
     add_executable(affinity-minimal-consumer examples/minimal_consumer.cpp)
     target_link_libraries(affinity-minimal-consumer PRIVATE affinity_engine)
+
+    # M5 P2 hybrid search driver: C++ carry edges + terminal over a Python
+    # frontier.  Not installed; the public library stays entry-point free.
+    add_executable(ae-carry tools/ae_carry.cpp)
+    target_link_libraries(ae-carry PRIVATE affinity_engine)
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)
