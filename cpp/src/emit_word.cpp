@@ -908,6 +908,14 @@ WordAggregateResult emit_word_aggregate(const WordAggregateOptions& a) {
     WordAggregateResult result;
     const std::string P = validated_prefix(a.module_prefix);
     const std::string ns = namespace_name(kEnd2End, P);
+    // Single-core budget: never let a missing ``--cpus`` fall through to the
+    // auditor's "use AFFINITY_ENGINE_CPUS or unlimited" branch.
+    int cpus = a.cpus;
+    if (cpus <= 0) {
+        const char* env = std::getenv("AFFINITY_ENGINE_CPUS");
+        cpus = (env && *env) ? std::atoi(env) : 1;
+    }
+    if (cpus < 1) cpus = 1;
     const WordSpec word = spec::load_word_spec(read_file(a.word_spec));
     const aig::Aig graph = aig::Aig::parse(read_file(a.aig));
     word.validate(graph.input_count);
@@ -941,7 +949,7 @@ WordAggregateResult emit_word_aggregate(const WordAggregateOptions& a) {
         const BitEvidence evidence = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta);
         const RebuildResult rebuilt =
             rebuild_bit_proof(prefix, evidence.manifest, a.out, a.lean, a.lean_paths,
-                              a.lean_build_graph, a.python, a.cpus, a.lean_seconds);
+                              a.lean_build_graph, a.python, cpus, a.lean_seconds);
         check_rebuilt_sources(prefix, rebuilt.index, evidence.expected);
         const Json status = parse_json(read_file(run_dir / "status.json"), true);
         const std::string sig = operand_signature(status.at("spec"));

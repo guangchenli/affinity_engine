@@ -276,6 +276,10 @@ void write_status(const fs::path& path, const Json& evidence, const InputSpec& r
 
 WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
     WithLeanOutcome outcome;
+    // Single-core budget: clamp so neither the search's ``--jobs`` nor the
+    // child ``AFFINITY_ENGINE_CPUS`` can request more than one core.
+    const int jobs = std::max(1, in.jobs);
+    const int cpus = std::max(1, in.cpus);
     const std::string prefix = emit::validated_prefix(in.module_prefix);
     const fs::path raw = fs::weakly_canonical(in.raw);
     const InputSpec request = spec::load_input_spec(read_file(in.input_spec));
@@ -305,13 +309,13 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
         std::vector<std::string> argv = {
             in.search_python.string(), in.run_search_py.string(), raw.string(),
             "--input-spec", (d / "input-spec.json").string(), "--solver", in.solver.string(),
-            "--affine-extractor", in.affine_extractor.string(), "--jobs", std::to_string(in.jobs),
+            "--affine-extractor", in.affine_extractor.string(), "--jobs", std::to_string(jobs),
             "--seconds", std::to_string(in.solver_seconds), "--refine-attempts",
             std::to_string(in.refine_attempts), "--out", search_out.string(), "--recovery-rounds",
             std::to_string(in.recovery_rounds), "--conflicts", std::to_string(in.conflicts),
             "--model", in.model, "--external-only"};
         const int rc = run_command(argv, d / "search.log", 0,
-                                   {{"AFFINITY_ENGINE_CPUS", std::to_string(in.cpus)}});
+                                   {{"AFFINITY_ENGINE_CPUS", std::to_string(cpus)}});
         if (rc != 0 && !fs::is_regular_file(search_out / "status.json"))
             throw std::runtime_error("the search front end failed (exit " + std::to_string(rc) + ")");
     }
@@ -366,9 +370,9 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
     argv.push_back("--audit");
     argv.push_back(jstr(manifest, "audit_theorem"));
     argv.push_back("--jobs");
-    argv.push_back(std::to_string(in.jobs));
+    argv.push_back(std::to_string(jobs));
     argv.push_back("--cpus");
-    argv.push_back(std::to_string(in.cpus));
+    argv.push_back(std::to_string(cpus));
     argv.push_back("--seconds");
     argv.push_back(std::to_string(in.lean_seconds));
     argv.push_back("--memory-mib");
@@ -404,6 +408,8 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
 
 WordRunOutcome run_word(const WordRunInputs& in) {
     WordRunOutcome outcome;
+    const int jobs = std::max(1, in.jobs);
+    const int cpus = std::max(1, in.cpus);
     const fs::path aig = fs::weakly_canonical(in.aig);
     const fs::path out = in.out;
     if (!path_under(out, "/tmp"))
@@ -448,8 +454,8 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         wi.conflicts = in.conflicts;
         wi.recovery_rounds = in.recovery_rounds;
         wi.refine_attempts = in.refine_attempts;
-        wi.jobs = in.jobs;
-        wi.cpus = in.cpus;
+        wi.jobs = jobs;
+        wi.cpus = cpus;
         wi.lean_seconds = in.lean_seconds;
         wi.lean_memory_mib = in.lean_memory_mib;
         wi.no_cert = in.no_cert;
@@ -494,7 +500,7 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         wo.lean_paths = in.lean_paths;
         wo.lean_build_graph = in.lean_build_graph;
         wo.python = in.python.string();
-        wo.cpus = in.cpus;
+        wo.cpus = cpus;
         wo.lean_seconds = in.lean_seconds;
         const emit::WordAggregateResult r = emit::emit_word_aggregate(wo);
         const Json manifest = parse_json(read_file(r.manifest), true);
@@ -513,7 +519,7 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         argv.push_back("--jobs");
         argv.push_back("1");
         argv.push_back("--cpus");
-        argv.push_back(std::to_string(in.cpus));
+        argv.push_back(std::to_string(cpus));
         argv.push_back("--seconds");
         argv.push_back(std::to_string(in.lean_seconds));
         for (const Json& dir : manifest.at("olean_dirs").as_array()) {

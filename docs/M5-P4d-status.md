@@ -132,6 +132,11 @@ absent):
 6. **The drivers enforce a `/tmp` workspace** (`run_with_lean.py` also requires
    it): generated proof sources are written under the caller's `--out` only when
    it is inside `/tmp`.
+7. **The single-core budget is clamped in code, not only on the CLI.**
+   `emit_word_aggregate` resolves a missing `--cpus` from `AFFINITY_ENGINE_CPUS`
+   (default 1), and the drivers clamp `--jobs`/`--cpus` to at least 1 before they
+   reach the search (`--jobs`, child `AFFINITY_ENGINE_CPUS`) or the auditor
+   (`--jobs`/`--cpus`), so no argument can select the "unlimited" fall-through.
 
 ## 7. Reproduce
 
