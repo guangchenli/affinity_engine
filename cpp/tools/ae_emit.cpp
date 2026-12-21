@@ -13,6 +13,7 @@
 
 namespace ae = affinity_engine::detail;
 namespace emit = affinity_engine::detail::emit;
+namespace spec = affinity_engine::detail::spec;
 namespace fs = std::filesystem;
 using Json = affinity_engine::detail::Json;
 
@@ -34,7 +35,19 @@ namespace {
                  "  ae-emit direct-chain DIRECT_PATHS FRONTIER OUT RULES... [--module-prefix P]\n"
                  "  ae-emit guard-selectors REFINEMENT OUT RULES... [--module-prefix P]\n"
                  "  ae-emit guard-bridge EVIDENCE OUT [--endpoint-path NAME] "
-                 "[--frontier-module M] [--module-prefix P]\n";
+                 "[--frontier-module M] [--module-prefix P]\n"
+                 "  ae-emit row-aliases MANIFEST AIG OUT SOLVER [--base-module M] "
+                 "[--base-field F] [--module-prefix P]\n"
+                 "  ae-emit booth-math AUGMENTED ROWS OUT [--input-spec S | --a-width N --b-width N "
+                 "[--c-width N]] [--model M] [--base-module M] [--base-field F] "
+                 "[--math-sign-rows N...] [--swap-operands] [--module-prefix P]\n"
+                 "  ae-emit math-join OUT [--input-spec S | --a-width N --b-width N [--c-width N]] "
+                 "[--fresh-input-module M] [--product-bit N] [--model M] [--swap-operands] "
+                 "[--module-prefix P]\n"
+                 "  ae-emit cofactor-transfer OUTDIR --transfer-dir D --namespace NS [--core-name N] "
+                 "[--core-ns NS] [--module-prefix P]\n"
+                 "  ae-emit cofactor-top OUTDIR --base-spec B --cofactor-spec C --transfer-dir D "
+                 "--namespace NS --transfer-ns TNS --model M [--swap-operands] [--module-prefix P]\n";
     std::exit(2);
 }
 
@@ -190,6 +203,147 @@ int main(int argc, char** argv) {
             }
             prefix = emit::validated_prefix(prefix);
             emit::emit_guard_selectors(argv[2], argv[3], rules, prefix);
+            return 0;
+        }
+        if (cmd == "row-aliases") {
+            if (argc < 6) usage("row-aliases needs MANIFEST AIG OUT SOLVER");
+            std::string prefix, base_module = "CarryCut9Final", base_field = "frontier";
+            for (int i = 6; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--module-prefix") prefix = next();
+                else if (flag == "--base-module") base_module = next();
+                else if (flag == "--base-field") base_field = next();
+                else usage("unknown flag " + flag);
+            }
+            prefix = emit::validated_prefix(prefix);
+            emit::emit_row_aliases(argv[2], argv[3], argv[4], argv[5], base_module, base_field,
+                                   prefix);
+            return 0;
+        }
+        if (cmd == "booth-math" || cmd == "math-join") {
+            const int from = cmd == "booth-math" ? 5 : 3;
+            const std::string spec_file = [&] {
+                for (int i = 2; i < argc; ++i) {
+                    if (std::string(argv[i]) == "--input-spec" && i + 1 < argc) return std::string(argv[i + 1]);
+                }
+                return std::string();
+            }();
+            std::string a_w, b_w, c_w, model = "radix8", base_module = "CarryCut9Final",
+                        base_field = "frontier", fresh_input_module, prefix;
+            std::vector<long> math_sign_rows;
+            bool swap = false;
+            bool have_pb = false;
+            long product_bit = 0;
+            for (int i = from; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--input-spec") { next(); }
+                else if (flag == "--a-width") a_w = next();
+                else if (flag == "--b-width") b_w = next();
+                else if (flag == "--c-width") c_w = next();
+                else if (flag == "--model") model = next();
+                else if (flag == "--base-module") base_module = next();
+                else if (flag == "--base-field") base_field = next();
+                else if (flag == "--fresh-input-module") fresh_input_module = next();
+                else if (flag == "--product-bit") { product_bit = std::stol(next()); have_pb = true; }
+                else if (flag == "--swap-operands") swap = true;
+                else if (flag == "--module-prefix") prefix = next();
+                else if (flag == "--math-sign-rows") {
+                    while (i + 1 < argc && !std::string(argv[i + 1]).starts_with("--"))
+                        math_sign_rows.push_back(std::stol(argv[++i]));
+                } else if (flag.starts_with("--")) usage("unknown flag " + flag);
+                else usage("unexpected argument " + flag);
+            }
+            prefix = emit::validated_prefix(prefix);
+            spec::InputSpec sp;
+            if (!spec_file.empty()) {
+                sp = spec::load_input_spec(ae::read_file(spec_file));
+            } else {
+                if (a_w.empty() || b_w.empty()) usage("pass --input-spec or --a-width and --b-width");
+                const unsigned na = std::stoul(a_w), nb = std::stoul(b_w);
+                const unsigned nc = c_w.empty() ? 0u : std::stoul(c_w);
+                sp = nc ? spec::mac_unsigned(na, nb, nc, 0, 0) : spec::legacy_unsigned(na, nb, 0, 0);
+            }
+            if (cmd == "booth-math") {
+                if (argc < 5) usage("booth-math needs AUGMENTED ROWS OUT");
+                emit::emit_booth_math(argv[2], argv[3], argv[4], sp, base_module, base_field, model,
+                                      math_sign_rows, swap, prefix);
+            } else {
+                if (argc < 3) usage("math-join needs OUT");
+                const long bit = have_pb ? product_bit : static_cast<long>(sp.result_bit);
+                emit::emit_math_join(sp, argv[2], fresh_input_module, bit, model, swap, prefix);
+            }
+            return 0;
+        }
+        if (cmd == "cofactor-transfer") {
+            if (argc < 3) usage("cofactor-transfer needs OUT");
+            std::string transfer_dir, ns, core_name, core_ns, prefix;
+            for (int i = 3; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--transfer-dir") transfer_dir = next();
+                else if (flag == "--namespace") ns = next();
+                else if (flag == "--core-name") core_name = next();
+                else if (flag == "--core-ns") core_ns = next();
+                else if (flag == "--module-prefix") prefix = next();
+                else usage("unknown flag " + flag);
+            }
+            if (transfer_dir.empty() || ns.empty())
+                usage("cofactor-transfer needs --transfer-dir and --namespace");
+            prefix = emit::validated_prefix(prefix);
+            if (core_name.empty()) core_name = emit::leaf_name(transfer_dir);
+            if (core_ns.empty()) core_ns = emit::namespace_name(core_name, prefix);
+            const Json receipt = ae::parse_json(ae::read_file(fs::path(transfer_dir) / "receipt.json"),
+                                                true);
+            emit::emit_cofactor_transfer(argv[2], receipt, core_name, core_ns, ns, prefix);
+            std::cout << argv[2] << "\n";
+            return 0;
+        }
+        if (cmd == "cofactor-top") {
+            if (argc < 3) usage("cofactor-top needs OUT");
+            std::string base_spec, cof_spec, transfer_dir, ns, transfer_ns, model = "radix8", prefix;
+            bool swap = false;
+            for (int i = 3; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--base-spec") base_spec = next();
+                else if (flag == "--cofactor-spec") cof_spec = next();
+                else if (flag == "--transfer-dir") transfer_dir = next();
+                else if (flag == "--namespace") ns = next();
+                else if (flag == "--transfer-ns") transfer_ns = next();
+                else if (flag == "--model") model = next();
+                else if (flag == "--swap-operands") swap = true;
+                else if (flag == "--module-prefix") prefix = next();
+                else usage("unknown flag " + flag);
+            }
+            if (base_spec.empty() || cof_spec.empty() || transfer_dir.empty() || ns.empty() ||
+                transfer_ns.empty())
+                usage("cofactor-top needs --base-spec --cofactor-spec --transfer-dir --namespace "
+                      "--transfer-ns");
+            prefix = emit::validated_prefix(prefix);
+            const spec::InputSpec base = spec::load_input_spec(ae::read_file(base_spec));
+            const spec::InputSpec cof = spec::load_input_spec(ae::read_file(cof_spec));
+            const Json receipt = ae::parse_json(ae::read_file(fs::path(transfer_dir) / "receipt.json"),
+                                                true);
+            emit::emit_cofactor_top(argv[2], static_cast<long>(base.output_index),
+                                    static_cast<long>(base.result_bit),
+                                    receipt.at("orig_po").as_int().get_si(),
+                                    receipt.at("cof_po").as_int().get_si(), ns, transfer_ns, base, cof,
+                                    model, swap, prefix);
+            std::cout << argv[2] << "\n";
             return 0;
         }
         if (cmd == "guard-bridge") {

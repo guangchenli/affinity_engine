@@ -8,6 +8,7 @@ add_library(affinity_engine STATIC
     src/affine.cpp
     src/bitvec.cpp
     src/emit.cpp
+    src/emit_math.cpp
     src/engine.cpp
     src/io.cpp
     src/json.cpp

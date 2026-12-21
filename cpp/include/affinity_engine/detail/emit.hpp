@@ -138,4 +138,94 @@ void emit_guard_bridge(const fs::path& evidence, const fs::path& out,
                        const std::string& frontier_module = "FreshRawInput",
                        const std::string& prefix = "");
 
+// ---- emit_row_aliases.py ----------------------------------------------------
+// Fresh exact LRAT checks for the raw-discovered Booth row aliases.  Builds the
+// XOR/OR mismatch circuit of every row's aliases over ``prefix_aig``, solves it
+// with ``solver`` (CaDiCaL, writes ``proof.lrat``) and emits ``FreshAlias{i}``
+// for each row of ``manifest`` (the search's ``arithmetic-rows.json``).
+void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig,
+                      const fs::path& out, const std::string& solver,
+                      const std::string& base_module = "CarryCut9Final",
+                      const std::string& base_field = "frontier",
+                      const std::string& module_prefix = "");
+
+// ---- emit_booth_math.py -----------------------------------------------------
+// The partial-product model's geometry helpers shared by the emitters.
+[[nodiscard]] int model_stride(const std::string& model);
+[[nodiscard]] long model_row_count(const std::string& model, long width);
+[[nodiscard]] long model_row_width(const std::string& model, long width);
+[[nodiscard]] bool cross_term_row(const spec::InputSpec& sp);
+[[nodiscard]] std::vector<std::string> row_kinds(const std::string& model,
+                                                 const spec::InputSpec& sp, bool swap);
+[[nodiscard]] std::pair<const spec::Operand*, const spec::Operand*> operand_roles(
+    const spec::InputSpec& sp, bool swap);
+[[nodiscard]] bool operand_is_contiguous(const spec::Operand& op);
+[[nodiscard]] std::vector<Lit> operand_literals(const spec::Operand& op);
+[[nodiscard]] std::string lean_input_word(long offset, long width);
+[[nodiscard]] std::string lean_operand_word(const spec::Operand& op);
+[[nodiscard]] std::vector<Lit> control_pins(const spec::Operand& op, long row, int stride);
+
+// Emit ``FreshWord`` and every ``FreshRow{j}`` (including the signed correction
+// and cross rows) for the requested partial-product layout.  ``augmented`` is the
+// run's augmented AIG (the gate geometry), ``rows`` the search's
+// ``arithmetic-rows.json``; ``out`` is the rows module directory (the module
+// prefix is applied to every generated name).
+void emit_booth_math(const fs::path& augmented, const fs::path& rows, const fs::path& out,
+                     const spec::InputSpec& sp, const std::string& base_module,
+                     const std::string& base_field, const std::string& model,
+                     const std::vector<long>& math_sign_rows, bool swap_operands,
+                     const std::string& prefix = "");
+
+// ---- emit_math_join.py ------------------------------------------------------
+// Join the certified partial-product rows with the checked original-frontier
+// theorem (``emit_math_join``), producing the ``InputSpec`` module whose
+// ``normalized`` theorem states the requested result bit.
+void emit_math_join(const spec::InputSpec& sp, const fs::path& out,
+                    const std::string& fresh_input_module, long product_bit,
+                    const std::string& model, bool swap_operands,
+                    const std::string& prefix = "");
+
+// ---- emit_cofactor_transfer.py ----------------------------------------------
+// The scenario-B transfer ``good -> origPO = cofPO`` (emit_transfer), importing
+// the checked LRAT core ``core_name``.
+void emit_cofactor_transfer(const fs::path& out, const Json& receipt,
+                            const std::string& core_name, const std::string& core_ns,
+                            const std::string& ns, const std::string& prefix = "");
+
+// The conditional top theorem ``multAssuming``/``macAssuming`` (emit_top); the
+// RHS is the original semantic value ``S_a*S_b (+ S_c)`` at ``bit``.
+void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, long cof_po,
+                       const std::string& ns, const std::string& transfer_ns,
+                       const spec::InputSpec& base, const spec::InputSpec& cof,
+                       const std::string& model, bool swap, const std::string& prefix = "");
+
+// ---- emit_word_aggregate.py -------------------------------------------------
+// Assemble the whole-word theorem from independently audited per-bit proofs
+// (emit_word_aggregate.main).  The ``bits`` entries carry the per-bit manifests.
+struct AggregateBit {
+    long result_bit{0};
+    long output_index{0};
+    std::string module_prefix;
+    long literal{0};
+    std::string manifest;
+    std::vector<std::string> roots;
+    std::string olean_dir;
+    std::string raw_sha256;
+    std::string spec_sha256;
+    long spec_version{0};
+    std::string status_spec_canonical;  // canonical JSON of status['spec']
+    bool has_status_spec{false};
+};
+struct AggregateOutput {
+    std::string claim;
+    bool full_word{false};
+    std::string aggregate_theorem;
+    fs::path entry;
+    Json manifest;
+};
+AggregateOutput emit_word_aggregate(const spec::WordSpec& spec, const fs::path& aig,
+                                    const std::vector<AggregateBit>& bits, const fs::path& out,
+                                    const std::string& prefix, const fs::path& req_spec_dir,
+                                    const fs::path& req_source_file);
+
 }  // namespace affinity_engine::detail::emit

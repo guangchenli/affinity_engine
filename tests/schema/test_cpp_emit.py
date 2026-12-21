@@ -586,5 +586,236 @@ class GuardBridgeAuditTest(unittest.TestCase):
             self.assertEqual(build.returncode, 0, f'{path.name}:\n{build.stdout}\n{build.stderr}')
 
 
+@unittest.skipIf(ae_emit() is None, 'ae-emit is not built')
+class BoothMathAuditTest(unittest.TestCase):
+    """4.5: ``emit_row_aliases`` / ``emit_booth_math`` / ``emit_math_join``.
+
+    Runs the frozen Python reference on the signed 2×2 MAC (which exercises the
+    data rows, the recoder/data correction rows, the positive cross row, the
+    row aliases and the signed ``resultNat`` join), regenerates every
+    ``FreshAlias*`` / ``FreshWord`` / ``FreshRow*`` / ``InputSpec`` module with
+    ``ae-emit`` and compares byte for byte.  When a Lean toolchain is present the
+    C++ subtree is compiled from an empty directory and ``InputSpec.normalized``
+    is axiom-audited; a conclusion-changing mutation is rejected by the kernel.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if ae_emit() is None or cadical() is None:
+            raise unittest.SkipTest('ae-emit or cadical unavailable')
+        cls.tmp = TemporaryDirectory()
+        base = Path(cls.tmp.name)
+        cls.run_dir = base / 'run'
+        env = {**os.environ, 'AFFINITY_ENGINE_CPUS': '1'}
+        cls.raw = REPO / 'examples' / 'signed_mac' / 'signed-mac-2x2-c2.aig'
+        proc = subprocess.run(
+            [sys.executable, str(REPO / 'search' / 'run_with_lean.py'), str(cls.raw),
+             '--input-spec', str(REPO / 'examples' / 'signed_mac' / 'spec-signed-mac-2x2-c2.json'),
+             '--model', 'simple', '--out', str(cls.run_dir), '--jobs', '1', '--cpus', '1',
+             '--solver-seconds', '20'], env=env, capture_output=True, text=True, timeout=900)
+        if proc.returncode != 0:
+            raise unittest.SkipTest(f'reference pipeline did not complete: {proc.stderr[-500:]}')
+        cls.evidence = cls.run_dir / 'search'
+        cls.reference = cls.run_dir / 'proof-source' / 'rows'
+        cls.rows = cls.run_dir / 'proof-source' / 'arithmetic-rows.json'
+        cls.spec = cls.reference / 'input-spec.json'
+        cls.summary = json.loads((cls.evidence / 'frontier' / 'summary.json').read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, 'tmp'):
+            cls.tmp.cleanup()
+
+    @staticmethod
+    def _run(cmd):
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise AssertionError(f'{cmd} failed:\n{proc.stderr}')
+
+    def _generate(self, out):
+        ae = ae_emit()
+        out.mkdir(parents=True, exist_ok=True)
+        model = self.summary.get('model', 'radix8')
+        self._run([str(ae), 'frontier-bound', str(self.raw), str(self.evidence / 'frontier'),
+                   str(out / 'FreshRawInput.lean')])
+        self._run([str(ae), 'row-aliases', str(self.rows),
+                   str(self.evidence / 'frontier' / 'augmented.aig'), str(out), str(cadical()),
+                   '--base-module', 'FreshRawInput', '--base-field', 'F'])
+        cmd = [str(ae), 'booth-math', str(self.evidence / 'frontier' / 'augmented.aig'),
+               str(self.rows), str(out), '--input-spec', str(self.spec), '--model', model,
+               '--base-module', 'FreshRawInput', '--base-field', 'F']
+        ms = self.summary.get('math_sign_rows', [])
+        if ms:
+            cmd += ['--math-sign-rows', *map(str, ms)]
+        self._run(cmd)
+        per = json.loads(self.spec.read_text())
+        self._run([str(ae), 'math-join', str(out / 'InputSpec.lean'), '--input-spec', str(self.spec),
+                   '--fresh-input-module', 'FreshRawInput', '--product-bit', str(per['result_bit']),
+                   '--model', model])
+
+    def test_modules_match_reference(self):
+        out = Path(self.tmp.name) / 'cpp-rows'
+        self._generate(out)
+        names = ['FreshWord.lean', 'InputSpec.lean']
+        names += sorted(p.name for p in self.reference.glob('FreshRow*.lean'))
+        for name in names:
+            self.assertEqual((out / name).read_text(), (self.reference / name).read_text(),
+                             f'{name} differs from the reference emitter')
+        for alias in sorted(self.reference.glob('FreshAlias*.lean')):
+            cpp = (out / alias.name).read_text().replace(str(out), str(self.reference))
+            self.assertEqual(cpp, alias.read_text(), f'{alias.name} differs (modulo output path)')
+
+    def _compile_subtree(self, out):
+        lean, lean_path = lean_toolchain()
+        for support in ('PartialProductModels.lean', 'SignedArithmetic.lean', 'BoothMathSign.lean'):
+            src = REPO / 'search' / support
+            if src.exists():
+                shutil.copyfile(src, out / support)
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{lean_path}'}
+        order = []
+        for name in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic'):
+            if (out / (name + '.lean')).exists():
+                order.append(name)
+        order += ['FreshRawInput', 'FreshWord']
+        order += sorted(p.stem for p in out.glob('FreshAlias*.lean'))
+        order += sorted(p.stem for p in out.glob('FreshRow*.lean'))
+        order += ['InputSpec']
+        for module in order:
+            build = subprocess.run([lean, '-R', str(out), '-o', str(out / (module + '.olean')),
+                                    str(out / (module + '.lean'))], env=env, capture_output=True,
+                                   text=True, timeout=225)
+            self.assertEqual(build.returncode, 0, f'{module}:\n{build.stdout}\n{build.stderr}')
+        return env
+
+    def test_compiles_and_normalized_axioms_approved(self):
+        if lean_toolchain() is None:
+            self.skipTest('no built Lean toolchain')
+        lean, _ = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-audit'
+        self._generate(out)
+        env = self._compile_subtree(out)
+        audit = out / 'AuditSpec.lean'
+        audit.write_text('import InputSpec\n#print axioms AffinityEngine.InputSpec.normalized\n')
+        shown = subprocess.run([lean, '-R', str(out), str(audit)], env=env, capture_output=True,
+                               text=True, timeout=225)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        body = shown.stdout.split('depends on axioms:', 1)[1].split(']', 1)[0]
+        dirty = {t.strip().rstrip('✝') for t in body.strip(' []\n').split(',') if t.strip()}
+        core = {t for t in dirty if 'native_decide.ax_' not in t}
+        self.assertTrue(core <= CORE_AXIOMS, f'unexpected axioms {dirty}')
+
+    def test_mutated_product_is_rejected(self):
+        if lean_toolchain() is None:
+            self.skipTest('no built Lean toolchain')
+        lean, _ = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-mutate'
+        self._generate(out)
+        target = out / 'InputSpec.lean'
+        src = target.read_text()
+        self.assertIn('abbrev resultS (i : Nat → Bool) : Int := productS i + addendS i', src)
+        mutated = src.replace(
+            'abbrev resultS (i : Nat → Bool) : Int := productS i + addendS i',
+            'abbrev resultS (i : Nat → Bool) : Int := productS i + addendS i + 1')
+        self.assertNotEqual(mutated, src)
+        target.write_text(mutated)
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{lean_toolchain()[1]}'}
+        build = subprocess.run([lean, '-R', str(out), '-o', str(out / 'InputSpec.olean'),
+                                str(target)], env=env, capture_output=True, text=True, timeout=225)
+        self.assertNotEqual(build.returncode, 0, 'a mutated product was accepted by Lean')
+
+
+@unittest.skipIf(ae_emit() is None, 'ae-emit is not built')
+class CofactorTransferAuditTest(unittest.TestCase):
+    """4.6: ``emit_cofactor_transfer`` (the transfer and the conditional top).
+
+    Runs the frozen reference on the signed 2×2 MAC with ``--assume a:0=0``
+    (scenario B), regenerates the transfer leaf, ``CofactorTransfer`` and
+    ``End2EndAssuming`` with ``ae-emit`` and compares byte for byte.  When a Lean
+    toolchain is present both modules compile and ``macAssuming`` is
+    axiom-audited (the reference oleans supply the untouched chain modules).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if ae_emit() is None or cadical() is None:
+            raise unittest.SkipTest('ae-emit or cadical unavailable')
+        cls.tmp = TemporaryDirectory()
+        cls.run_dir = Path(cls.tmp.name) / 'run'
+        env = {**os.environ, 'AFFINITY_ENGINE_CPUS': '1'}
+        proc = subprocess.run(
+            [sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
+             str(REPO / 'examples' / 'signed_mac' / 'signed-mac-2x2-c2.aig'),
+             '--a-width', '2', '--b-width', '2', '--c-width', '2', '--product-bit', '4',
+             '--output-index', '0', '--model', 'simple', '--signed-a', '--signed-b', '--signed-c',
+             '--assume', 'a:0=0', '--solver-seconds', '24', '--out', str(cls.run_dir),
+             '--jobs', '1', '--cpus', '1'], env=env, capture_output=True, text=True, timeout=900)
+        if proc.returncode != 0:
+            raise unittest.SkipTest(f'scenario B pipeline did not complete: {proc.stderr[-500:]}')
+        cls.reference = cls.run_dir / 'proof-source'
+        cls.summary = json.loads((cls.run_dir / 'search' / 'frontier' / 'summary.json').read_text())
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, 'tmp'):
+            cls.tmp.cleanup()
+
+    @staticmethod
+    def _run(cmd):
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise AssertionError(f'{cmd} failed:\n{proc.stderr}')
+
+    def _generate(self, out):
+        ae = ae_emit()
+        out.mkdir(parents=True, exist_ok=True)
+        ref = self.reference
+        transfer_leaf = emit_screened_lrat.leaf_name(ref / 'transfer')
+        self._run([str(ae), 'screened-lrat', str(ref / 'transfer'), str(out),
+                   str(ref / 'assumed-original.hex')])
+        self._run([str(ae), 'cofactor-transfer', str(out), '--transfer-dir', str(ref / 'transfer'),
+                   '--namespace', 'AffinityEngine.Assumed'])
+        self._run([str(ae), 'cofactor-top', str(out),
+                   '--base-spec', str(self.run_dir / 'input-spec.json'),
+                   '--cofactor-spec', str(self.run_dir / 'cofactor' / 'input-spec.json'),
+                   '--transfer-dir', str(ref / 'transfer'),
+                   '--namespace', 'AffinityEngine.End2EndAssuming',
+                   '--transfer-ns', 'AffinityEngine.Assumed',
+                   '--model', self.summary.get('model', 'radix8')])
+        return transfer_leaf
+
+    def test_modules_match_reference(self):
+        out = Path(self.tmp.name) / 'cpp-cof'
+        transfer_leaf = self._generate(out)
+        for name in ('CofactorTransfer.lean', 'End2EndAssuming.lean'):
+            self.assertEqual((out / name).read_text(), (self.reference / name).read_text(),
+                             f'{name} differs from the reference emitter')
+        cpp = (out / (transfer_leaf + '.lean')).read_text().replace(str(out), str(self.reference))
+        self.assertEqual(cpp, (self.reference / (transfer_leaf + '.lean')).read_text(),
+                         'transfer leaf differs (modulo output path)')
+
+    def test_top_compiles_and_axioms_approved(self):
+        if lean_toolchain() is None:
+            self.skipTest('no built Lean toolchain')
+        lean, lean_path = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-cof-audit'
+        self._generate(out)
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{self.run_dir / "oleans"}:{lean_path}'}
+        for module in ('CofactorTransfer', 'End2EndAssuming'):
+            build = subprocess.run([lean, '-R', str(out), '-o', str(out / (module + '.olean')),
+                                    str(out / (module + '.lean'))], env=env, capture_output=True,
+                                   text=True, timeout=225)
+            self.assertEqual(build.returncode, 0, f'{module}:\n{build.stdout}\n{build.stderr}')
+        audit = out / 'AuditTop.lean'
+        audit.write_text('import End2EndAssuming\n'
+                         '#print axioms AffinityEngine.End2EndAssuming.macAssuming\n')
+        shown = subprocess.run([lean, '-R', str(out), str(audit)], env=env, capture_output=True,
+                               text=True, timeout=225)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        body = shown.stdout.split('depends on axioms:', 1)[1].split(']', 1)[0]
+        dirty = {t.strip().rstrip('✝') for t in body.strip(' []\n').split(',') if t.strip()}
+        core = {t for t in dirty if 'native_decide.ax_' not in t}
+        self.assertTrue(core <= CORE_AXIOMS, f'unexpected axioms {dirty}')
+
+
 if __name__ == '__main__':
     unittest.main()

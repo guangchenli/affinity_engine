@@ -12,10 +12,12 @@ The four named cases of the plan are enumerated so the report records, for every
 C++ generation backend covers the 4.1/4.2 branches (screen_rup,
 emit_screened_lrat, emit_frontier_bound, emit_weighted_chain,
 emit_terminal_bound, emit_edge_composition), the 4.3 edge bounds
-(emit_edge_bound / emit_direct_chain) and the 4.4 guard selectors / bridge
-(emit_guard_selectors / emit_guard_bridge); the remaining rows (4.5
-row/booth/math-join, 4.6 cofactor/word) are reported as deferred with their
-blocking row instead of being silently skipped.
+(emit_edge_bound / emit_direct_chain), the 4.4 guard selectors / bridge
+(emit_guard_selectors / emit_guard_bridge), the 4.5 rows (emit_row_aliases /
+emit_booth_math / emit_math_join) and the 4.6 cofactor transfer / conditional
+top (emit_cofactor_transfer); the remaining rows (4.6 emit_word_aggregate, 4.7
+prepare_lean / run_word) are reported as deferred with their blocking row
+instead of being silently skipped.
 
 Usage:
     PAC_SAT_LEAN_DIR=... LEAN=/usr/bin/lean \
@@ -54,12 +56,12 @@ CASES = {
         aig='examples/signed_mac/signed-mac-2x2-c2.aig',
         args=['--a-width', '2', '--b-width', '2', '--c-width', '2', '--product-bit', '4',
               '--output-index', '0', '--model', 'simple', '--signed-a', '--signed-b',
-              '--signed-c', '--assume', 'a:0=0'],
-        ported=False, blocked_by='4.6 emit_cofactor_transfer/prepare_lean_assumed'),
+              '--signed-c', '--assume', 'a:0=0', '--solver-seconds', '24'],
+        ported=True),
     'word-u-2x2-c3-order': dict(
         aig='examples/word/word-u-2x2-c3-order.aig',
         kind='word', ported=False,
-        blocked_by='4.6 emit_word_aggregate/run_word'),
+        blocked_by='4.6 emit_word_aggregate / 4.7 run_word (P2 search front end)'),
 }
 
 
@@ -109,7 +111,7 @@ def cpp_generate(case, run_dir, work):
     md = _moddir(out, prefix)
     md.mkdir(parents=True, exist_ok=True)
     pre = ['--module-prefix', prefix] if prefix else []
-    leaf = next(base.glob('Run_*.lean')).stem
+    leaf = next(p.stem for p in sorted(base.glob('Run_*.lean')) if 'candidate' in p.name)
     subprocess.run([str(ae), 'screened-lrat', str(evidence / 'terminal' / 'candidate-0'), str(out),
                     str(base / 'original-source.hex'), *pre], check=True, capture_output=True)
     subprocess.run([str(ae), 'frontier-bound', str(REPO / case['aig']), str(evidence / 'frontier'),
@@ -164,15 +166,75 @@ def cpp_generate(case, run_dir, work):
             subprocess.run([str(ae), 'screened-lrat', str(rec_path.parent), str(out),
                             str(base / 'original-source.hex'), *pre],
                            check=True, capture_output=True)
+    # 4.5: the row/word generators (row aliases, Booth rows, the InputSpec join).
+    extra_modules = []
+    extra_mismatches = []
+    summary = json.loads((evidence / 'frontier' / 'summary.json').read_text())
+    model = summary.get('model', 'radix8')
+    ms = summary.get('math_sign_rows', [])
+    pdirs = list(Path(*prefix.split('.')).parts) if prefix else []
+    rows_ref = reference / 'rows' / Path(*pdirs) if pdirs else reference / 'rows'
+    rows_out = out / 'rows' / Path(*pdirs) if pdirs else out / 'rows'
+    rows_out.mkdir(parents=True, exist_ok=True)
+    rows_manifest = reference / 'arithmetic-rows.json'
+    aug = evidence / 'frontier' / 'augmented.aig'
+    specfile = rows_ref / 'input-spec.json'
+    cad = shutil.which('cadical') or 'cadical'
+    subprocess.run([str(ae), 'row-aliases', str(rows_manifest), str(aug), str(rows_out), cad,
+                    '--base-module', 'FreshRawInput', '--base-field', 'F', *pre],
+                   check=True, capture_output=True)
+    bm = [str(ae), 'booth-math', str(aug), str(rows_manifest), str(rows_out),
+          '--input-spec', str(specfile), '--model', model,
+          '--base-module', 'FreshRawInput', '--base-field', 'F', *pre]
+    if ms:
+        bm += ['--math-sign-rows', *map(str, ms)]
+    subprocess.run(bm, check=True, capture_output=True)
+    per = json.loads(specfile.read_text())
+    subprocess.run([str(ae), 'math-join', str(rows_out / 'InputSpec.lean'),
+                    '--input-spec', str(specfile), '--fresh-input-module', 'FreshRawInput',
+                    '--product-bit', str(per['result_bit']), '--model', model, *pre],
+                   check=True, capture_output=True)
+    rows_modules = ['FreshWord.lean', 'InputSpec.lean']
+    rows_modules += sorted(p.name for p in rows_ref.glob('FreshRow*.lean'))
+    rows_modules += sorted(p.name for p in rows_ref.glob('FreshAlias*.lean'))
+    for name in rows_modules:
+        cpp = (rows_out / name).read_text().replace(str(rows_out), str(rows_ref))
+        if cpp != (rows_ref / name).read_text():
+            extra_mismatches.append('rows/' + name)
+        extra_modules.append('rows/' + name)
+    # 4.6: the scenario-B transfer + conditional top, when this run used --assume.
+    if (reference / 'transfer').exists():
+        subprocess.run([str(ae), 'screened-lrat', str(reference / 'transfer'), str(out),
+                        str(reference / 'assumed-original.hex'), *pre],
+                       check=True, capture_output=True)
+        transfer_leaf = leaf_name(reference / 'transfer')
+        extra_modules.append(transfer_leaf + '.lean')
+        subprocess.run([str(ae), 'cofactor-transfer', str(md),
+                        '--transfer-dir', str(reference / 'transfer'),
+                        '--namespace', 'AffinityEngine.Assumed', *pre],
+                       check=True, capture_output=True)
+        subprocess.run([str(ae), 'cofactor-top', str(md),
+                        '--base-spec', str(run_dir / 'input-spec.json'),
+                        '--cofactor-spec', str(run_dir / 'cofactor' / 'input-spec.json'),
+                        '--transfer-dir', str(reference / 'transfer'),
+                        '--namespace', 'AffinityEngine.End2EndAssuming',
+                        '--transfer-ns', 'AffinityEngine.Assumed', '--model', model, *pre],
+                       check=True, capture_output=True)
+        for name in ('CofactorTransfer.lean', 'End2EndAssuming.lean'):
+            if (md / name).read_text() != (base / name).read_text():
+                extra_mismatches.append(name)
+            extra_modules.append(name)
     edge_modules = sorted(p.name for p in md.glob('CheckedBound_*.lean'))
     edge_modules += sorted(p.name for p in md.glob('CheckedEdge_*.lean'))
     edge_modules += sorted(p.name for p in md.glob('Bound_*.lean'))
     edge_modules += sorted(p.name for p in md.glob('Select_*.lean'))
     edge_modules += sorted(p.name for p in md.glob('GuardBridge_*.lean'))
     modules = [leaf + '.lean', 'FreshRawInput.lean', *edge_modules, 'RawTerminal.lean',
-               'WeightedChain.lean']
-    mismatches = []
+               'WeightedChain.lean', *extra_modules]
+    mismatches = list(extra_mismatches)
     for name in modules:
+        if name.startswith('rows/'):
+            continue
         cpp = (md / name).read_text()
         for a, b in ((str(out), str(reference)),
                      (str(md / 'fresh-source.hex'), str(base / 'fresh-source.hex')),
@@ -183,13 +245,20 @@ def cpp_generate(case, run_dir, work):
     audit = None
     if lean_ok():
         lean = os.environ.get('LEAN') or shutil.which('lean')
-        env = {**os.environ, 'LEAN_PATH': str(out) + ('' if not lean_path() else ':') + lean_path()}
+        oleans = run_dir / 'oleans'
+        env = {**os.environ, 'LEAN_PATH': str(out) +
+               (f':{out / "rows"}' if (out / 'rows').exists() else '') +
+               (f':{oleans}' if oleans.exists() else '') +
+               ('' if not lean_path() else ':' + lean_path())}
         compiled = []
+        for support in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic'):
+            if not (out / (support + '.lean')).exists() and (REPO / 'search' / (support + '.lean')).exists():
+                shutil.copyfile(REPO / 'search' / (support + '.lean'), out / (support + '.lean'))
 
-        def compile_one(name):
-            r = subprocess.run([lean, '-R', str(out), '-o', str(md / (name + '.olean')),
-                                str(md / (name + '.lean'))], env=env, capture_output=True,
-                               text=True, timeout=600)
+        def compile_one(name, path=None):
+            src = path or (md / (name + '.lean'))
+            r = subprocess.run([lean, '-R', str(out), '-o', str(src.with_suffix('.olean')),
+                                str(src)], env=env, capture_output=True, text=True, timeout=600)
             if r.returncode == 0:
                 compiled.append(name)
             return r.returncode == 0
@@ -197,6 +266,8 @@ def cpp_generate(case, run_dir, work):
         # Dependencies before dependents; the top chain last.
         order = sorted(p.stem for p in md.glob('Run_*.lean'))
         order += ['FreshRawInput']
+        order += [m for m in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic')
+                  if (out / (m + '.lean')).exists()]
         order += [m[:-5] for m in edge_modules if 'CheckedBound_' in m]
         order += [m[:-5] for m in edge_modules if 'CheckedEdge_' in m]
         order += [m[:-5] for m in edge_modules if m.startswith('Bound_')]
@@ -210,6 +281,19 @@ def cpp_generate(case, run_dir, work):
             if not (md / (module + '.lean')).exists():
                 continue
             if not compile_one(module):
+                break
+        # The ported rows subtree, then the cofactor transfer/top.
+        rows_order = ['FreshWord']
+        rows_order += sorted(p.stem for p in rows_out.glob('FreshAlias*.lean'))
+        rows_order += sorted(p.stem for p in rows_out.glob('FreshRow*.lean'))
+        rows_order += ['InputSpec']
+        for module in rows_order:
+            if not (rows_out / (module + '.lean')).exists():
+                continue
+            if not compile_one(module, rows_out / (module + '.lean')):
+                break
+        for module in ('CofactorTransfer', 'End2EndAssuming'):
+            if (md / (module + '.lean')).exists() and not compile_one(module):
                 break
         audit = dict(compiled_modules=compiled)
     return out, modules, mismatches, audit
