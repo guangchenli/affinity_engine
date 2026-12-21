@@ -138,4 +138,113 @@ void emit_guard_bridge(const fs::path& evidence, const fs::path& out,
                        const std::string& frontier_module = "FreshRawInput",
                        const std::string& prefix = "");
 
+// ---- emit_row_aliases.py ----------------------------------------------------
+// Fresh exact LRAT checks for the raw-discovered Booth row aliases.  Builds the
+// XOR/OR mismatch circuit of every row's aliases over ``prefix_aig``, solves it
+// with ``solver`` (CaDiCaL, writes ``proof.lrat``) and emits ``FreshAlias{i}``
+// for each row of ``manifest`` (the search's ``arithmetic-rows.json``).
+void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig,
+                      const fs::path& out, const std::string& solver,
+                      const std::string& base_module = "CarryCut9Final",
+                      const std::string& base_field = "frontier",
+                      const std::string& module_prefix = "");
+
+// ---- emit_booth_math.py -----------------------------------------------------
+// The partial-product model's geometry helpers shared by the emitters.
+[[nodiscard]] int model_stride(const std::string& model);
+[[nodiscard]] long model_row_count(const std::string& model, long width);
+[[nodiscard]] long model_row_width(const std::string& model, long width);
+[[nodiscard]] bool cross_term_row(const spec::InputSpec& sp);
+[[nodiscard]] std::vector<std::string> row_kinds(const std::string& model,
+                                                 const spec::InputSpec& sp, bool swap);
+[[nodiscard]] std::pair<const spec::Operand*, const spec::Operand*> operand_roles(
+    const spec::InputSpec& sp, bool swap);
+[[nodiscard]] bool operand_is_contiguous(const spec::Operand& op);
+[[nodiscard]] std::vector<Lit> operand_literals(const spec::Operand& op);
+[[nodiscard]] std::string lean_input_word(long offset, long width);
+[[nodiscard]] std::string lean_operand_word(const spec::Operand& op);
+[[nodiscard]] std::vector<Lit> control_pins(const spec::Operand& op, long row, int stride);
+
+// Emit ``FreshWord`` and every ``FreshRow{j}`` (including the signed correction
+// and cross rows) for the requested partial-product layout.  ``augmented`` is the
+// run's augmented AIG (the gate geometry), ``rows`` the search's
+// ``arithmetic-rows.json``; ``out`` is the rows module directory (the module
+// prefix is applied to every generated name).
+void emit_booth_math(const fs::path& augmented, const fs::path& rows, const fs::path& out,
+                     const spec::InputSpec& sp, const std::string& base_module,
+                     const std::string& base_field, const std::string& model,
+                     const std::vector<long>& math_sign_rows, bool swap_operands,
+                     const std::string& prefix = "");
+
+// ---- emit_math_join.py ------------------------------------------------------
+// Join the certified partial-product rows with the checked original-frontier
+// theorem (``emit_math_join``), producing the ``InputSpec`` module whose
+// ``normalized`` theorem states the requested result bit.
+void emit_math_join(const spec::InputSpec& sp, const fs::path& out,
+                    const std::string& fresh_input_module, long product_bit,
+                    const std::string& model, bool swap_operands,
+                    const std::string& prefix = "");
+
+// ---- emit_cofactor_transfer.py ----------------------------------------------
+// The scenario-B transfer ``good -> origPO = cofPO`` (emit_transfer), importing
+// the checked LRAT core ``core_name``.
+void emit_cofactor_transfer(const fs::path& out, const Json& receipt,
+                            const std::string& core_name, const std::string& core_ns,
+                            const std::string& ns, const std::string& prefix = "");
+
+// The conditional top theorem ``multAssuming``/``macAssuming`` (emit_top); the
+// RHS is the original semantic value ``S_a*S_b (+ S_c)`` at ``bit``.
+void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, long cof_po,
+                       const std::string& ns, const std::string& transfer_ns,
+                       const spec::InputSpec& base, const spec::InputSpec& cof,
+                       const std::string& model, bool swap, const std::string& prefix = "");
+
+// ---- emit_word_aggregate.py -------------------------------------------------
+// DEFERRED (P4 4.6): the whole-word aggregate needs a completed run_word run
+// (per-bit certificates with audit indices); it is exercised once prepare_lean
+// lands and its per-bit verification/rebuild orchestration is a P2/P5 concern.
+
+// ---- prepare_lean.py --------------------------------------------------------
+// DEFERRED (P4 4.7): the proof-source driver reconstructs the complete row list
+// with booth_splice.make_rows (see booth_candidates.selectors); porting those is
+// the remaining dependency for a Python-free prepare_lean.  The emitters it
+// orchestrates are already ported (see the entry points above).
+
+// ---- prepare_lean.py --------------------------------------------------------
+// The proof-source driver: reconstruct the complete Booth row list from the
+// frozen search evidence (booth_splice.make_rows / booth_candidates.selectors),
+// regenerate every ported module and write the build manifest.  ``support_dir``
+// holds the fixed support modules (BoothMathSign.lean / PartialProductModels.lean
+// / SignedArithmetic.lean) copied into the rows root when needed.
+struct PrepareResult {
+    fs::path manifest;
+    std::string entry_module;
+    std::string audit_theorem;
+    std::vector<std::string> modules;
+};
+PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const fs::path& out,
+                           const std::string& solver, const fs::path& support_dir,
+                           const std::string& prefix = "");
+
+// ---- prepare_lean_assumed.py ------------------------------------------------
+// The scenario-B driver: assemble the unconditional cofactor certificate
+// (prepare_lean), then the transfer (emit_cofactor_transfer) and the conditional
+// top (emit_cofactor_transfer/emit_top) whose right-hand side is the *original*
+// signed value.  ``transfer_dir`` holds the Python-produced transfer receipt.
+struct AssumedResult {
+    fs::path manifest;
+    std::string audit_theorem;
+};
+AssumedResult prepare_lean_assumed(const fs::path& raw, const fs::path& cofactor,
+                                   const fs::path& evidence, const fs::path& transfer_dir,
+                                   const fs::path& out, const spec::AssumedSpec& assumed,
+                                   const std::string& solver, const fs::path& support_dir,
+                                   const std::string& prefix = "");
+
+// Reconstruct the Booth reference row geometry on ``builder`` (which must already
+// hold the augmented gates + structural canon).  Returns ``(sign, bits)`` per row.
+[[nodiscard]] std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(
+    aig::Builder& builder, const spec::InputSpec& sp, bool swap_operands,
+    const std::vector<long>& math_sign_rows, const std::string& model);
+
 }  // namespace affinity_engine::detail::emit
