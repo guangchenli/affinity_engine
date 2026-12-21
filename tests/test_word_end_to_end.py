@@ -81,11 +81,16 @@ class WordEndToEndTest(unittest.TestCase):
         self.assert_aggregate(report, 'AffinityEngine.Word.End2End.word')
 
     def test_mac_words_narrow_equal_wide_c(self):
+        # These three cases are pinned to model=simple in the frozen catalog
+        # (tests/regression_cases.json); a uniform search model is required for
+        # the whole-word transport (W17), so an explicit model is passed exactly
+        # as the signed word cases below do.
         for name, theorem in (('word-u-2x2-c3', 'AffinityEngine.Word.End2End.wordMac'),
                               ('word-u-2x2-c4', 'AffinityEngine.Word.End2End.wordMac'),
                               ('word-u-2x2-c5', 'AffinityEngine.Word.End2End.wordMac')):
             with self.subTest(case=name):
-                proc, report = self.run_word(WORD / f'{name}-full.aig', WORD / f'{name}-full.spec.json', name)
+                proc, report = self.run_word(WORD / f'{name}-full.aig', WORD / f'{name}-full.spec.json',
+                                             name, model='simple')
                 self.assertEqual(proc.returncode, 0, proc.stdout[-1500:] + proc.stderr[-1500:])
                 self.assertEqual(report['summary']['audited'], report['bit_count'])
                 self.assert_aggregate(report, theorem)

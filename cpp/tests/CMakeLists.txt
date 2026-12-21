@@ -10,6 +10,9 @@ target_link_libraries(affinity-workspace-test PRIVATE affinity_engine)
 add_executable(affinity-engine-contract-test engine_contract_test.cpp)
 target_link_libraries(affinity-engine-contract-test PRIVATE affinity_engine)
 
+add_executable(affinity-g3-consumer-test g3_consumer_test.cpp)
+target_link_libraries(affinity-g3-consumer-test PRIVATE affinity_engine)
+
 set(AE_GOLDEN_DIR "${CMAKE_SOURCE_DIR}/tests/schema/golden")
 
 add_test(NAME golden_aiger
@@ -28,3 +31,6 @@ add_test(NAME workspace_p5_1
 
 add_test(NAME engine_contract_p5
          COMMAND affinity-engine-contract-test)
+
+add_test(NAME g3_consumer
+         COMMAND affinity-g3-consumer-test)

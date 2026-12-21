@@ -1,0 +1,37 @@
+{
+  "generated_at": "2026-12-21",
+  "suite_results": [
+    {"id": "g0.lake_build", "command": "(cd toolchain && lake build)", "exit": 0, "result": "Build completed successfully (1561 jobs); same-version PacSat reused", "log": "g0_lake_build.log"},
+    {"id": "g0.build_affine", "command": "bash scripts/build_affine.sh", "exit": 0, "result": "affine-extract built", "log": "g0_build_affine.log"},
+    {"id": "g0.build_foundation", "command": "bash scripts/build_foundation.sh", "exit": 0, "result": "22 foundation oleans rebuilt", "log": "g0_build_foundation.log"},
+    {"id": "g0.build_foundation_check", "command": "bash scripts/build_foundation.sh --check", "exit": 0, "result": "foundation ready"},
+    {"id": "g0.python_main", "command": "PYTHONPATH=search python3 -m unittest discover -s tests -v", "ran": 575, "ok": 575, "skipped": 42, "exit": 0, "m4_reference": "547 OK, 40 skipped", "log": "g0_main.log"},
+    {"id": "g0.differential", "command": "python3 -m unittest discover -s tests/differential -v", "ran": 17, "ok": 17, "skipped": 0, "exit": 0, "m4_reference": "17", "log": "g0_differential.log"},
+    {"id": "g0.schema_f2_replay", "command": "AE_F2_REPLAY=1 python3 -m unittest discover -s tests/schema -v", "ran": 150, "ok": 148, "skipped": 2, "exit": 0, "m4_reference": "122 OK (F2 replay subset)", "log": "g0_schema.log"},
+    {"id": "g0.cpp_build", "command": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAFFINITY_ENGINE_BUILD_TESTS=ON -DAFFINITY_ENGINE_BUILD_TOOLS=ON -DAFFINITY_ENGINE_BUILD_AUDIT=ON && cmake --build build -j1", "exit": 0, "result": "library, tools, audit driver, tests built", "log": "g0_cmake_build.log"},
+    {"id": "g0.ctest", "command": "(cd build && ctest --output-on-failure)", "tests": 8, "passed": 8, "failed": 0, "exit": 0, "result": "golden_aiger/affine/spec/diff/search, workspace_p5_1, engine_contract_p5, g3_consumer", "log": "g0_ctest.log"},
+    {"id": "g0.install_consumer", "command": "cmake --install build --prefix <PREFIX> --component sdk|audit; find_package(AffinityEngine) consumer", "exit": 0, "result": "SDK+audit installed; clean consumer builds, links, runs"},
+    {"id": "g0.nm_namespace", "command": "nm -C -g --defined-only libaffinity_engine.a", "result": "0 non-affinity_engine global text/data symbols; no aiglean::; no main"},
+    {"id": "g0.nm_audit_independence", "command": "nm -C ae-audit | grep -c affinity_engine", "result": "0 (audit driver links no SDK symbol)"},
+    {"id": "g2.freeze_f2", "command": "python3 scripts/freeze_inputs.py --check", "exit": 0, "result": "F2 hashes 27/27 match"},
+    {"id": "g2.b1b2b3_focused", "command": "python3 -m unittest tests.test_m4_w14_b3b1 tests.test_m4_w16_fixes tests.test_m4_w17_fixes tests.test_m4_w19_fixes tests.schema.test_f2_bindings tests.schema.test_artifacts -v", "ran": 170, "ok": 162, "skipped": 8, "exit": 0, "log": "g2_b1b2b3.log"},
+    {"id": "g2.cross_replay", "command": "python3 scripts/m5_p4_cross_replay.py --case irr-simple-1x1-b0 --case fixed-simple-4x3-a0-b5 --out <dir>", "exit": 0, "result": "both ported cases: cpp_first_divergence=null, cpp_chain_matches_reference=true, cpp_chain_audited=true", "log": "g2_cross_replay.log"},
+    {"id": "g2.b1_w14_e2e", "command": "AE_M4_W14_E2E=1 python3 -m unittest tests.test_m4_w14_b3b1.ShadowingRootE2ETest -v", "ran": 2, "ok": 2, "skipped": 0, "exit": 0, "result": "genuine full word audited; duplicated spec root refused", "log": "g2_w14_e2e.log"},
+    {"id": "g2.b1_w17_e2e", "command": "AE_M4_W17_E2E=1 python3 -m unittest tests.test_m4_w17_fixes.AggregateShadowingE2ETest -v", "ran": 3, "ok": 3, "skipped": 0, "exit": 0, "result": "genuine word audited; changed circuit refused; smuggled namespace shadow refused", "log": "g2_w17_e2e.log"},
+    {"id": "g2.m4_cert", "command": "AE_M4_CERT=1 python3 -m unittest tests.test_fixed_mac_certificate -v", "ran": 2, "ok": 2, "skipped": 0, "exit": 0, "log": "g2_m4cert.log"},
+    {"id": "g2.arith_gated", "command": "AE_M4_W5_TERMINAL=1 AE_M4_W6_DAG=1 AE_M4_W9_RADIX8=1 python3 -m unittest tests.test_m4_w5_terminal tests.test_m4_w6_dag tests.test_m4_w9_radix8_compact -v", "ran": 10, "ok": 10, "skipped": 0, "exit": 0, "log": "g2_arith_gated.log"},
+    {"id": "g2.signed_conditional", "command": "AE_SIGNED_MAC_AUDIT=1 AE_SIGNED_ASSUME=1 python3 -m unittest tests.test_signed_mac tests.test_conditional_end_to_end -v", "ran": 39, "ok": 39, "skipped": 0, "exit": 0, "result": "scenario B / W19 conditional audits and signed MAC audits green", "log": "g2_signed.log"},
+    {"id": "g2.ast_row_word_bindings", "command": "AE_M4_AST_AUDIT=1 AE_M4_ROW_AUDIT=1 AE_M4_W10_E2E=1 AE_M4_W12_E2E=1 AE_WORD_FIX_E2E=1 python3 -m unittest tests.test_m4_w2_ast_shared tests.test_m4_w2_row_geometry tests.test_m4_w10_bindings tests.test_m4_w12_fixes tests.test_word_aggregate_identity -v", "ran": 40, "ok": 40, "skipped": 0, "exit": 0, "log": "g2_word_batch2.log"},
+    {"id": "g2.word_mac_narrow_fix", "command": "AE_WORD_E2E=1 python3 -m unittest tests.test_word_end_to_end.WordEndToEndTest.test_mac_words_narrow_equal_wide_c -v", "ran": 1, "ok": 1, "skipped": 0, "exit": 0, "result": "after pinning model=simple to match the frozen catalog (see diff-disposal)", "log": "g2_word_mac_fix.log"},
+    {"id": "g2.word_e2e_observed", "command": "AE_WORD_E2E=1 python3 -m unittest tests.test_word_end_to_end -v", "result": "unsigned/signed/partial/acc-next/wrong-mapping cases ok; mac_narrow initially failed (test/catalog inconsistency) then fixed; run truncated at 70 min by single-core budget", "log": "g2_word_batch.log"},
+    {"id": "g3.asan_ubsan_ctest", "command": "clang++ ASan+UBSan build; ctest --output-on-failure", "tests": 8, "passed": 8, "failed": 0, "exit": 0, "sanitizer_reports": 0, "log": "g3_asan_ctest.log"},
+    {"id": "g3.libfuzzer", "command": "LibFuzzer targets x4 (AIGER/DIMACS/JSON/LRAT), 50000 runs each", "exit": 0, "result": "fuzz_aiger/fuzz_json/fuzz_dimacs/fuzz_lrat: 0 crashes, 0 sanitizer reports", "log": "g3_fuzz_*.log"},
+    {"id": "g3.engine_p5_faults", "command": "python3 -m unittest tests.schema.test_cpp_engine_p5 -v", "ran": 3, "ok": 3, "skipped": 0, "exit": 0, "result": "prove/emit reference parity; timeout leaves no success marker; repeated search refused", "log": "g3_engine_p5.log"}
+  ],
+  "not_run": [
+    {"id": "g1.full_339x2", "reason": "maintainer decision 2026-12-21 (M5-plan section 8): development-stage full remeasurement skipped"},
+    {"id": "g0.AE_BRIDGE_NAMING", "reason": "bridge-radix8-area-high-b63 search is >20 min on a single core; command + budget listed in unclosed.md"},
+    {"id": "g0.AE_BRIDGE_RUN", "reason": "P4b GuardBridgeAuditTest needs a completed bridge run (search/ + proof-source/Bit0/ + oleans/)"},
+    {"id": "g0.full_word_end_to_end_single_invocation", "reason": "AE_WORD_E2E suite exceeded the single-core run window; every subcase observed ok or was re-run green individually"}
+  ]
+}

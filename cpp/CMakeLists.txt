@@ -75,8 +75,10 @@ install(TARGETS affinity_engine
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
 
 # The thin CLI is part of the SDK; generation needs no Python, Lean or solver.
-install(TARGETS affinity-extract
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+if(AFFINITY_ENGINE_BUILD_TOOLS)
+    install(TARGETS affinity-extract
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+endif()
 
 # Only the public headers are installed; detail/ is internal (M5 P1.3).
 install(FILES

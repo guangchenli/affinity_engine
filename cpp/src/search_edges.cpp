@@ -177,7 +177,7 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
             Builder b(n);
             b.set_gates_with_canon(gates);
             ThresholdQuery query = local_threshold(n, gates, a, threshold, lower, &b);
-            write_file(here / "graph.hex", hex_encode(b.encode({query.root})));
+            write_file(here / "graph.hex", hex_encode(b.encode({static_cast<aig::Lit>(query.root)})));
             const std::vector<unsigned> live = aig::cone(b.gates(), n, query.root);
             write_file(here / "mismatch.cnf", aig::dimacs(b.gates(), n, query.root));
             std::string nodes;

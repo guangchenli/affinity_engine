@@ -34,7 +34,7 @@ def find(name, env, *candidates):
     return None
 
 
-class EngineEndToEndTest(unittest.TestCase):
+class EngineHarness(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.consumer = find('AE_ENGINE_P5', os.environ,
@@ -96,6 +96,8 @@ class EngineEndToEndTest(unittest.TestCase):
         self._spec.write_text(legacy_unsigned(1, 1, 0, 0).canonical_json())
         return inputs
 
+
+class EngineEndToEndTest(EngineHarness):
     def test_prove_and_reference(self):
         inputs = self.build_inputs()
         run = self.tmp / 'run'
@@ -132,6 +134,41 @@ class EngineEndToEndTest(unittest.TestCase):
         ref_leaf = [p.name for p in ref.glob('Run_*.lean')]
         self.assertEqual(leaf, ref_leaf, 'the terminal leaf name must match the reference')
         self.assertEqual(mismatches, [], f'engine bundle diverged from the reference: {mismatches}')
+
+
+class EngineFaultMatrixTest(EngineHarness):
+    """G3 clean-consumer faults: timeout, no success marker, repeated call."""
+
+    def test_timeout_leaves_no_success_marker(self):
+        inputs = self.build_inputs()
+        run = self.tmp / 'run-timeout'
+        # A zero wall budget expires before the first candidate: Stage::Timeout.
+        proc = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', self._spec,
+                        '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                        '--seconds', '4', '--wall-seconds', '0')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr[-500:])
+        result = json.loads(proc.stdout)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['stage'], 'timeout')
+        self.assertFalse((run / 'search' / 'stage-manifest.json').is_file(),
+                         'a timed-out search must not commit a success marker')
+
+    def test_repeated_search_is_rejected(self):
+        inputs = self.build_inputs()
+        run = self.tmp / 'run-repeat'
+        first = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', self._spec,
+                         '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                         '--seconds', '4')
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr[-500:])
+        # A second, non-recover call on the same committed workspace is refused
+        # without disturbing the committed stage.
+        second = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', self._spec,
+                          '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                          '--seconds', '4')
+        self.assertEqual(second.returncode, 1, second.stdout + second.stderr[-500:])
+        self.assertFalse(json.loads(second.stdout)['ok'])
+        self.assertTrue((run / 'search' / 'stage-manifest.json').is_file(),
+                        'the committed stage survives the refused repeat')
 
 
 if __name__ == '__main__':

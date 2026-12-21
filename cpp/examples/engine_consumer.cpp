@@ -7,7 +7,7 @@
 //   affinity-engine-consumer search|emit|prove \
 //       --raw RAW.aig --spec SPEC.json --inputs DIR --workspace DIR \
 //       [--solver CADICAL] [--checker CMD] [--module-prefix P] [--seconds N] \
-//       [--no-cert]
+//       [--wall-seconds N] [--no-cert]
 #include "affinity_engine/engine.hpp"
 
 #include <cstdlib>
@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
         else if (flag == "--checker") config.checker_path = next();
         else if (flag == "--module-prefix") config.module_prefix = next();
         else if (flag == "--seconds") config.budget.solver_seconds = std::stod(next());
+        else if (flag == "--wall-seconds") config.budget.wall_seconds = std::stod(next());
         else if (flag == "--evidence") evidence = next();
         else if (flag == "--no-cert") config.cert_mode = CertMode::None;
         else { std::cerr << "unknown argument " << flag << "\n"; return 2; }

@@ -6,12 +6,24 @@ project(AffinityEngine VERSION 0.1.0 LANGUAGES CXX)
 option(AFFINITY_ENGINE_BUILD_TESTS "Build the C++ golden differential tests" ON)
 option(AFFINITY_ENGINE_BUILD_TOOLS "Build the thin CLI tools" ON)
 option(AFFINITY_ENGINE_BUILD_AUDIT "Build the separate out-of-library audit driver" ON)
+option(AFFINITY_ENGINE_SANITIZE "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+option(AFFINITY_ENGINE_BUILD_FUZZ "Build the LibFuzzer targets (Clang only)" OFF)
+
+if(AFFINITY_ENGINE_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer
+                        -fno-sanitize-recover=all -g)
+    add_link_options(-fsanitize=address,undefined)
+endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)
     enable_testing()
 endif()
 
 add_subdirectory(cpp)
+
+if(AFFINITY_ENGINE_BUILD_FUZZ)
+    add_subdirectory(cpp/fuzz)
+endif()
 
 if(AFFINITY_ENGINE_BUILD_AUDIT)
     add_subdirectory(audit)
