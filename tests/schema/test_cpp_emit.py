@@ -382,5 +382,209 @@ class PipelineAuditTest(unittest.TestCase):
         self.assertNotEqual(build.returncode, 0, 'a mutated frontier was accepted by Lean')
 
 
+@unittest.skipIf(ae_emit() is None, 'ae-emit is not built')
+class EdgeBoundAuditTest(unittest.TestCase):
+    """4.3: the direct carry-edge bounds and the composed CheckedEdge modules.
+
+    Runs the frozen Python reference once on the 4×3 fixed multiplier, which
+    exercises ``emit_direct_chain`` (the arithmetic-screen-only ``emit_edge_bound``
+    path), then regenerates every ``CheckedBound_*`` / ``CheckedEdge_*`` module with
+    ``ae-emit``.  Each C++ module must equal the reference byte for byte, the whole
+    chain must compile from an empty directory and the top ``retained`` axiom set
+    must be inside the policy, and a conclusion-changing mutation of a bound must be
+    rejected by the kernel.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if ae_emit() is None or cadical() is None:
+            raise unittest.SkipTest('ae-emit or cadical unavailable')
+        if lean_toolchain() is None:
+            raise unittest.SkipTest('no built Lean toolchain')
+        cls.tmp = TemporaryDirectory()
+        base = Path(cls.tmp.name)
+        cls.run_dir = base / 'run'
+        env = {**os.environ, 'LEAN': lean_toolchain()[0],
+               'PAC_SAT_LEAN_DIR': os.environ.get('PAC_SAT_LEAN_DIR', str(REPO / 'toolchain')),
+               'AFFINITY_ENGINE_CPUS': '1'}
+        cls.raw = REPO / 'examples' / 'fixed_bits' / 'and-4x3-a0fixed.aig'
+        proc = subprocess.run(
+            [sys.executable, str(REPO / 'search' / 'run_with_lean.py'), str(cls.raw),
+             '--input-spec', str(REPO / 'examples' / 'fixed_bits' / 'spec-a0fixed.json'),
+             '--model', 'simple', '--out', str(cls.run_dir), '--jobs', '1', '--cpus', '1',
+             '--solver-seconds', '8'], env=env, capture_output=True, text=True, timeout=900)
+        if proc.returncode != 0:
+            raise unittest.SkipTest(f'reference pipeline did not complete: {proc.stderr[-500:]}')
+        cls.evidence = cls.run_dir / 'search'
+        cls.reference = cls.run_dir / 'proof-source'
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, 'tmp'):
+            cls.tmp.cleanup()
+
+    def _generate(self, out):
+        ae = ae_emit()
+        out.mkdir()
+        leaf = next(self.reference.glob('Run_*.lean')).stem
+        subprocess.run([str(ae), 'screened-lrat', str(self.evidence / 'terminal' / 'candidate-0'),
+                        str(out), str(self.reference / 'original-source.hex')], check=True)
+        subprocess.run([str(ae), 'frontier-bound', str(self.raw), str(self.evidence / 'frontier'),
+                        str(out / 'FreshRawInput.lean')], check=True)
+        subprocess.run([str(ae), 'direct-chain', str(self.reference / 'direct-paths.json'),
+                        str(self.evidence / 'frontier' / 'weighted-frontiers.json'), str(out),
+                        str(self.evidence / 'frontier' / 'affine.jsonl'),
+                        str(self.evidence / 'frontier' / 'affine-four.jsonl')], check=True)
+        subprocess.run([str(ae), 'terminal-bound', str(self.evidence / 'terminal' / 'candidate-0'),
+                        str(self.evidence / 'frontier' / 'weighted-frontiers.json'), leaf,
+                        str(out / 'RawTerminal.lean')], check=True)
+        subprocess.run([str(ae), 'weighted-chain', str(self.evidence),
+                        str(out / 'WeightedChain.lean')], check=True)
+        return leaf
+
+    def _compile_chain(self, out, leaf):
+        lean, lean_path = lean_toolchain()
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{lean_path}'}
+        modules = [leaf, 'FreshRawInput']
+        modules += sorted(p.stem for p in out.glob('CheckedBound_*.lean'))
+        modules += sorted(p.stem for p in out.glob('CheckedEdge_*.lean'))
+        modules += ['RawTerminal', 'WeightedChain']
+        for module in modules:
+            build = subprocess.run([lean, '-R', str(out), '-o', str(out / (module + '.olean')),
+                                    str(out / (module + '.lean'))], env=env, capture_output=True,
+                                   text=True, timeout=225)
+            self.assertEqual(build.returncode, 0, f'{module}:\n{build.stdout}\n{build.stderr}')
+        return env
+
+    def test_direct_chain_modules_match_reference(self):
+        out = Path(self.tmp.name) / 'cpp-edges'
+        self._generate(out)
+        names = sorted(p.name for p in out.glob('CheckedBound_*.lean'))
+        names += sorted(p.name for p in out.glob('CheckedEdge_*.lean'))
+        self.assertEqual(len(names), 12)
+        for name in names:
+            self.assertEqual((out / name).read_text(), (self.reference / name).read_text(),
+                             f'{name} differs from the reference emitter')
+
+    def test_edge_bound_chain_compiles_and_audits(self):
+        lean, _ = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-edge-audit'
+        leaf = self._generate(out)
+        env = self._compile_chain(out, leaf)
+        audit = out / 'AuditEdge.lean'
+        audit.write_text('import WeightedChain\n#print axioms AffinityEngine.WeightedChain.retained\n')
+        shown = subprocess.run([lean, '-R', str(out), str(audit)], env=env, capture_output=True,
+                               text=True, timeout=225)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        body = shown.stdout.split('depends on axioms:', 1)[1].split(']', 1)[0]
+        dirty = {t.strip().rstrip('✝') for t in body.strip(' []\n').split(',') if t.strip()}
+        core = {t for t in dirty if 'native_decide.ax_' not in t}
+        self.assertTrue(core <= CORE_AXIOMS, f'unexpected axioms {dirty}')
+
+    def test_mutated_bound_is_rejected(self):
+        lean, lean_path = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-edge-mutate'
+        leaf = self._generate(out)
+        target = next(p for p in out.glob('CheckedBound_*_lower.lean') if '_cut4_' in p.name)
+        src = target.read_text()
+        self.assertIn('theorem bound (i : Nat → Bool) : (0:Int) ≤', src)
+        mutated = src.replace('theorem bound (i : Nat → Bool) : (0:Int) ≤',
+                              'theorem bound (i : Nat → Bool) : (3:Int) ≤')
+        self.assertNotEqual(mutated, src)
+        target.write_text(mutated)
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{lean_path}'}
+        build = subprocess.run([lean, '-R', str(out), '-o', str(out / (target.stem + '.olean')),
+                                str(target)], env=env, capture_output=True, text=True, timeout=225)
+        self.assertNotEqual(build.returncode, 0, 'a mutated bound was accepted by Lean')
+
+
+@unittest.skipUnless(os.environ.get('AE_BRIDGE_RUN'), 'set AE_BRIDGE_RUN to a completed bridge run')
+@unittest.skipIf(ae_emit() is None, 'ae-emit is not built')
+class GuardBridgeAuditTest(unittest.TestCase):
+    """4.4: the guard selectors and the composed bridge module.
+
+    The bridge case (``bridge-radix8-area-high-b63``) is the only case with an
+    endpoint refinement; its search is long, so instead of running the pipeline
+    the test consumes a completed run given by ``AE_BRIDGE_RUN``.  It regenerates
+    every ``Select_*`` and ``GuardBridge_*`` module with ``ae-emit``, compares them
+    byte for byte to the reference and compiles the emitted bridge against the
+    reference tree.
+    """
+
+    @staticmethod
+    def _run_dir():
+        return Path(os.environ['AE_BRIDGE_RUN']).resolve()
+
+    @staticmethod
+    def _saferun(cmd):
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise AssertionError(f'{cmd} failed:\n{proc.stderr}')
+
+    def test_guard_modules_match_reference(self):
+        run_dir = self._run_dir()
+        evidence = run_dir / 'search'
+        reference = run_dir / 'proof-source' / 'Bit0'
+        ae = ae_emit()
+        self.assertTrue((evidence / 'endpoint' / 'index.json').exists())
+        eps = json.loads((evidence / 'endpoint' / 'index.json').read_text())['attempts']
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name)
+        # Generate each screened endpoint refinement with guard selectors.
+        for ep in eps:
+            if ep['status'] != 'screened':
+                continue
+            self._saferun([str(ae), 'guard-selectors', str(evidence / 'endpoint' / ep['path']),
+                           str(out), str(evidence / 'frontier' / 'affine.jsonl'),
+                           str(evidence / 'frontier' / 'affine-four.jsonl'),
+                           '--module-prefix', 'Bit0'])
+            name = 'GuardBridge_' + ep['path'].replace('-', '_')
+            self._saferun([str(ae), 'guard-bridge', str(evidence), str(out / 'Bit0' / (name + '.lean')),
+                           '--endpoint-path', ep['path'], '--frontier-module', 'FreshRawInput',
+                           '--module-prefix', 'Bit0'])
+        generated = sorted(p for p in (out / 'Bit0').glob('Select_*.lean'))
+        generated += sorted((out / 'Bit0').glob('GuardBridge_*.lean'))
+        self.assertTrue(generated)
+        for path in generated:
+            self.assertEqual(path.read_text(), (reference / path.name).read_text(),
+                             f'{path.name} differs from the reference emitter')
+
+    def test_emitted_bridge_compiles_against_reference(self):
+        if lean_toolchain() is None:
+            self.skipTest('no built Lean toolchain')
+        run_dir = self._run_dir()
+        evidence = run_dir / 'search'
+        oleans = run_dir / 'oleans'
+        ae = ae_emit()
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name)
+        eps = json.loads((evidence / 'endpoint' / 'index.json').read_text())['attempts']
+        for ep in eps:
+            if ep['status'] != 'screened':
+                continue
+            self._saferun([str(ae), 'guard-selectors', str(evidence / 'endpoint' / ep['path']),
+                           str(out), str(evidence / 'frontier' / 'affine.jsonl'),
+                           str(evidence / 'frontier' / 'affine-four.jsonl'),
+                           '--module-prefix', 'Bit0'])
+            name = 'GuardBridge_' + ep['path'].replace('-', '_')
+            self._saferun([str(ae), 'guard-bridge', str(evidence), str(out / 'Bit0' / (name + '.lean')),
+                           '--endpoint-path', ep['path'], '--frontier-module', 'FreshRawInput',
+                           '--module-prefix', 'Bit0'])
+        lean, lean_path = lean_toolchain()
+        env = {**os.environ, 'LEAN_PATH': f'{oleans}:{out}:{lean_path}'}
+        # Compile the guard leaves, then the composites, then the composed bridge.
+        leaves = sorted((out / 'Bit0').glob('Select_*_lower.lean'))
+        leaves += sorted((out / 'Bit0').glob('Select_*_upper.lean'))
+        comps = sorted((out / 'Bit0').glob('Select_*.lean'))
+        comps = [p for p in comps if not p.name.endswith(('_lower.lean', '_upper.lean'))]
+        bridges = sorted((out / 'Bit0').glob('GuardBridge_*.lean'))
+        for path in leaves + comps + bridges:
+            build = subprocess.run([lean, '-R', str(out), '-o', str(path.with_suffix('.olean')),
+                                    str(path)], env=env, capture_output=True, text=True, timeout=600)
+            self.assertEqual(build.returncode, 0, f'{path.name}:\n{build.stdout}\n{build.stderr}')
+
+
 if __name__ == '__main__':
     unittest.main()

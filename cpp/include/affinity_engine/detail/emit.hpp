@@ -104,4 +104,38 @@ struct AstText {
 [[nodiscard]] std::string array_text(const std::vector<Lit>& xs);
 [[nodiscard]] std::string list_text(const std::vector<Lit>& xs);
 
+// ---- emit_edge_bound.py -----------------------------------------------------
+// Emit a typed affine and comparator replay for a direct carry-edge bound
+// (emit_edge_bound.generate).  ``rule_files`` are the affine rule banks
+// (affine.jsonl / affine-four.jsonl).  ``base_aig`` is required only for the
+// arithmetic-screen-only ("reflected") receipts.
+void emit_edge_bound(const fs::path& folder, const std::vector<fs::path>& rule_files,
+                     const std::string& cnfmod, const fs::path& out, bool bind_only = false,
+                     const std::optional<fs::path>& base_aig = std::nullopt,
+                     const std::string& prefix = "");
+
+// ---- emit_direct_chain.py ---------------------------------------------------
+// For every direct screened edge in ``direct_paths`` (a JSON list of edge
+// folders), emit the lower/upper ``CheckedBound`` leaves and the composed
+// ``CheckedEdge`` module.  Returns the written module paths; edges with no typed
+// arithmetic-only emitter are reported on stderr and skipped.
+void emit_direct_chain(const fs::path& direct_paths, const fs::path& frontier,
+                       const fs::path& out, const std::vector<fs::path>& rule_files,
+                       const std::string& prefix = "");
+
+// ---- emit_guard_selectors.py ------------------------------------------------
+// Emit the comparison leaves and their conjunctions for the discovered guard
+// selectors of a checked endpoint refinement (emit_guard_selectors.main).
+void emit_guard_selectors(const fs::path& refinement, const fs::path& out,
+                          const std::vector<fs::path>& rule_files, const std::string& prefix = "");
+
+// ---- emit_guard_bridge.py ---------------------------------------------------
+// Compose a reflected nested endpoint chain into an exact quotient interface
+// (emit_guard_bridge.main).  ``endpoint_path`` selects the checked refinement by
+// its directory name.
+void emit_guard_bridge(const fs::path& evidence, const fs::path& out,
+                       const std::string& endpoint_path = "",
+                       const std::string& frontier_module = "FreshRawInput",
+                       const std::string& prefix = "");
+
 }  // namespace affinity_engine::detail::emit
