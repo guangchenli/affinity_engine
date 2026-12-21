@@ -14,10 +14,11 @@ emit_screened_lrat, emit_frontier_bound, emit_weighted_chain,
 emit_terminal_bound, emit_edge_composition), the 4.3 edge bounds
 (emit_edge_bound / emit_direct_chain), the 4.4 guard selectors / bridge
 (emit_guard_selectors / emit_guard_bridge), the 4.5 rows (emit_row_aliases /
-emit_booth_math / emit_math_join) and the 4.6 cofactor transfer / conditional
-top (emit_cofactor_transfer); the remaining rows (4.6 emit_word_aggregate, 4.7
-prepare_lean / run_word) are reported as deferred with their blocking row
-instead of being silently skipped.
+emit_booth_math / emit_math_join), the 4.6 cofactor transfer / conditional
+top (emit_cofactor_transfer) and the 4.7 proof-source driver (prepare_lean,
+exercised by ``tests/schema/test_cpp_emit.py::PrepareLeanAuditTest``); the
+remaining rows (4.6 emit_word_aggregate, 4.7 run_word) are reported as deferred
+with their blocking row instead of being silently skipped.
 
 Usage:
     PAC_SAT_LEAN_DIR=... LEAN=/usr/bin/lean \

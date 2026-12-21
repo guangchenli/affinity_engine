@@ -817,5 +817,91 @@ class CofactorTransferAuditTest(unittest.TestCase):
         self.assertTrue(core <= CORE_AXIOMS, f'unexpected axioms {dirty}')
 
 
+@unittest.skipIf(ae_emit() is None, 'ae-emit is not built')
+class PrepareLeanAuditTest(unittest.TestCase):
+    """4.7: ``prepare_lean.py`` — the proof-source driver.
+
+    Runs the frozen reference on the fixed 4×3 multiplier (which exercises the
+    reconstructed Booth rows, the direct carry edges and the ``End2End`` top),
+    regenerates the whole proof-source tree with ``ae-emit prepare-lean`` and
+    compares every module byte for byte.  When a Lean toolchain is present the
+    C++-generated tree compiles and ``End2End.mult`` is axiom-audited.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if ae_emit() is None or cadical() is None:
+            raise unittest.SkipTest('ae-emit or cadical unavailable')
+        cls.tmp = TemporaryDirectory()
+        cls.run_dir = Path(cls.tmp.name) / 'run'
+        env = {**os.environ, 'AFFINITY_ENGINE_CPUS': '1'}
+        cls.raw = REPO / 'examples' / 'fixed_bits' / 'and-4x3-a0fixed.aig'
+        proc = subprocess.run(
+            [sys.executable, str(REPO / 'search' / 'run_with_lean.py'), str(cls.raw),
+             '--input-spec', str(REPO / 'examples' / 'fixed_bits' / 'spec-a0fixed.json'),
+             '--model', 'simple', '--out', str(cls.run_dir), '--jobs', '1', '--cpus', '1',
+             '--solver-seconds', '8'], env=env, capture_output=True, text=True, timeout=900)
+        if proc.returncode != 0:
+            raise unittest.SkipTest(f'multiplier pipeline did not complete: {proc.stderr[-500:]}')
+        cls.reference = cls.run_dir / 'proof-source'
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, 'tmp'):
+            cls.tmp.cleanup()
+
+    def _generate(self, out):
+        ae = ae_emit()
+        subprocess.run([str(ae), 'prepare-lean', str(self.raw), str(self.run_dir / 'search'),
+                        str(out), '--solver', str(cadical()), '--support-dir', str(REPO / 'search')],
+                       check=True, capture_output=True)
+
+    def test_tree_matches_reference(self):
+        out = Path(self.tmp.name) / 'cpp-prep'
+        self._generate(out)
+        for ref in sorted(self.reference.rglob('*.lean')):
+            rel = ref.relative_to(self.reference)
+            if rel.name == 'AuditGenerated.lean':
+                continue
+            cpp = (out / rel).read_text().replace(str(out), str(self.reference))
+            self.assertEqual(cpp, ref.read_text(), f'{rel} differs from the reference emitter')
+
+    def test_tree_compiles_and_end2end_axioms_approved(self):
+        if lean_toolchain() is None:
+            self.skipTest('no built Lean toolchain')
+        lean, lean_path = lean_toolchain()
+        out = Path(self.tmp.name) / 'cpp-prep-audit'
+        self._generate(out)
+        env = {**os.environ, 'LEAN_PATH': f'{out}:{out / "rows"}:{lean_path}'}
+        order = sorted(p.stem for p in out.glob('Run_*.lean'))
+        order += ['FreshRawInput']
+        order += [m for m in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic')
+                  if (out / 'rows' / (m + '.lean')).exists()]
+        order += sorted(p.stem for p in out.glob('CheckedBound_*'))
+        order += sorted(p.stem for p in out.glob('CheckedEdge_*'))
+        order += ['FreshWord']
+        order += sorted(p.stem for p in (out / 'rows').glob('FreshAlias*.lean'))
+        order += sorted(p.stem for p in (out / 'rows').glob('FreshRow*.lean'))
+        order += ['InputSpec', 'RawTerminal', 'WeightedChain', 'End2End']
+        for module in order:
+            path = out / (module + '.lean')
+            if not path.exists():
+                path = (out / 'rows' / (module + '.lean'))
+            if not path.exists():
+                continue
+            build = subprocess.run([lean, '-R', str(out), '-o', str(path.with_suffix('.olean')),
+                                    str(path)], env=env, capture_output=True, text=True, timeout=225)
+            self.assertEqual(build.returncode, 0, f'{module}:\n{build.stdout}\n{build.stderr}')
+        audit = out / 'AuditEnd.lean'
+        audit.write_text('import End2End\n#print axioms AffinityEngine.End2End.mult\n')
+        shown = subprocess.run([lean, '-R', str(out), str(audit)], env=env, capture_output=True,
+                               text=True, timeout=225)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        body = shown.stdout.split('depends on axioms:', 1)[1].split(']', 1)[0]
+        dirty = {t.strip().rstrip('✝') for t in body.strip(' []\n').split(',') if t.strip()}
+        core = {t for t in dirty if 'native_decide.ax_' not in t}
+        self.assertTrue(core <= CORE_AXIOMS, f'unexpected axioms {dirty}')
+
+
 if __name__ == '__main__':
     unittest.main()

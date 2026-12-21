@@ -11,10 +11,10 @@ throughout (`--jobs 1 --cpus 1`, `AFFINITY_ENGINE_CPUS=1`, no `taskset`).
 
 | File | Role |
 | --- | --- |
-| `cpp/include/affinity_engine/detail/emit.hpp` | Declarations for `emit_row_aliases`, the geometry helpers, `emit_booth_math`, `emit_math_join`, `emit_cofactor_transfer`, `emit_cofactor_top`. |
-| `cpp/src/emit_math.cpp` | **New.** The 4.5/4.6 generators: `emit_row_aliases`; the `emit_booth_math` word geometry (`emit_words`, `wordS_aInput`, `word_aInput`, `emit_row`, `emit_corr_row`, `emit_cross_row`); `emit_math_join` (unsigned *and* signed, `emit_signed_simple`/`emit_signed_booth`, `addend_module`, `result_nat_spec`, `signed_tail`); `emit_cofactor_transfer` (transfer) and `emit_cofactor_top` (the signed conditional top). |
-| `cpp/tools/ae_emit.cpp` | New subcommands `row-aliases`, `booth-math`, `math-join`, `cofactor-transfer`, `cofactor-top`. |
-| `tests/schema/test_cpp_emit.py` | `BoothMathAuditTest` (4.5) and `CofactorTransferAuditTest` (4.6). |
+| `cpp/include/affinity_engine/detail/emit.hpp` | Declarations for `emit_row_aliases`, the geometry helpers, `emit_booth_math`, `emit_math_join`, `emit_cofactor_transfer`, `emit_cofactor_top`, `make_rows` and `prepare_lean`. |
+| `cpp/src/emit_math.cpp` | **New.** The 4.5/4.6/4.7 generators: `emit_row_aliases`; the `emit_booth_math` word geometry (`emit_words`, `wordS_aInput`, `word_aInput`, `emit_row`, `emit_corr_row`, `emit_cross_row`); `emit_math_join` (unsigned *and* signed, `emit_signed_simple`/`emit_signed_booth`, `addend_module`, `result_nat_spec`, `signed_tail`); `emit_cofactor_transfer` (transfer) and `emit_cofactor_top` (the signed conditional top); `make_rows`/`selectors` and the `prepare_lean` proof-source driver. |
+| `cpp/tools/ae_emit.cpp` | New subcommands `row-aliases`, `booth-math`, `math-join`, `cofactor-transfer`, `cofactor-top`, `prepare-lean`. |
+| `tests/schema/test_cpp_emit.py` | `BoothMathAuditTest` (4.5), `CofactorTransferAuditTest` (4.6) and `PrepareLeanAuditTest` (4.7). |
 | `scripts/m5_p4_cross_replay.py` | Regenerates the rows subtree and the cofactor transfer/top with `ae-emit`; the assumed case is now reported as ported. |
 
 The port consumes Python-produced evidence (the frozen search's `arithmetic-rows.json`,
@@ -46,7 +46,7 @@ cofactor `InputSpec`s); the P2 search front end stays Python (base status assump
 | 4.6 | `emit_cofactor_transfer.py` (`emit_top`) | `ae-emit cofactor-top` | byte-identical (`End2EndAssuming`, `macAssuming`) | `macAssuming` axioms approved; compiles | — | **ported + verified** |
 | 4.6 | `prepare_lean_assumed.py` | — | — | — | — | **deferred** (orchestration; see §6) |
 | 4.6 | `emit_word_aggregate.py` | — | — | — | — | **deferred** (see §6) |
-| 4.7 | `prepare_lean.py` | — | — | — | — | **deferred** (needs `booth_splice.make_rows`; see §6) |
+| 4.7 | `prepare_lean.py` | `ae-emit prepare-lean` | byte-identical whole tree (8 cases) | `End2End.mult` axioms approved; tree compiles | — | **ported + verified** |
 | 4.7 | `run_with_lean.py`, `run_word.py` | — | — | — | — | **deferred** (P2 front end orchestration; see §6) |
 
 ### 3.1 Cases exercised (this worktree)
@@ -60,6 +60,12 @@ cofactor `InputSpec`s); the P2 search front end stays Python (base status assump
 | `signed-mac-2x2-c2-radix4` | radix4, `math_sign=[0]` | 4 | A/B/C | yes | yes | byte-identical |
 | `signed-mac-2x2-c2` (radix8) | radix8 | 3 | A/B/C | yes | yes | byte-identical |
 | `signed-mac-2x2-c2 --assume a:0=0` | simple | 5 | A/B/C | yes | yes | byte-identical (`CofactorTransfer` + `End2EndAssuming` too) |
+
+`ae-emit prepare-lean` regenerates the **whole** proof-source tree (including the
+reconstructed Booth rows, the direct carry edges, `InputSpec`, `WeightedChain`
+and the `End2End` top) byte-identically for every case above, and additionally
+for `mac-u-2x3-c4` under `simple`/`radix4`/`radix8` (8 trees, 176 Lean modules
+compared).
 
 ## 4. P4.8 cross-replay
 
@@ -85,8 +91,8 @@ modules are now byte-identical.
 
 ## 5. Tests
 
-`tests/schema/test_cpp_emit.py` adds two run-gated classes (both part of the `tests/schema`
-suite and skipped when `ae-emit`/CaDiCaL/the toolchain are absent):
+`tests/schema/test_cpp_emit.py` adds three run-gated classes (all part of the
+`tests/schema` suite and skipped when `ae-emit`/CaDiCaL/the toolchain are absent):
 
 * `BoothMathAuditTest` (3 tests): runs the signed 2×2 MAC reference, regenerates every
   `FreshAlias*`/`FreshWord`/`FreshRow*`/`InputSpec` module, byte-compares, compiles the
@@ -95,25 +101,24 @@ suite and skipped when `ae-emit`/CaDiCaL/the toolchain are absent):
 * `CofactorTransferAuditTest` (2 tests): runs the scenario-B reference, regenerates the
   transfer leaf, `CofactorTransfer` and `End2EndAssuming`, byte-compares, compiles both and
   checks the `macAssuming` axioms.
+* `PrepareLeanAuditTest` (2 tests): runs the fixed 4×3 reference, regenerates the whole
+  proof-source tree with `ae-emit prepare-lean`, byte-compares every module, compiles the tree
+  from an empty directory (rows root on `LEAN_PATH`) and checks the `End2End.mult` axioms.
 
 ## 6. Remaining work (P4)
 
-* **4.6 `prepare_lean_assumed.py` / `emit_word_aggregate.py`.**  `emit_transfer`/`emit_top`
-  (the two emitters `prepare_lean_assumed` calls) are ported; the orchestration glue
-  (`transfer_check.transfer`, which constructs the `good ∧ (origPO ⊕ cofPO)` query, and
-  `emit_word_aggregate`'s per-bit certificate verification + `lean_build_graph` rebuild)
-  is a P2/P5 concern.  The C++ `cofactor-transfer`/`cofactor-top` consume the Python-produced
-  transfer receipt.
-* **4.7 `prepare_lean.py`.**  This driver reconstructs the complete row list with
-  `booth_splice.make_rows` (which needs `booth_candidates.selectors`) and orchestrates every
-  already-ported emitter; porting `make_rows`/`selectors` is the remaining dependency for a
-  Python-free `prepare_lean`.
+* **4.6 `prepare_lean_assumed.py`.**  `emit_transfer`/`emit_top` (the two emitters it calls)
+  and the `prepare_lean` step it runs on the cofactor are ported; the orchestration glue
+  (`transfer_check.transfer`, which constructs the `good ∧ (origPO ⊕ cofPO)` query) is a P2
+  front-end concern.  The C++ `cofactor-transfer`/`cofactor-top` consume the Python-produced
+  transfer receipt; a C++ `prepare-lean-assumed` entry point is the natural next cut.
+* **4.6 `emit_word_aggregate.py`.**  Needs a completed `run_word` run (per-bit certificates
+  with audit indices); its per-bit verification + `lean_build_graph` rebuild orchestration is
+  a P2/P5 concern.  It is exercised once `run_word` lands.
 * **4.7 `run_with_lean.py` / `run_word.py`.**  These orchestrate the P2 search
   (`run_search.py`) and the Lean audit; per the maintainer decision the search front end
-  stays Python, so a C++ `prepare-lean` entry point plus a thin hybrid driver is the natural
-  next cut (mirroring `scripts/run_hybrid.py`).
-* **4.6 `emit_word_aggregate`** needs a completed `run_word` run (per-bit certificates with
-  audit indices); it is exercised once `prepare_lean` lands.
+  stays Python, so a thin hybrid driver over the ported `prepare_lean` (mirroring
+  `scripts/run_hybrid.py`) is the remaining piece.
 
 ## 7. Assumptions and uncertainties recorded
 
@@ -121,9 +126,11 @@ suite and skipped when `ae-emit`/CaDiCaL/the toolchain are absent):
    byte-identical; the port is checked by (a) byte-comparing the emitted source where the
    reference is deterministic and (b) compiling and axiom-auditing the C++ output.  Every
    ported module is byte-identical to the reference today.
-2. **`ae-emit row-aliases` shells out to CaDiCaL** for the `proof.lrat` of each alias row,
-   exactly as the Python reference does; the in-process CaDiCaL path (P1.1/P2) is still
-   deferred.
+2. **`ae-emit row-aliases` and `prepare-lean` shell out to CaDiCaL** for the
+   `proof.lrat` of each alias row, exactly as the Python reference does; the in-process
+   CaDiCaL path (P1.1/P2) is still deferred.  `prepare-lean` also takes an explicit
+   `--support-dir` for the fixed support modules (`BoothMathSign`/`PartialProductModels`/
+   `SignedArithmetic`) it copies into the rows root.
 3. **The C++ emitters consume Python-produced evidence** (`arithmetic-rows.json`,
    `augmented.aig`, `input-spec.json`, the transfer receipt); the P2 front end stays Python.
 4. **The toolchain is not bundled** in this worktree; verification used a prebuilt PacSat
@@ -143,6 +150,9 @@ export AE_EMIT="$PWD/build/cpp/ae-emit" PYTHONPATH=search AFFINITY_ENGINE_CPUS=1
 bash scripts/build_foundation.sh
 python3 -m unittest tests.schema.test_cpp_emit.BoothMathAuditTest -v          # 3 OK
 python3 -m unittest tests.schema.test_cpp_emit.CofactorTransferAuditTest -v   # 2 OK
+python3 -m unittest tests.schema.test_cpp_emit.PrepareLeanAuditTest -v        # 2 OK
+bash -c 'ae-emit prepare-lean examples/fixed_bits/and-4x3-a0fixed.aig \
+  /tmp/opencode/ref-fixed4x3/search /tmp/opencode/pl --solver "$(which cadical)" --support-dir search'
 python3 scripts/m5_p4_cross_replay.py --case irr-simple-1x1-b0 \
   --case fixed-simple-4x3-a0-b5 --case m4-signed-assumed-2x2-c2 --out /tmp/opencode/xrep
 ```

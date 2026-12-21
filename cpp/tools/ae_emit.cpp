@@ -47,7 +47,9 @@ namespace {
                  "  ae-emit cofactor-transfer OUTDIR --transfer-dir D --namespace NS [--core-name N] "
                  "[--core-ns NS] [--module-prefix P]\n"
                  "  ae-emit cofactor-top OUTDIR --base-spec B --cofactor-spec C --transfer-dir D "
-                 "--namespace NS --transfer-ns TNS --model M [--swap-operands] [--module-prefix P]\n";
+                 "--namespace NS --transfer-ns TNS --model M [--swap-operands] [--module-prefix P]\n"
+                 "  ae-emit prepare-lean AIG EVIDENCE OUT --solver S --support-dir DIR "
+                 "[--module-prefix P]\n";
     std::exit(2);
 }
 
@@ -344,6 +346,28 @@ int main(int argc, char** argv) {
                                     receipt.at("cof_po").as_int().get_si(), ns, transfer_ns, base, cof,
                                     model, swap, prefix);
             std::cout << argv[2] << "\n";
+            return 0;
+        }
+        if (cmd == "prepare-lean") {
+            if (argc < 5) usage("prepare-lean needs AIG EVIDENCE OUT");
+            std::string solver, support_dir, prefix;
+            for (int i = 5; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--solver") solver = next();
+                else if (flag == "--support-dir") support_dir = next();
+                else if (flag == "--module-prefix") prefix = next();
+                else usage("unknown flag " + flag);
+            }
+            if (solver.empty() || support_dir.empty())
+                usage("prepare-lean needs --solver and --support-dir");
+            prefix = emit::validated_prefix(prefix);
+            const emit::PrepareResult r =
+                emit::prepare_lean(argv[2], argv[3], argv[4], solver, support_dir, prefix);
+            std::cout << r.manifest.string() << "\n";
             return 0;
         }
         if (cmd == "guard-bridge") {

@@ -211,10 +211,25 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
 // orchestrates are already ported (see the entry points above).
 
 // ---- prepare_lean.py --------------------------------------------------------
-// DEFERRED (P4 4.7): the proof-source driver reconstructs the complete Booth row
-// list with booth_splice.make_rows (see booth_candidates.selectors) and
-// orchestrates every already-ported emitter plus the Lean ``End2End`` module and
-// the build manifest.  Porting ``make_rows``/``selectors`` is the remaining
-// dependency for a Python-free prepare_lean (see docs/M5-P4c-status.md §6).
+// The proof-source driver: reconstruct the complete Booth row list from the
+// frozen search evidence (booth_splice.make_rows / booth_candidates.selectors),
+// regenerate every ported module and write the build manifest.  ``support_dir``
+// holds the fixed support modules (BoothMathSign.lean / PartialProductModels.lean
+// / SignedArithmetic.lean) copied into the rows root when needed.
+struct PrepareResult {
+    fs::path manifest;
+    std::string entry_module;
+    std::string audit_theorem;
+    std::vector<std::string> modules;
+};
+PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const fs::path& out,
+                           const std::string& solver, const fs::path& support_dir,
+                           const std::string& prefix = "");
+
+// Reconstruct the Booth reference row geometry on ``builder`` (which must already
+// hold the augmented gates + structural canon).  Returns ``(sign, bits)`` per row.
+[[nodiscard]] std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(
+    aig::Builder& builder, const spec::InputSpec& sp, bool swap_operands,
+    const std::vector<long>& math_sign_rows, const std::string& model);
 
 }  // namespace affinity_engine::detail::emit

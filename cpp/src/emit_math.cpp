@@ -5,6 +5,7 @@
 #include "affinity_engine/detail/emit.hpp"
 
 #include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/sha256.hpp"
 
 #include <algorithm>
 #include <array>
@@ -410,10 +411,10 @@ const char* kPre =
     for (long k = 0; k < na; ++k) rec_lits_v.push_back(recoder_op.pu_literal(k));
     std::vector<long> w3;
     std::vector<std::pair<long, long>> actual, S;
-    for (long k = 0; k < W; ++k) {
-        if (w1[k]) actual.push_back({k, w1[k]});
-        if (w2[k]) actual.push_back({k, w2[k]});
-    }
+    // Python ``[(k, l) for ws in [w1, w2] for k, l in enumerate(ws) if l]``.
+    for (const std::vector<long>* ws : {&w1, &w2})
+        for (long k = 0; k < W; ++k)
+            if ((*ws)[k]) actual.push_back({k, (*ws)[k]});
     S = actual;
     long carry = 0;
     std::vector<std::string> row_source;
@@ -1975,6 +1976,358 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
          "#print axioms " + assuming + "\n"
          "end " + ns + "\n";
     write_file(dest(out, "End2EndAssuming", prefix), s);
+}
+
+// ---- prepare_lean.py --------------------------------------------------------
+namespace {
+
+// booth_candidates.selectors: the Booth digit -> selected literal map at a row.
+[[nodiscard]] std::pair<std::map<long, Lit>, Lit> selectors(aig::Builder& b, const Operand& operand,
+                                                           long row, int stride) {
+    std::vector<Lit> w = control_pins(operand, row, stride);
+    if (stride == 2) w = {w[0], w[1], w[3]};
+    const long limit = 1L << (stride - 1);
+    std::map<long, Lit> s;
+    for (long d = -limit; d <= limit; ++d) s[d] = 0;
+    for (long d = 0; d < (1L << (stride + 1)); ++d) {
+        std::vector<long> a;
+        for (int j = 0; j <= stride; ++j) a.push_back((d >> j) & 1);
+        Lit cell = 1;
+        for (std::size_t idx = 0; idx < w.size(); ++idx)
+            cell = b.land(cell, w[idx] ^ static_cast<Lit>(1 - a[idx]));
+        long value = a[0];
+        for (int k = 0; k < stride - 1; ++k) value += (1L << k) * a[k + 1];
+        value -= limit * a.back();
+        s[value] = b.lor(s[value], cell);
+    }
+    return {s, w.back()};
+}
+
+[[nodiscard]] std::vector<fs::path> find_receipts(const fs::path& root) {
+    std::vector<fs::path> out;
+    if (!fs::exists(root)) return out;
+    for (fs::recursive_directory_iterator it(root), end; it != end; ++it)
+        if (it->is_regular_file() && it->path().filename() == "receipt.json") out.push_back(it->path());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+[[nodiscard]] std::string json_field_str(const Json& j, const char* key) {
+    const Json* p = j.find(key);
+    return (p && !p->is_null()) ? p->as_string() : std::string();
+}
+
+[[nodiscard]] bool identity_matches(const Json& record, const std::string& raw_sha,
+                                    const std::string& spec_sha, long spec_ver) {
+    if (record.find("spec_sha256") == nullptr && record.find("spec_version") == nullptr) return true;
+    if (record.find("spec_version") == nullptr) return false;
+    return json_field_str(record, "raw_sha256") == raw_sha &&
+           json_field_str(record, "spec_sha256") == spec_sha &&
+           record.at("spec_version").as_int().get_si() == spec_ver;
+}
+
+}  // namespace
+
+std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(aig::Builder& b, const InputSpec& sp,
+                                                        bool swap,
+                                                        const std::vector<long>& math_sign_rows,
+                                                        const std::string& model) {
+    const auto [recoder, data] = operand_roles(sp, swap);
+    const long na = static_cast<long>(recoder->width), nb = static_cast<long>(data->width);
+    const long W = model_row_width(model, nb);
+    std::vector<Lit> x;
+    for (long i = 0; i < W; ++i) x.push_back(i < nb ? data->pu_literal(static_cast<unsigned>(i)) : 0);
+    std::vector<std::pair<Lit, std::vector<Lit>>> rows;
+    if (model == "simple") {
+        for (long j = 0; j < na; ++j) {
+            std::vector<Lit> mag;
+            for (Lit l : x)
+                mag.push_back(b.land(recoder->pu_literal(static_cast<unsigned>(j)), l));
+            rows.push_back({0, mag});
+        }
+        if (recoder->signed_) {
+            const Lit sigma = recoder->pu_literal(recoder->width - 1);
+            std::vector<Lit> mag, r;
+            for (long k = 0; k < nb; ++k)
+                mag.push_back(b.land(sigma, data->pu_literal(static_cast<unsigned>(k))));
+            for (Lit l : mag) r.push_back(b.lxor(l, sigma));
+            rows.push_back({static_cast<long>(sigma), r});
+        }
+        if (data->signed_) {
+            const Lit sigma = data->pu_literal(data->width - 1);
+            std::vector<Lit> mag, r;
+            for (long k = 0; k < na; ++k)
+                mag.push_back(b.land(sigma, recoder->pu_literal(static_cast<unsigned>(k))));
+            for (Lit l : mag) r.push_back(b.lxor(l, sigma));
+            rows.push_back({static_cast<long>(sigma), r});
+        }
+        if (cross_term_row(sp))
+            rows.push_back({0, {b.land(recoder->pu_literal(recoder->width - 1),
+                                       data->pu_literal(data->width - 1))}});
+        return rows;
+    }
+    const int stride = model_stride(model);
+    std::vector<Lit> x2 = {0}, x4 = {0, 0};
+    for (long i = 0; i + 1 < W; ++i) x2.push_back(x[i]);
+    for (long i = 0; i + 2 < W; ++i) x4.push_back(x[i]);
+    std::vector<std::vector<Lit>> words;
+    if (stride == 1) {
+        words.push_back(x);
+    } else if (model == "radix8") {
+        std::vector<aig::Pair> z;
+        for (long i = 0; i < W; ++i) z.push_back({x[i], x2[i]});
+        words.push_back(x);
+        words.push_back(x2);
+        const std::vector<aig::Lit> rip = b.ripple(z);
+        words.push_back(std::vector<Lit>(rip.begin(), rip.end()));
+        words.push_back(x4);
+    } else {
+        words.push_back(x);
+        words.push_back(x2);
+    }
+    for (long j = 0; j < model_row_count(model, na); ++j) {
+        auto [sel, sign] = selectors(b, *recoder, j, stride);
+        Lit negative = sign;
+        if (std::find(math_sign_rows.begin(), math_sign_rows.end(), j) != math_sign_rows.end()) {
+            negative = 0;
+            for (long digit = -static_cast<long>(words.size()); digit < 0; ++digit)
+                negative = b.lor(negative, sel[digit]);
+        }
+        std::vector<Lit> mag(W, 0);
+        for (std::size_t wi = 0; wi < words.size(); ++wi) {
+            const Lit pred = b.lor(sel[static_cast<long>(wi) + 1], sel[-static_cast<long>(wi) - 1]);
+            for (long i = 0; i < W; ++i) mag[i] = b.lor(mag[i], b.land(pred, words[wi][i]));
+        }
+        std::vector<Lit> r;
+        for (Lit l : mag) r.push_back(b.lxor(l, negative));
+        rows.push_back({static_cast<long>(negative), r});
+    }
+    if (data->signed_) {
+        const Lit sigma = data->pu_literal(data->width - 1);
+        std::vector<Lit> mag, r;
+        for (long k = 0; k < na; ++k)
+            mag.push_back(b.land(sigma, recoder->pu_literal(static_cast<unsigned>(k))));
+        for (Lit l : mag) r.push_back(b.lxor(l, sigma));
+        rows.push_back({static_cast<long>(sigma), r});
+    }
+    if (cross_term_row(sp))
+        rows.push_back({0, {b.land(recoder->pu_literal(recoder->width - 1),
+                                   data->pu_literal(data->width - 1))}});
+    return rows;
+}
+
+PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const fs::path& out,
+                           const std::string& solver, const fs::path& support_dir,
+                           const std::string& prefix) {
+    PrepareResult result;
+    const fs::path E = fs::weakly_canonical(evidence);
+    const fs::path src = fs::weakly_canonical(raw);
+    const fs::path odir = out;
+    if (!prefix.empty()) fs::create_directories(odir);
+    else if (fs::exists(odir)) throw std::runtime_error("proof-source output already exists");
+    fs::create_directories(odir);
+    const fs::path datadir = prefixed_dir(odir, prefix);
+    const fs::path rows_root = odir / "rows";
+    const fs::path rowdir = prefixed_dir(rows_root, prefix);
+
+    const Json floor = parse_json(read_file(E / "frontier" / "summary.json"), true);
+    const std::string raw_bytes = read_file(src);
+    const aig::Aig raw_aig = aig::Aig::parse(raw_bytes);
+    const unsigned raw_n = raw_aig.input_count;
+    InputSpec sp;
+    if (const Json* s = floor.find("spec"); s && !s->is_null()) sp = spec::input_spec_from_obj(*s);
+    else {
+        const long nw = floor.at("input_widths").as_array()[0].as_int().get_si();
+        const long nb = floor.at("input_widths").as_array()[1].as_int().get_si();
+        const long ncw = floor.find("c_width") ? floor.at("c_width").as_int().get_si() : 0;
+        const long pb = floor.at("product_bit").as_int().get_si();
+        const long oi = floor.at("output_index").as_int().get_si();
+        sp = ncw ? spec::mac_unsigned(nw, nb, ncw, pb, oi) : spec::legacy_unsigned(nw, nb, pb, oi);
+    }
+    sp.validate(raw_n);
+    const long bit = static_cast<long>(sp.result_bit), order = static_cast<long>(sp.output_index);
+    const std::string sha = sha256_hex(raw_bytes);
+    if (const Json* v = floor.find("original_sha256"); v && !v->is_null() && v->as_string() != sha)
+        throw std::runtime_error("the supplied raw AIG is not the one in the witness");
+    const std::string spec_sha = json_field_str(floor, "spec_sha256");
+    const long spec_ver = floor.find("spec_version") ? floor.at("spec_version").as_int().get_si() : 1;
+
+    const Route route = read_route(E);
+    const Json& terminal = route.terminal;
+    const std::string leaf_path = terminal.at("path").as_string();
+    const fs::path leaf = E / "terminal" / leaf_path;
+    if (terminal.at("output_index").as_int().get_si() != order ||
+        terminal.at("candidate").at("cut").as_int().get_si() +
+                terminal.at("window_width").as_int().get_si() != bit + 1)
+        throw std::runtime_error("terminal receipt does not match the selected bit and output");
+    std::vector<fs::path> paths, bridges;
+    for (const RouteStep& step : route.steps) (step.bridge ? bridges : paths).push_back(step.folder);
+
+    {
+        std::vector<std::string> ps;
+        for (const fs::path& p : paths) ps.push_back("\"" + p.string() + "\"");
+        write_file(datadir / "direct-paths.json", "[" + joinstr(ps, ", ") + "]");
+    }
+    const fs::path rawh = datadir / "original-source.hex";
+    write_file(rawh, hex_encode(raw_bytes));
+
+    std::size_t checked = 0;
+    std::vector<fs::path> proof_leaves = paths;
+    for (const fs::path& p : bridges) proof_leaves.push_back(p);
+    proof_leaves.push_back(leaf);
+    for (const fs::path& f : proof_leaves)
+        for (const fs::path& q : find_receipts(f)) {
+            const Json r = parse_json(read_file(q), true);
+            if (r.find("status") && r.at("status").as_string() == "rup_checked") {
+                if (!identity_matches(r, sha, spec_sha, spec_ver))
+                    throw std::runtime_error("receipt " + q.string() + " was produced for a different spec");
+                if (emit_screened_lrat_artifact(q.parent_path(), odir, rawh, prefix)) ++checked;
+            }
+        }
+
+    const fs::path augmented = E / "frontier" / "augmented.aig";
+    const fs::path row_aliases = E / "frontier" / "row-aliases.json";
+    const aig::Aig aug = aig::Aig::parse(read_file(augmented));
+    aig::Builder builder(aug.input_count);
+    builder.set_gates_with_canon(aug.ands);
+    const bool swapped = floor.find("swap_operands") && floor.at("swap_operands").as_bool();
+    const std::string model = floor.find("model") ? floor.at("model").as_string() : "radix8";
+    std::vector<long> math_rows;
+    if (const Json* mr = floor.find("math_sign_rows"); mr && mr->is_array())
+        for (const Json& x : mr->as_array()) math_rows.push_back(x.as_int().get_si());
+    const auto references = make_rows(builder, sp, swapped, math_rows, model);
+    if (builder.gates() != aug.ands) throw std::runtime_error("Booth reference gates are missing from the augmented AIG");
+
+    // reconstruct_rows: keep the recorded aliases, fill the deleted rows from the geometry.
+    const Json recorded = parse_json(read_file(row_aliases), true);
+    std::map<long, Json> by_id;
+    for (const Json& row : recorded.as_array()) by_id[row.at("row").as_int().get_si()] = row;
+    if (by_id.size() != recorded.as_array().size())
+        throw std::runtime_error("row-aliases.json has duplicate row ids");
+    for (const auto& [j, _] : by_id)
+        if (j < 0 || j >= static_cast<long>(references.size()))
+            throw std::runtime_error("row-aliases.json names a row outside the reference geometry");
+    std::vector<std::pair<std::string, Json>> rows_json;
+    for (std::size_t j = 0; j < references.size(); ++j) {
+        const auto& [sign, bits] = references[j];
+        if (by_id.count(static_cast<long>(j))) {
+            rows_json.emplace_back("", by_id.at(static_cast<long>(j)));
+            continue;
+        }
+        std::vector<Json> bit_json;
+        for (Lit l : bits) bit_json.push_back(Json::integer(l));
+        std::vector<std::pair<std::string, Json>> obj;
+        obj.emplace_back("row", Json::integer(static_cast<long>(j)));
+        obj.emplace_back("sign", Json::integer(sign));
+        obj.emplace_back("reference_bits", Json::array(std::move(bit_json)));
+        obj.emplace_back("aliases", Json::array({}));
+        rows_json.emplace_back("", Json::object(std::move(obj)));
+    }
+    std::vector<Json> row_values;
+    for (auto& [_, v] : rows_json) row_values.push_back(v);
+    const fs::path ir = datadir / "arithmetic-rows.json";
+    write_file(ir, Json::array(std::move(row_values)).canonical_dump());
+
+    const fs::path fi = E / "frontier" / "affine.jsonl";
+    const fs::path wide = E / "frontier" / "affine-four.jsonl";
+
+    emit_frontier_bound(src, E / "frontier", dest(odir, "FreshRawInput", prefix), prefix);
+    emit_direct_chain(datadir / "direct-paths.json", E / "frontier" / "weighted-frontiers.json",
+                      odir, {fi, wide}, prefix);
+    for (const fs::path& bridge : bridges) {
+        emit_guard_selectors(bridge, odir, {wide, fi}, prefix);
+        for (const fs::path& p1 : find_receipts(bridge)) {
+            const Json x = parse_json(read_file(p1), true);
+            if (x.find("status") && x.at("status").as_string() == "rup_checked" && x.find("comparison")) {
+                const std::string nm = leaf_name(p1.parent_path());
+                emit_edge_bound(p1.parent_path(), {wide, fi}, nm,
+                                dest(odir, "Bound_" + nm.substr(4), prefix), false, std::nullopt, prefix);
+            }
+        }
+        const std::string name = "GuardBridge_" + bridge.filename().string();
+        std::string fixed_name;
+        for (char c : name) fixed_name += (c == '-') ? '_' : c;
+        emit_guard_bridge(E, dest(odir, fixed_name, prefix), bridge.filename().string(),
+                          "FreshRawInput", prefix);
+    }
+    emit_terminal_bound(leaf, E / "frontier" / "weighted-frontiers.json", leaf_name(leaf),
+                        dest(odir, "RawTerminal", prefix), prefix);
+    emit_weighted_chain(E, dest(odir, "WeightedChain", prefix), "FreshRawInput", "GuardBridge",
+                        "RawTerminal", prefix);
+    emit_row_aliases(ir, augmented, rows_root, solver, "FreshRawInput", "F", prefix);
+
+    const bool is_signed = sp.any_signed();
+    if (!math_rows.empty() || model != "radix8" || is_signed)
+        fs::copy_file(support_dir / "BoothMathSign.lean", rows_root / "BoothMathSign.lean",
+                      fs::copy_options::overwrite_existing);
+    if (model != "radix8")
+        fs::copy_file(support_dir / "PartialProductModels.lean", rows_root / "PartialProductModels.lean",
+                      fs::copy_options::overwrite_existing);
+    if (is_signed)
+        fs::copy_file(support_dir / "SignedArithmetic.lean", rows_root / "SignedArithmetic.lean",
+                      fs::copy_options::overwrite_existing);
+
+    const fs::path specfile = rowdir / "input-spec.json";
+    write_file(specfile, sp.canonical_json() + "\n");
+    emit_booth_math(augmented, ir, rowdir, sp, "FreshRawInput", "F", model, math_rows, swapped, prefix);
+    emit_math_join(sp, dest(rows_root, "InputSpec", prefix), "FreshRawInput", bit, model, swapped, prefix);
+
+    const long nc = sp.c ? static_cast<long>(sp.c->width) : 0;
+    const std::string top_ref = is_signed ? "resultNat" : (nc ? "result" : "product");
+    const std::string top_name = nc ? "mac" : "mult";
+    const std::string inp = namespace_name("InputSpec", prefix);
+    const std::string wcm = module_name("WeightedChain", prefix);
+    const std::string icm = module_name("InputSpec", prefix);
+    const std::string e2e = namespace_name("End2End", prefix);
+    const std::string top_comment = nc
+        ? "/-- One-step combinational next-state relation: next_acc = A * B + acc_current "
+          "(the addend C is acc_current). -/\n"
+        : "";
+    const fs::path top = dest(odir, "End2End", prefix);
+    {
+        std::string s;
+        s += "import " + wcm + "\nimport " + icm + "\nimport ModularWeights\n"
+             "open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric "
+             "AffinityEngine.ModularWeights\n"
+             "namespace " + e2e + "\nset_option maxRecDepth 60000\n\n"
+             "abbrev inputAig := " + namespace_name("WeightedChain", prefix) + ".source\n\n"
+             "private theorem bitOfModulo (x y : Nat) (h : x % " + p2str(bit + 1) + " = y % " +
+             p2str(bit + 1) + ") :\n    x / " + p2str(bit) + " % 2 = y / " + p2str(bit) +
+             " % 2 := by omega\n\n" + top_comment +
+             "theorem " + top_name + " (i : Nat → Bool) :\n"
+             "    (inputAig.outputs[" + std::to_string(order) + "]?).map (inputAig.denote i) =\n"
+             "      some (decide ((" + inp + "." + top_ref + " i / " + p2str(bit) +
+             ") % 2 = 1)) := by\n"
+             "  have H := " + namespace_name("WeightedChain", prefix) + ".retained i\n"
+             "  have N := bitOfModulo _ _ (" + inp + ".normalized i)\n"
+             "  exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)\n\n"
+             "#print axioms " + top_name + "\nend " + e2e + "\n";
+        write_file(top, s);
+    }
+
+    std::vector<std::pair<std::string, Json>> man;
+    man.emplace_back("source_sha256", Json::string(sha));
+    man.emplace_back("input_widths",
+                     Json::array({Json::integer(static_cast<long>(sp.a.width)),
+                                  Json::integer(static_cast<long>(sp.b.width))}));
+    man.emplace_back("product_bit", Json::integer(bit));
+    man.emplace_back("output_index", Json::integer(order));
+    if (nc) man.emplace_back("c_width", Json::integer(nc));
+    for (const char* k : {"raw_sha256", "spec_sha256", "spec_version"}) {
+        const Json* v = floor.find(k);
+        if (v && !v->is_null()) man.emplace_back(k, *v);
+    }
+    if (is_signed) man.emplace_back("spec", sp.obj());
+    man.emplace_back("entry", Json::string(top.string()));
+    man.emplace_back("roots", Json::array({Json::string(odir.string()), Json::string(rows_root.string())}));
+    man.emplace_back("audit_theorem", Json::string(e2e + "." + top_name));
+    man.emplace_back("root_lrat_wrappers", Json::integer(static_cast<long>(checked)));
+    man.emplace_back("status", Json::string("sources_generated_not_audited"));
+    result.manifest = datadir / "build-manifest.json";
+    write_file(result.manifest, Json::object(std::move(man)).canonical_dump() + "\n");
+    result.entry_module = module_name("End2End", prefix);
+    result.audit_theorem = e2e + "." + top_name;
+    return result;
 }
 
 }  // namespace affinity_engine::detail::emit
