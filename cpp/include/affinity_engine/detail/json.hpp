@@ -17,13 +17,14 @@ namespace affinity_engine::detail {
 
 class Json {
 public:
-    enum class Kind { Null, Bool, Int, String, Array, Object };
+    enum class Kind { Null, Bool, Int, Real, String, Array, Object };
 
     Json() = default;
     static Json null();
     static Json boolean(bool value);
     static Json integer(mpz_class value);
     static Json integer(long long value);
+    static Json real(mpq_class value);
     static Json string(std::string value);
     static Json array(std::vector<Json> values);
     // Insertion order is preserved; canonical_dump sorts keys.
@@ -33,12 +34,14 @@ public:
     [[nodiscard]] bool is_null() const { return kind_ == Kind::Null; }
     [[nodiscard]] bool is_bool() const { return kind_ == Kind::Bool; }
     [[nodiscard]] bool is_int() const { return kind_ == Kind::Int; }
+    [[nodiscard]] bool is_real() const { return kind_ == Kind::Real; }
     [[nodiscard]] bool is_string() const { return kind_ == Kind::String; }
     [[nodiscard]] bool is_array() const { return kind_ == Kind::Array; }
     [[nodiscard]] bool is_object() const { return kind_ == Kind::Object; }
 
     [[nodiscard]] bool as_bool() const;
     [[nodiscard]] const mpz_class& as_int() const;
+    [[nodiscard]] const mpq_class& as_real() const;
     [[nodiscard]] const std::string& as_string() const;
     [[nodiscard]] const std::vector<Json>& as_array() const;
     [[nodiscard]] const std::vector<std::pair<std::string, Json>>& members() const;
@@ -54,13 +57,15 @@ private:
     Kind kind_{Kind::Null};
     bool bool_{false};
     mpz_class int_{};
+    mpq_class real_{};
     std::string string_{};
     std::vector<Json> array_{};
     std::vector<std::pair<std::string, Json>> object_{};
 };
 
 // Strict parse: rejects syntax errors, duplicate object keys and non-integer
-// numbers.
-[[nodiscard]] Json parse_json(std::string_view text);
+// numbers.  With ``allow_real`` (search/summary artefacts) a fractional or
+// exponent number is accepted as a Real node, never through double.
+[[nodiscard]] Json parse_json(std::string_view text, bool allow_real = false);
 
 }  // namespace affinity_engine::detail

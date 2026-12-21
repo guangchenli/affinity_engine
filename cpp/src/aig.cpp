@@ -129,6 +129,14 @@ std::vector<Lit> Builder::ripple(const std::vector<Pair>& rows) {
     return out;
 }
 
+void Builder::set_gates_with_canon(std::vector<Pair> gates) {
+    gates_ = std::move(gates);
+    canon_.clear();
+    for (std::size_t index = 0; index < gates_.size(); ++index)
+        canon_.emplace(gates_[index],
+                       2u * (n_ + static_cast<unsigned>(index) + 1));
+}
+
 std::string Builder::encode(const std::vector<Lit>& outputs) const {
     std::string data = "aig " + std::to_string(n_ + gates_.size()) + " " +
                        std::to_string(n_) + " 0 " + std::to_string(outputs.size()) +

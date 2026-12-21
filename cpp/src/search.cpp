@@ -1,0 +1,735 @@
+#include "affinity_engine/detail/search.hpp"
+
+#include "affinity_engine/detail/io.hpp"
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <iostream>
+#include <numeric>
+#include <random>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <tuple>
+
+namespace affinity_engine::detail::search {
+namespace {
+
+long long as_ll(const Json& value) { return value.as_int().get_si(); }
+int as_int(const Json& value) { return static_cast<int>(value.as_int().get_si()); }
+
+void add(Row& row, long long key, const Int& value) {
+    if (key == 0) return;
+    auto& cell = row[key];
+    cell += value;
+    if (cell == 0) row.erase(key);
+}
+
+std::string state_key(const Row& row) {
+    std::string s;
+    for (const auto& [l, c] : row) s += std::to_string(l) + ":" + c.get_str() + ";";
+    return s;
+}
+
+Int imax(const Int& a, const Int& b) { return a < b ? b : a; }
+
+}  // namespace
+
+// ---- Carry ------------------------------------------------------------------
+Carry Carry::from_record(const Json& record) {
+    Carry carry;
+    carry.cut = as_int(record.at("cut"));
+    carry.offset = record.at("offset").as_int();
+    const Json* bracket = record.find("bracket_only");
+    if (bracket && !bracket->is_null()) {
+        if (bracket->is_bool()) carry.width = bracket->as_bool() ? 1 : 0;
+        else carry.width = static_cast<int>(bracket->as_int().get_si());
+    } else {
+        carry.width = 0;
+    }
+    for (const Json& term : record.at("terms").as_array())
+        carry.terms[as_ll(term.as_array()[0])] = term.as_array()[1].as_int();
+    return carry;
+}
+
+Carry Carry::from_record_width(const Json& record, int width) {
+    Carry carry = from_record(record);
+    carry.width = width;
+    return carry;
+}
+
+Json Carry::to_json() const {
+    std::vector<Json> out_terms;
+    for (const auto& [lit, coef] : terms)
+        out_terms.push_back(Json::array({Json::integer(lit), Json::integer(coef)}));
+    return Json::object({{"cut", Json::integer(cut)},
+                         {"offset", Json::integer(offset)},
+                         {"width", Json::integer(width)},
+                         {"terms", Json::array(std::move(out_terms))}});
+}
+
+std::string Carry::key() const { return state_key(terms) + "|" + std::to_string(cut) + "/" +
+                                        std::to_string(width) + "/" + offset.get_str(); }
+
+// ---- linear algebra ---------------------------------------------------------
+Row linear(const std::vector<std::pair<long long, Int>>& terms) {
+    Row row;
+    for (const auto& [l, c] : terms)
+        if (l == 1 || l == -1) add(row, -1, c);
+        else if (l == 0) continue;
+        else if (l & 1) { add(row, -1, c); add(row, l ^ 1, -c); }
+        else add(row, l, c);
+    return row;
+}
+
+Row linear(const Row& terms) {
+    std::vector<std::pair<long long, Int>> pairs(terms.begin(), terms.end());
+    return linear(pairs);
+}
+
+Int lin_offset(const Row& terms) {
+    auto it = terms.find(-1);
+    return it == terms.end() ? Int(0) : it->second;
+}
+
+std::pair<Int, Int> bounds(const Row& terms) {
+    Int off = lin_offset(terms);
+    Int lo = off, hi = off;
+    for (const auto& [l, c] : terms) {
+        if (l == -1) continue;
+        if (c < 0) lo += c; else hi += c;
+    }
+    return {lo, hi};
+}
+
+Row delta(const Carry& src, const Carry& dst, const std::vector<Column>& columns) {
+    Int den = Int(1) << (dst.cut - src.cut);
+    std::vector<std::pair<long long, Int>> terms;
+    terms.emplace_back(-1, src.offset - dst.offset * den);
+    for (const auto& [l, c] : src.terms) terms.emplace_back(l, c);
+    for (const auto& col : columns)
+        if (col.w >= src.cut && col.w < dst.cut)
+            terms.emplace_back(col.lit, col.coef << (col.w - src.cut));
+    for (const auto& [l, c] : dst.terms) terms.emplace_back(l, -c * den);
+    return linear(terms);
+}
+
+// ---- truth table ------------------------------------------------------------
+std::vector<BitVec> table_mask(unsigned n, const std::vector<Pair>& gates,
+                               const std::vector<long long>& cut,
+                               const std::vector<long long>& literals) {
+    const std::size_t rows = std::size_t{1} << cut.size();
+    std::map<long long, BitVec> memo;
+    memo.emplace(0ll, BitVec(rows));
+    for (std::size_t j = 0; j < cut.size(); ++j) {
+        BitVec mask(rows);
+        for (std::size_t i = 0; i < rows; ++i)
+            if ((i >> j) & 1u) mask.set(i, true);
+        memo.insert_or_assign(cut[j] >> 1, std::move(mask));
+    }
+    // Collect the gate nodes in the cone of the row literals, stopping at cut
+    // variables and node 0, then evaluate them in increasing (topological) order
+    // so deep multiplier chains never recurse.
+    std::set<unsigned> needed;
+    std::vector<unsigned> stack;
+    for (long long literal : literals) stack.push_back(static_cast<unsigned>(literal >> 1));
+    while (!stack.empty()) {
+        const unsigned v = stack.back();
+        stack.pop_back();
+        if (v == 0 || memo.count(v) || v <= n) continue;
+        if (!needed.insert(v).second) continue;
+        for (Lit fanin : gates[v - n - 1]) stack.push_back(fanin >> 1);
+    }
+    for (unsigned v : needed) {
+        const Pair& fanins = gates[v - n - 1];
+        const auto left = memo.find(fanins[0] >> 1);
+        const auto right = memo.find(fanins[1] >> 1);
+        if (left == memo.end() || right == memo.end()) {
+            if ((fanins[0] >> 1) <= n || (fanins[1] >> 1) <= n)
+                throw std::runtime_error("incomplete local cut for the truth table");
+            continue;  // fanins will be evaluated before v (topological order)
+        }
+        BitVec bits = left->second;
+        bits &= right->second;
+        memo.emplace(v, std::move(bits));
+    }
+    // A fanin evaluated after its parent would leave a hole: sort by index.
+    for (unsigned v : needed) {
+        if (memo.count(v)) continue;
+        const Pair& fanins = gates[v - n - 1];
+        BitVec bits = memo.at(fanins[0] >> 1);
+        bits &= memo.at(fanins[1] >> 1);
+        memo.emplace(v, std::move(bits));
+    }
+    std::vector<BitVec> out;
+    out.reserve(literals.size());
+    for (long long literal : literals) {
+        BitVec bits = memo.at(literal >> 1);
+        if (literal & 1) bits = ~bits;
+        out.push_back(std::move(bits));
+    }
+    return out;
+}
+
+// ---- Rewriter ---------------------------------------------------------------
+namespace {
+using Rank = std::tuple<Int, Int, std::size_t, Int>;
+
+Rank rank_of(const Row& row, const Int& threshold, bool lower) {
+    auto [lo, hi] = bounds(row);
+    Int objective = lower ? imax(Int(0), threshold - lo) : imax(Int(0), hi - threshold + 1);
+    Int max_abs = 0;
+    for (const auto& [l, c] : row) {
+        if (l == -1) continue;
+        Int a = c < 0 ? -c : c;
+        if (a > max_abs) max_abs = a;
+    }
+    return {objective, hi - lo, row.size(), max_abs};
+}
+
+bool row_less(const Row& a, const Row& b) {
+    auto ita = a.begin(), itb = b.begin();
+    while (ita != a.end() && itb != b.end()) {
+        if (ita->first != itb->first) return ita->first < itb->first;
+        if (ita->second != itb->second) return ita->second < itb->second;
+        ++ita; ++itb;
+    }
+    return a.size() < b.size();
+}
+}  // namespace
+
+namespace {
+// True when the rule's row is a local affine identity over its own leaves
+// (peel_miter.table over the rule's leaves).  A rule whose leaves do not cut the
+// row's cone (an incomplete cut) is not locally verifiable and is not selectable.
+bool rule_locally_valid(unsigned n, const std::vector<Pair>& gates, const Rule& rule) {
+    std::vector<long long> leaves;
+    for (long long p : rule.leaves)
+        if (p >= 2) leaves.push_back(p & ~1ll);
+    std::sort(leaves.begin(), leaves.end());
+    leaves.erase(std::unique(leaves.begin(), leaves.end()), leaves.end());
+    if (leaves.empty() || leaves.size() > 8) return false;
+    std::vector<long long> literals;
+    std::vector<Int> coeffs;
+    Int constant = 0;
+    for (const auto& [l, c] : rule.row) {
+        if (l == -1) { constant += c; continue; }
+        literals.push_back(l);
+        coeffs.push_back(c);
+    }
+    std::vector<BitVec> values;
+    try {
+        values = table_mask(n, gates, leaves, literals);
+    } catch (const std::exception&) {
+        return false;
+    }
+    const std::size_t rows = std::size_t{1} << leaves.size();
+    for (std::size_t j = 0; j < rows; ++j) {
+        Int total = constant;
+        for (std::size_t idx = 0; idx < literals.size(); ++idx)
+            if (values[idx].test(j)) total += coeffs[idx];
+        if (total != 0) return false;
+    }
+    return true;
+}
+}  // namespace
+
+Rewriter::Rewriter(const std::vector<Rule>& banks, unsigned n, const std::vector<Pair>* gates)
+    : source_(banks) {
+    std::set<std::string> seen;
+    for (std::size_t i = 0; i < source_.size(); ++i) {
+        Row terms = linear(source_[i].row);
+        if (terms.empty()) continue;
+        const std::string signature = state_key(terms);
+        if (!seen.insert(signature).second) continue;
+        if (gates != nullptr && !rule_locally_valid(n, *gates, source_[i])) continue;
+        const std::size_t j = rules_.size();
+        rules_.emplace_back(i, terms);
+        for (const auto& [l, c] : terms)
+            if (l != -1) reverse_[l].emplace_back(j, c);
+    }
+}
+
+std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
+    const Row& t, const Int& threshold, bool lower, int width, int depth, int actions,
+    const Int& max_scale) const {
+    const Row src = t;
+    if (std::get<0>(rank_of(src, threshold, lower)) == 0) return {src, {}};
+
+    struct Point { Row row; std::vector<std::pair<long long, Int>> trace; };
+    Point best{src, {}};
+    std::vector<Point> beam{best};
+    std::set<std::string> visited{state_key(src)};
+
+    for (int step = 0; step < depth; ++step) {
+        std::map<std::string, Point> found;
+        for (const Point& point : beam) {
+            const Row& w = point.row;
+            std::vector<std::pair<std::size_t, Int>> opts;
+            for (const auto& [l, c] : w) {
+                auto it = reverse_.find(l);
+                if (it == reverse_.end()) continue;
+                for (const auto& [j, coef] : it->second) {
+                    if (!mpz_divisible_p(c.get_mpz_t(), coef.get_mpz_t())) continue;
+                    Int q;
+                    mpz_fdiv_q(q.get_mpz_t(), c.get_mpz_t(), coef.get_mpz_t());
+                    if (q < 0) q = -q;
+                    if (q <= max_scale) opts.emplace_back(j, -c / coef);
+                }
+            }
+            std::vector<std::size_t> order(opts.size());
+            std::iota(order.begin(), order.end(), 0u);
+            // Deduplicate the (rule id, factor) candidates exactly as Python's
+            // set does before selection.
+            std::vector<std::pair<std::size_t, Int>> unique_opts(opts);
+            std::sort(unique_opts.begin(), unique_opts.end(), [](const auto& a, const auto& b) {
+                if (a.first != b.first) return a.first < b.first;
+                return a.second < b.second;
+            });
+            unique_opts.erase(std::unique(unique_opts.begin(), unique_opts.end(),
+                                          [](const auto& a, const auto& b) {
+                                              return a.first == b.first && a.second == b.second;
+                                          }),
+                              unique_opts.end());
+            opts = std::move(unique_opts);
+            order.assign(opts.size(), 0u);
+            std::iota(order.begin(), order.end(), 0u);
+            std::sort(order.begin(), order.end(), [&](std::size_t ai, std::size_t bi) {
+                const auto& a = opts[ai];
+                const auto& b = opts[bi];
+                const Row& ra = rules_[a.first].second;
+                const Row& rb = rules_[b.first].second;
+                Int ga = 0, gb = 0;
+                for (const auto& [l, c] : ra) {
+                    if (l == -1) continue;
+                    auto it = w.find(l);
+                    Int cur = it == w.end() ? Int(0) : it->second;
+                    Int after = cur + a.second * c;
+                    ga += (cur < 0 ? -cur : cur) - (after < 0 ? -after : after);
+                }
+                for (const auto& [l, c] : rb) {
+                    if (l == -1) continue;
+                    auto it = w.find(l);
+                    Int cur = it == w.end() ? Int(0) : it->second;
+                    Int after = cur + b.second * c;
+                    gb += (cur < 0 ? -cur : cur) - (after < 0 ? -after : after);
+                }
+                if (ga != gb) return ga > gb;  // -gain ascending == gain descending
+                if (a.first != b.first) return a.first < b.first;
+                return a.second > b.second ? false : (a.second < b.second);
+            });
+            const std::size_t take = std::min<std::size_t>(actions, order.size());
+            for (std::size_t k = 0; k < take; ++k) {
+                const auto& [j, factor] = opts[order[k]];
+                Row u = w;
+                for (const auto& [l, c] : rules_[j].second) add(u, l, factor * c);
+                const std::size_t cap = std::max<std::size_t>(src.size() * 2, 16);
+                if (u.size() > cap) continue;
+                std::string state = state_key(u);
+                if (visited.count(state) || found.count(state)) continue;
+                Point child{u, point.trace};
+                child.trace.emplace_back(static_cast<long long>(rules_[j].first), factor);
+                found.emplace(state, std::move(child));
+            }
+        }
+        if (found.empty()) break;
+        std::vector<Point*> items;
+        for (auto& entry : found) items.push_back(&entry.second);
+        std::sort(items.begin(), items.end(), [&](Point* a, Point* b) {
+            Rank ra = rank_of(a->row, threshold, lower);
+            Rank rb = rank_of(b->row, threshold, lower);
+            if (ra != rb) return ra < rb;
+            return row_less(a->row, b->row);
+        });
+        const std::size_t keep = std::min<std::size_t>(width, items.size());
+        beam.clear();
+        for (std::size_t k = 0; k < keep; ++k) beam.push_back(*items[k]);
+        for (const Point& point : beam) visited.insert(state_key(point.row));
+        if (rank_of(beam[0].row, threshold, lower) < rank_of(best.row, threshold, lower))
+            best = beam[0];
+        if (std::get<0>(rank_of(best.row, threshold, lower)) == 0) break;
+    }
+    return {best.row, best.trace};
+}
+
+void Rewriter::recheck(unsigned n, const std::vector<Pair>& gates, const Row& start,
+                       const Row& final,
+                       const std::vector<std::pair<long long, Int>>& steps) const {
+    Row now = start;
+    for (const auto& [ix, factor] : steps) {
+        const Rule& rule = source_.at(static_cast<std::size_t>(ix));
+        std::vector<long long> leaves;
+        for (long long p : rule.leaves)
+            if (p >= 2) leaves.push_back(p & ~1ll);
+        std::sort(leaves.begin(), leaves.end());
+        leaves.erase(std::unique(leaves.begin(), leaves.end()), leaves.end());
+        if (leaves.size() > 8) throw std::runtime_error("Local certificate too large");
+        std::vector<long long> literals;
+        std::vector<Int> coeffs;
+        Int constant = 0;
+        for (const auto& [l, c] : rule.row) {
+            if (l == -1) { constant += c; continue; }
+            literals.push_back(l);
+            coeffs.push_back(c);
+        }
+        const auto values = table_mask(n, gates, leaves, literals);
+        const std::size_t rows = std::size_t{1} << leaves.size();
+        for (std::size_t j = 0; j < rows; ++j) {
+            Int total = constant;
+            for (std::size_t idx = 0; idx < literals.size(); ++idx)
+                if (values[idx].test(j)) total += coeffs[idx];
+            if (total != 0)
+                throw std::runtime_error("Incorrect proposed local affine identity: rule " +
+                                         std::to_string(ix) + " leaves " +
+                                         std::to_string(leaves.size()));
+        }
+        for (const auto& [l, c] : linear(rule.row)) add(now, l, factor * c);
+    }
+    Row clean;
+    for (const auto& [l, c] : now)
+        if (c != 0) clean[l] = c;
+    if (clean != final) throw std::runtime_error("Linear search replay mismatch");
+}
+
+// ---- pack -------------------------------------------------------------------
+PackResult pack(Builder& b, const std::vector<std::pair<int, long long>>& terms, int width) {
+    std::vector<std::pair<int, long long>> actual = terms;
+    std::vector<std::array<long long, 6>> seq;
+    std::vector<std::vector<long long>> heap(static_cast<std::size_t>(width) + 1);
+    for (const auto& [c, l] : terms)
+        if (l) heap[static_cast<std::size_t>(c)].push_back(l);
+    auto step = [&](int c, long long x, long long y, long long z) {
+        auto [s, k] = b.full_adder(x, y, z);
+        for (long long value : {x, y, z}) {
+            if (!value) continue;
+            auto it = std::find(actual.begin(), actual.end(), std::make_pair(c, value));
+            if (it != actual.end()) actual.erase(it);
+        }
+        actual.insert(actual.begin(), {c + 1, k});
+        actual.insert(actual.begin(), {c, s});
+        seq.push_back({c, x, y, z, s, k});
+        return std::pair<long long, long long>{s, k};
+    };
+    for (int c = 0; c < width; ++c) {
+        auto& h = heap[static_cast<std::size_t>(c)];
+        while (h.size() > 2) {
+            long long x = h.back(); h.pop_back();
+            long long y = h.back(); h.pop_back();
+            long long z = h.back(); h.pop_back();
+            auto [sm, cr] = step(c, x, y, z);
+            if (sm) h.push_back(sm);
+            if (cr) heap[static_cast<std::size_t>(c) + 1].push_back(cr);
+        }
+    }
+    std::vector<long long> bits;
+    long long ca = 0;
+    for (int c = 0; c < width; ++c) {
+        auto& h = heap[static_cast<std::size_t>(c)];
+        long long x = h.empty() ? 0 : h[0];
+        long long y = h.size() > 1 ? h[1] : 0;
+        auto [sm, carry] = step(c, x, y, ca);
+        ca = carry;
+        bits.push_back(sm);
+    }
+    if (ca != 0 || !heap[static_cast<std::size_t>(width)].empty())
+        throw std::runtime_error("pack carry did not vanish");
+    PackResult out;
+    out.initial = terms;
+    out.final = std::move(actual);
+    out.bits = std::move(bits);
+    out.seq = std::move(seq);
+    return out;
+}
+
+// ---- local threshold --------------------------------------------------------
+ThresholdQuery local_threshold(unsigned n, const std::vector<Pair>& gates, const Row& a,
+                               const Int& T, bool lower, std::optional<Builder*> b) {
+    Builder local(n);
+    Builder* builder;
+    if (b.has_value()) builder = *b;
+    else { local.set_gates_with_canon(gates); builder = &local; }
+    Int off = lin_offset(a);
+    std::vector<std::pair<int, long long>> tokens;
+    for (const auto& [l, c] : a) {
+        if (l == -1) continue;
+        long long lit = l;
+        Int coef = c;
+        if (coef < 0) { off += coef; lit ^= 1; coef = -coef; }
+        if (coef == 0) continue;
+        const std::size_t bits = mpz_sizeinbase(coef.get_mpz_t(), 2);
+        for (std::size_t k = 0; k < bits; ++k)
+            if (mpz_tstbit(coef.get_mpz_t(), k)) tokens.emplace_back(static_cast<int>(k), lit);
+    }
+    std::sort(tokens.begin(), tokens.end());
+    Int token_sum = 0;
+    for (const auto& [k, l] : tokens) token_sum += Int(1) << k;
+    const std::size_t width =
+        std::max<std::size_t>(1, mpz_sizeinbase(token_sum.get_mpz_t(), 2) + 1);
+    PackResult z = pack(*builder, tokens, static_cast<int>(width));
+    Int at = T - off;
+    long long less;
+    if (at <= 0) less = 0;
+    else if (at >= (Int(1) << static_cast<unsigned long>(width))) less = 1;
+    else {
+        long long eq = 1;
+        less = 0;
+        for (int k = static_cast<int>(width) - 1; k >= 0; --k) {
+            const bool t = mpz_tstbit(at.get_mpz_t(), k);
+            long long bit = z.bits[static_cast<std::size_t>(k)];
+            if (t) less = builder->lor(less, builder->land(eq, bit ^ 1));
+            eq = builder->land(eq, bit ^ (t ? 0 : 1));
+        }
+    }
+    ThresholdQuery query;
+    query.pack_result = std::move(z);
+    query.root = lower ? less : less ^ 1;
+    query.threshold = at;
+    query.offset = off;
+    query.lower = lower;
+    return query;
+}
+
+Json ThresholdQuery::to_json() const {
+    std::vector<Json> initial, final, bits_json, seq_json;
+    for (const auto& [c, l] : pack_result.initial) initial.push_back(Json::array({Json::integer(c), Json::integer(l)}));
+    for (const auto& [c, l] : pack_result.final) final.push_back(Json::array({Json::integer(c), Json::integer(l)}));
+    for (long long l : pack_result.bits) bits_json.push_back(Json::integer(l));
+    for (const auto& row : pack_result.seq)
+        seq_json.push_back(Json::array({Json::integer(row[0]), Json::integer(row[1]),
+                                        Json::integer(row[2]), Json::integer(row[3]),
+                                        Json::integer(row[4]), Json::integer(row[5])}));
+    return Json::object(
+        {{"pack", Json::object({{"initial", Json::array(std::move(initial))},
+                                {"final", Json::array(std::move(final))},
+                                {"bits", Json::array(std::move(bits_json))},
+                                {"seq", Json::array(std::move(seq_json))}})},
+         {"root", Json::integer(root)},
+         {"threshold", Json::integer(threshold)},
+         {"offset", Json::integer(offset)},
+         {"side", Json::string(lower ? "lower" : "upper")}});
+}
+
+// ---- edge range -------------------------------------------------------------
+EdgeRange edge_range(const Carry& source, const Carry& dest, const std::vector<Column>& columns) {
+    EdgeRange r;
+    r.target = delta(source, dest, columns);
+    r.denominator = Int(1) << (dest.cut - source.cut);
+    r.limit = Int(dest.width + 1) * r.denominator - source.width;
+    auto [lo, hi] = bounds(r.target);
+    r.lower = lo;
+    r.upper = hi;
+    r.arithmetic_lower = lo >= 0;
+    r.arithmetic_upper = hi < r.limit;
+    return r;
+}
+
+// ---- sampling ---------------------------------------------------------------
+std::vector<mpz_class> special_vectors(unsigned n) {
+    std::vector<mpz_class> out;
+    mpz_class all = (mpz_class(1) << n) - 1;
+    out.push_back(0);
+    out.push_back(all);
+    for (unsigned i = 0; i < n; ++i) out.push_back(mpz_class(1) << i);
+    for (unsigned i = 0; i < n; ++i) {
+        mpz_class cleared = all;
+        mpz_class mask = mpz_class(1) << i;
+        mpz_xor(cleared.get_mpz_t(), cleared.get_mpz_t(), mask.get_mpz_t());
+        out.push_back(cleared);
+    }
+    return out;
+}
+
+std::vector<mpz_class> make_points(unsigned n, int dim, unsigned long seed) {
+    std::vector<mpz_class> out;
+    const std::vector<mpz_class> special = special_vectors(n);
+    const mpz_class modulus = mpz_class(1) << n;
+    std::mt19937_64 rng(seed);
+    auto draw = [&]() -> mpz_class {
+        mpz_class value = 0;
+        for (int k = 0; k < static_cast<int>((n + 63) / 64); ++k)
+            value |= mpz_class(rng()) << (64 * k);
+        return value & (modulus - 1);
+    };
+    if (static_cast<int>(special.size()) >= dim) {
+        for (int i = 0; i < dim; ++i) out.push_back(draw());
+        return out;
+    }
+    out = special;
+    for (int i = static_cast<int>(special.size()); i < dim; ++i) out.push_back(draw());
+    return out;
+}
+
+// ---- cofactor ---------------------------------------------------------------
+CoFactor build_cofactor(unsigned n, const std::vector<Pair>& gates,
+                        const std::vector<Lit>& outputs,
+                        const std::map<unsigned, int>& pi_values) {
+    Builder builder(n);
+    builder.set_gates_with_canon(gates);
+    auto resolve = [&](Lit lit, const std::map<unsigned, Lit>& built) -> Lit {
+        const unsigned head = lit >> 1;
+        if (head == 0) return lit;
+        if (head <= n) {
+            auto it = pi_values.find(head - 1);
+            if (it == pi_values.end()) return lit;
+            return static_cast<Lit>((it->second ? 1 : 0) ^ (lit & 1));
+        }
+        return built.at(head) ^ (lit & 1);
+    };
+    std::map<unsigned, Lit> built;
+    for (std::size_t index = 0; index < gates.size(); ++index) {
+        const unsigned node = n + 1 + static_cast<unsigned>(index);
+        built[node] = builder.land(resolve(gates[index][0], built), resolve(gates[index][1], built));
+    }
+    CoFactor cof;
+    cof.outputs.reserve(outputs.size());
+    for (Lit out : outputs) cof.outputs.push_back(resolve(out, built));
+    cof.gates = builder.gates();
+    return cof;
+}
+
+TransferQuery build_query(unsigned n, const std::vector<Pair>& gates, Lit orig_po, Lit cof_po,
+                          const std::map<unsigned, int>& pi_values) {
+    Builder b(n);
+    b.set_gates_with_canon(gates);
+    std::vector<Lit> good_lits;
+    for (const auto& [p, value] : pi_values)
+        good_lits.push_back((2u * (p + 1)) ^ (value ? 0u : 1u));
+    TransferQuery query;
+    query.good_lits = good_lits;
+    Lit good;
+    if (good_lits.size() == 1) {
+        good = good_lits[0];
+    } else {
+        Lit acc = good_lits.back();
+        for (auto it = good_lits.rbegin() + 1; it != good_lits.rend(); ++it) {
+            Lit node = b.land(*it, acc);
+            query.good_chain.push_back({node, *it, acc});
+            acc = node;
+        }
+        good = acc;
+        std::reverse(query.good_chain.begin(), query.good_chain.end());
+    }
+    query.good = good;
+    query.p = b.land(orig_po, cof_po ^ 1);
+    query.q = b.land(orig_po ^ 1, cof_po);
+    query.xor_ = b.lor(query.p, query.q);
+    query.root = b.land(good, query.xor_);
+    query.orig_po = orig_po;
+    query.cof_po = cof_po;
+    return query;
+}
+
+// ---- terminal selection -----------------------------------------------------
+TerminalSelection select_terminal(const Carry& product, const std::vector<Carry>& exact_states,
+                                  int window) {
+    std::vector<Carry> exact;
+    for (const Carry& state : exact_states)
+        if (state.cut <= product.cut && state.width == 0) exact.push_back(state);
+    TerminalSelection selection;
+    std::vector<Carry> candidates;
+    for (const Carry& state : exact)
+        if (product.cut - state.cut < window) candidates.push_back(state);
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Carry& a, const Carry& b) { return a.cut > b.cut; });
+    if (candidates.size() > 3) candidates.resize(3);
+    if (exact.empty()) selection.reason = "no_certified_exact_terminal_carry";
+    else if (candidates.empty()) selection.reason = "no_exact_carry_in_terminal_window";
+    if (!exact.empty()) {
+        int highest = exact[0].cut;
+        for (const Carry& state : exact) highest = std::max(highest, state.cut);
+        selection.highest_exact_cut = highest;
+    }
+    selection.candidates = std::move(candidates);
+    return selection;
+}
+
+// ---- frontier artefacts -----------------------------------------------------
+Rule parse_rule(const Json& object) {
+    Rule rule;
+    for (const Json& pair : object.at("row").as_array())
+        rule.row.emplace_back(pair.as_array()[0].as_int().get_si(), pair.as_array()[1].as_int());
+    for (const Json& leaf : object.at("leaves").as_array())
+        rule.leaves.push_back(leaf.as_int().get_si());
+    return rule;
+}
+
+std::vector<Rule> load_affine_banks(const std::filesystem::path& frontier) {
+    std::vector<Rule> rules;
+    for (const char* name : {"affine.jsonl", "affine-four.jsonl"}) {
+        const std::filesystem::path path = frontier / name;
+        if (!std::filesystem::exists(path)) continue;
+        std::istringstream stream(read_file(path));
+        std::string line;
+        while (std::getline(stream, line)) {
+            if (line.find_first_not_of(" \t\r\n") == std::string::npos) continue;
+            rules.push_back(parse_rule(parse_json(line)));
+        }
+    }
+    return rules;
+}
+
+std::vector<Column> load_weighted_frontier(const std::filesystem::path& frontier) {
+    const Json doc = parse_json(read_file(frontier / "weighted-frontiers.json"));
+    std::vector<Column> columns;
+    for (const Json& item : doc.at("after").as_array())
+        columns.push_back({static_cast<int>(item.as_array()[0].as_int().get_si()),
+                           item.as_array()[1].as_int().get_si(), item.as_array()[2].as_int()});
+    return columns;
+}
+
+// ---- pretty JSON ------------------------------------------------------------
+namespace {
+void emit(const Json& value, std::ostringstream& os, int level) {
+    const std::string pad(static_cast<std::size_t>(level) * 2, ' ');
+    const std::string pad_inner(static_cast<std::size_t>(level + 1) * 2, ' ');
+    switch (value.kind()) {
+        case Json::Kind::Null: os << "null"; break;
+        case Json::Kind::Bool: os << (value.as_bool() ? "true" : "false"); break;
+        case Json::Kind::Int: os << value.as_int().get_str(); break;
+        case Json::Kind::Real: os << value.as_real().get_str(); break;
+        case Json::Kind::String: os << Json::string(value.as_string()).canonical_dump(); break;
+        case Json::Kind::Array: {
+            const auto& items = value.as_array();
+            if (items.empty()) { os << "[]"; break; }
+            os << "[\n";
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                os << pad_inner;
+                emit(items[i], os, level + 1);
+                if (i + 1 < items.size()) os << ',';
+                os << '\n';
+            }
+            os << pad << ']';
+            break;
+        }
+        case Json::Kind::Object: {
+            std::vector<std::pair<std::string, const Json*>> members;
+            for (const auto& [k, v] : value.members()) members.emplace_back(k, &v);
+            std::sort(members.begin(), members.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
+            if (members.empty()) { os << "{}"; break; }
+            os << "{\n";
+            for (std::size_t i = 0; i < members.size(); ++i) {
+                os << pad_inner << Json::string(members[i].first).canonical_dump() << ": ";
+                emit(*members[i].second, os, level + 1);
+                if (i + 1 < members.size()) os << ',';
+                os << '\n';
+            }
+            os << pad << '}';
+            break;
+        }
+    }
+}
+}  // namespace
+
+std::string pretty_json(const Json& value) {
+    std::ostringstream os;
+    emit(value, os, 0);
+    return os.str();
+}
+
+void save_json(const std::filesystem::path& path, const Json& value) {
+    write_file(path, pretty_json(value) + "\n");
+}
+
+}  // namespace affinity_engine::detail::search
