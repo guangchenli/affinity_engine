@@ -1,5 +1,6 @@
 #include "affinity_engine/detail/search.hpp"
 
+#include "affinity_engine/detail/emit.hpp"
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/sha256.hpp"
 
@@ -108,6 +109,13 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         return "solver_no_verdict";
     }
     if (cfg.no_cert) return "rup_checked";
+    if (cfg.inproc_rup) {
+        // Project-owned in-process RUP screen: no Python, no external checker.
+        const bool ok = emit::screen_rup_check(cnf, read_file(proof));
+        if (!ok) return "rup_rejected";
+        std::system(("zstd -q --rm " + proof.string()).c_str());
+        return "rup_checked";
+    }
     const int check_wall = std::max(30, seconds);
     const std::string command = cfg.checker_path + " " + cnf.string() + " < " + proof.string() +
                                 " > " + (folder / "proof-check.log").string() + " 2>&1";

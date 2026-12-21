@@ -4,6 +4,12 @@ target_link_libraries(affinity-golden-diff PRIVATE affinity_engine)
 add_executable(affinity-search-golden search_golden.cpp)
 target_link_libraries(affinity-search-golden PRIVATE affinity_engine)
 
+add_executable(affinity-workspace-test workspace_test.cpp)
+target_link_libraries(affinity-workspace-test PRIVATE affinity_engine)
+
+add_executable(affinity-engine-contract-test engine_contract_test.cpp)
+target_link_libraries(affinity-engine-contract-test PRIVATE affinity_engine)
+
 set(AE_GOLDEN_DIR "${CMAKE_SOURCE_DIR}/tests/schema/golden")
 
 add_test(NAME golden_aiger
@@ -16,3 +22,9 @@ add_test(NAME golden_diff
          COMMAND affinity-golden-diff diff ${AE_GOLDEN_DIR}/python_cpp_diff.json)
 add_test(NAME golden_search
          COMMAND affinity-search-golden ${AE_GOLDEN_DIR}/search_edge.json)
+
+add_test(NAME workspace_p5_1
+         COMMAND affinity-workspace-test)
+
+add_test(NAME engine_contract_p5
+         COMMAND affinity-engine-contract-test)
