@@ -210,4 +210,11 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
 // the remaining dependency for a Python-free prepare_lean.  The emitters it
 // orchestrates are already ported (see the entry points above).
 
+// ---- prepare_lean.py --------------------------------------------------------
+// DEFERRED (P4 4.7): the proof-source driver reconstructs the complete Booth row
+// list with booth_splice.make_rows (see booth_candidates.selectors) and
+// orchestrates every already-ported emitter plus the Lean ``End2End`` module and
+// the build manifest.  Porting ``make_rows``/``selectors`` is the remaining
+// dependency for a Python-free prepare_lean (see docs/M5-P4c-status.md §6).
+
 }  // namespace affinity_engine::detail::emit

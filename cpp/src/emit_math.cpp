@@ -850,7 +850,9 @@ void emit_booth_math(const fs::path& augmented, const fs::path& rows, const fs::
     aig::Builder b(n);
     b.set_gates_with_canon(G);
     const auto [recoder_op, data_op] = operand_roles(sp, swap_operands);
-    const fs::path dir = prefixed_dir(out, prefix);
+    // Like the Python reference, write into the given (already module-prefixed)
+    // directory; ``--module-prefix`` only affects the generated module names.
+    const fs::path dir = out;
     const std::vector<std::array<long, 4>> words =
         emit_words(n, G, b, *recoder_op, *data_op, dir, base_module, base_field, model, prefix,
                    sp.any_signed());
