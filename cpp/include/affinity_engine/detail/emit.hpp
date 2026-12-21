@@ -200,32 +200,14 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
                        const std::string& model, bool swap, const std::string& prefix = "");
 
 // ---- emit_word_aggregate.py -------------------------------------------------
-// Assemble the whole-word theorem from independently audited per-bit proofs
-// (emit_word_aggregate.main).  The ``bits`` entries carry the per-bit manifests.
-struct AggregateBit {
-    long result_bit{0};
-    long output_index{0};
-    std::string module_prefix;
-    long literal{0};
-    std::string manifest;
-    std::vector<std::string> roots;
-    std::string olean_dir;
-    std::string raw_sha256;
-    std::string spec_sha256;
-    long spec_version{0};
-    std::string status_spec_canonical;  // canonical JSON of status['spec']
-    bool has_status_spec{false};
-};
-struct AggregateOutput {
-    std::string claim;
-    bool full_word{false};
-    std::string aggregate_theorem;
-    fs::path entry;
-    Json manifest;
-};
-AggregateOutput emit_word_aggregate(const spec::WordSpec& spec, const fs::path& aig,
-                                    const std::vector<AggregateBit>& bits, const fs::path& out,
-                                    const std::string& prefix, const fs::path& req_spec_dir,
-                                    const fs::path& req_source_file);
+// DEFERRED (P4 4.6): the whole-word aggregate needs a completed run_word run
+// (per-bit certificates with audit indices); it is exercised once prepare_lean
+// lands and its per-bit verification/rebuild orchestration is a P2/P5 concern.
+
+// ---- prepare_lean.py --------------------------------------------------------
+// DEFERRED (P4 4.7): the proof-source driver reconstructs the complete row list
+// with booth_splice.make_rows (see booth_candidates.selectors); porting those is
+// the remaining dependency for a Python-free prepare_lean.  The emitters it
+// orchestrates are already ported (see the entry points above).
 
 }  // namespace affinity_engine::detail::emit
