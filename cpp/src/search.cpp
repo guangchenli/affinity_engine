@@ -1,6 +1,7 @@
 #include "affinity_engine/detail/search.hpp"
 
 #include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/pyrng.hpp"
 
 #include <algorithm>
 #include <array>
@@ -543,14 +544,10 @@ std::vector<mpz_class> special_vectors(unsigned n) {
 std::vector<mpz_class> make_points(unsigned n, int dim, unsigned long seed) {
     std::vector<mpz_class> out;
     const std::vector<mpz_class> special = special_vectors(n);
-    const mpz_class modulus = mpz_class(1) << n;
-    std::mt19937_64 rng(seed);
-    auto draw = [&]() -> mpz_class {
-        mpz_class value = 0;
-        for (int k = 0; k < static_cast<int>((n + 63) / 64); ++k)
-            value |= mpz_class(rng()) << (64 * k);
-        return value & (modulus - 1);
-    };
+    // CPython ``random.Random(seed).getrandbits(n)``; the sample vectors are
+    // now byte-reproducible across the two languages (M5 P2.1 differential).
+    PyRandom rng(seed);
+    auto draw = [&]() -> mpz_class { return rng.getrandbits_mpz(n); };
     if (static_cast<int>(special.size()) >= dim) {
         for (int i = 0; i < dim; ++i) out.push_back(draw());
         return out;
