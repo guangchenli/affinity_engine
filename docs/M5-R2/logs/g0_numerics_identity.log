@@ -1,0 +1,17 @@
+== installed SDK numerics vs pinned sysroot (byte identity) ==
+15fc7b6a6a542c6d24cc7be9c5f4f17539bf1db5b11025cc7bf345e2011cb2d7  /tmp/opencode/m5R2/install/sdk/lib/affinity_engine/numerics/libhighs.so.1
+15fc7b6a6a542c6d24cc7be9c5f4f17539bf1db5b11025cc7bf345e2011cb2d7  /tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/libhighs.so.1
+be2e7d119279836105e0361be92c78dbcd8a6e7357e74339bdbb32a5195ee35e  /tmp/opencode/m5R2/install/sdk/lib/affinity_engine/numerics/libopenblas.so.0
+be2e7d119279836105e0361be92c78dbcd8a6e7357e74339bdbb32a5195ee35e  /tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblas.so.0
+8408e512cc85b0a8b79b096471af35ba34c3a9f1c74d061fed7405afe786c551  /tmp/opencode/m5R2/install/sdk/lib/affinity_engine/numerics/liblapacke.a
+8408e512cc85b0a8b79b096471af35ba34c3a9f1c74d061fed7405afe786c551  /tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/liblapacke.a
+
+== installed SDK cmake: no sysroot absolute paths ==
+clean: no /tmp/opencode/m5deps under installed lib/cmake/AffinityEngine/
+
+== exported AffinityEngine link interface (installed SDK) ==
+64:  INTERFACE_LINK_LIBRARIES "Eigen3::Eigen;gmpxx;gmp;Threads::Threads;AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas"
+65:  INTERFACE_LINK_OPTIONS "-Wl,-rpath,\$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>"
+
+== consumer RUNPATH (relocatable rpath via imported target) ==
+ 0x000000000000001d (RUNPATH)            Library runpath: [/tmp/opencode/m5R2/install/sdk/lib/affinity_engine/numerics]

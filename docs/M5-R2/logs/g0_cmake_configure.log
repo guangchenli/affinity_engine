@@ -1,0 +1,13 @@
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- M5 numerics: sysroot='/tmp/opencode/m5deps/root' libs='AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas'
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/phil/orca/workspaces/affinity_engine/m5-relock2/build

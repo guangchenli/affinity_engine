@@ -1,0 +1,28 @@
+$ cmake -S consumer -B consumer/build -DCMAKE_PREFIX_PATH=/tmp/opencode/m5R2/install/sdk -DCMAKE_BUILD_TYPE=Release
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/opencode/m5R2/consumer/build
+exit=0
+
+$ cmake --build consumer/build -j1
+[ 20%] Building CXX object CMakeFiles/other.dir/other.cpp.o
+[ 40%] Linking CXX static library libother.a
+[ 40%] Built target other
+[ 60%] Building CXX object CMakeFiles/coexist.dir/consumer_a.cpp.o
+[ 80%] Building CXX object CMakeFiles/coexist.dir/consumer_b.cpp.o
+[100%] Linking CXX executable coexist
+[100%] Built target coexist
+exit=0
+
+$ AFFINITY_ENGINE_CPUS=1 consumer/build/coexist
+coexistence failures: order-a=0 order-b=0
+exit=0
