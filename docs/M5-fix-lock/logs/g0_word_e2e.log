@@ -1,0 +1,56 @@
+### AE_WORD_E2E test_unsigned_whole_word 13:11:03
+test_unsigned_whole_word (tests.test_word_end_to_end.WordEndToEndTest.test_unsigned_whole_word) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 168.968s
+
+OK
+### test_unsigned_whole_word exit=0 13:13:52
+### AE_WORD_E2E test_mac_words_narrow_equal_wide_c 13:13:52
+test_mac_words_narrow_equal_wide_c (tests.test_word_end_to_end.WordEndToEndTest.test_mac_words_narrow_equal_wide_c) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 703.742s
+
+OK
+### test_mac_words_narrow_equal_wide_c exit=0 13:25:36
+### AE_WORD_E2E test_acc_next_whole_word 13:25:36
+test_acc_next_whole_word (tests.test_word_end_to_end.WordEndToEndTest.test_acc_next_whole_word) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 648.354s
+
+OK
+### test_acc_next_whole_word exit=0 13:36:24
+### AE_WORD_E2E test_partial_map_is_a_conjunction 13:36:24
+test_partial_map_is_a_conjunction (tests.test_word_end_to_end.WordEndToEndTest.test_partial_map_is_a_conjunction) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 183.553s
+
+OK
+### test_partial_map_is_a_conjunction exit=0 13:39:28
+### AE_WORD_E2E test_signed_whole_words_and_mac 13:39:28
+test_signed_whole_words_and_mac (tests.test_word_end_to_end.WordEndToEndTest.test_signed_whole_words_and_mac) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1897.646s
+
+OK
+### test_signed_whole_words_and_mac exit=0 14:11:06
+### AE_WORD_E2E test_signed_partial_is_a_conjunction 14:11:06
+test_signed_partial_is_a_conjunction (tests.test_word_end_to_end.WordEndToEndTest.test_signed_partial_is_a_conjunction) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 210.481s
+
+OK
+### test_signed_partial_is_a_conjunction exit=0 14:14:36
+### AE_WORD_E2E test_wrong_result_bit_mapping_blocks_the_aggregate 14:14:36
+test_wrong_result_bit_mapping_blocks_the_aggregate (tests.test_word_end_to_end.WordEndToEndTest.test_wrong_result_bit_mapping_blocks_the_aggregate) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 28.311s
+
+OK
+### test_wrong_result_bit_mapping_blocks_the_aggregate exit=0 14:15:04
