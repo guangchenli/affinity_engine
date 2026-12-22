@@ -6,10 +6,12 @@
 // `0 <= T < (width_b + 1)*D - width_a`, the beam rewriter trace and the terminal
 // selection.  The Python side (tests/schema/test_cpp_search_golden.py) runs the
 // same binary when built; CTest runs it directly.
+#include "affinity_engine/detail/bitvec.hpp"
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/json.hpp"
 #include "affinity_engine/detail/search.hpp"
 
+#include <cstdio>
 #include <iostream>
 #include <map>
 #include <string>
@@ -25,6 +27,7 @@ using search::Int;
 using search::Row;
 using search::Rule;
 using Json = affinity_engine::detail::Json;
+using BitVec = affinity_engine::detail::BitVec;
 
 int g_failures = 0;
 
@@ -167,6 +170,154 @@ void check_sampling(const Json& doc) {
     }
 }
 
+std::string unhex(const std::string& hex) {
+    std::string out;
+    out.reserve(hex.size() / 2);
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) {
+        int value = 0;
+        std::sscanf(hex.c_str() + i, "%2x", &value);
+        out.push_back(static_cast<char>(value));
+    }
+    return out;
+}
+
+void check_cut_leaves(const Json& doc) {
+    for (const Json& item : doc.at("cut_leaves").as_array()) {
+        const unsigned n = static_cast<unsigned>(item.at("n").as_int().get_si());
+        std::vector<aig::Pair> gates;
+        for (const Json& gate : item.at("gates").as_array())
+            gates.push_back({static_cast<aig::Lit>(gate.as_array()[0].as_int().get_si()),
+                             static_cast<aig::Lit>(gate.as_array()[1].as_int().get_si())});
+        const long long literal = item.at("literal").as_int().get_si();
+        const int limit = static_cast<int>(item.at("limit").as_int().get_si());
+        std::vector<long long> want;
+        for (const Json& value : item.at("leaves").as_array()) want.push_back(value.as_int().get_si());
+        const auto got = search::conjunction_leaves(n, gates, literal, limit);
+        check(got == want, "conjunction_leaves");
+    }
+}
+
+void check_implied(const Json& doc) {
+    for (const Json& item : doc.at("implied").as_array()) {
+        const unsigned n = static_cast<unsigned>(item.at("n").as_int().get_si());
+        std::vector<aig::Pair> gates;
+        for (const Json& gate : item.at("gates").as_array())
+            gates.push_back({static_cast<aig::Lit>(gate.as_array()[0].as_int().get_si()),
+                             static_cast<aig::Lit>(gate.as_array()[1].as_int().get_si())});
+        const long long literal = item.at("literal").as_int().get_si();
+        const auto trail = search::implied(gates, n, literal);
+        std::map<long long, int> want_values;
+        for (const auto& [key, value] : item.at("values").members())
+            want_values[std::stoll(key)] = static_cast<int>(value.as_int().get_si());
+        check(trail.values == want_values, "implied values");
+        std::vector<long long> want_trail;
+        for (const Json& value : item.at("trail").as_array()) want_trail.push_back(value.as_int().get_si());
+        std::vector<long long> got_trail;
+        for (const auto& [lit, id] : trail.reasons) got_trail.push_back(lit);
+        check(got_trail == want_trail, "implied trail");
+        check(trail.conflict == item.at("conflict").as_bool(), "implied conflict");
+    }
+}
+
+void check_substitute(const Json& doc) {
+    for (const Json& item : doc.at("substitute").as_array()) {
+        search::Row row;
+        for (const Json& pair : item.at("row").as_array())
+            row[pair.as_array()[0].as_int().get_si()] = pair.as_array()[1].as_int();
+        std::map<long long, int> known;
+        for (const auto& [key, value] : item.at("known").members())
+            known[std::stoll(key)] = static_cast<int>(value.as_int().get_si());
+        const auto result = search::substitute(row, known);
+        search::Row want;
+        for (const Json& pair : item.at("result").as_array())
+            want[pair.as_array()[0].as_int().get_si()] = pair.as_array()[1].as_int();
+        check(result.row == want, "substitute row");
+        std::vector<std::pair<long long, int>> want_uses;
+        for (const Json& pair : item.at("uses").as_array())
+            want_uses.emplace_back(pair.as_array()[0].as_int().get_si(),
+                                   static_cast<int>(pair.as_array()[1].as_int().get_si()));
+        check(result.uses == want_uses, "substitute uses");
+    }
+}
+
+void check_cubes(const Json& doc) {
+    for (const Json& item : doc.at("cubes").as_array()) {
+        const unsigned n = static_cast<unsigned>(item.at("n").as_int().get_si());
+        const std::size_t size = static_cast<std::size_t>(item.at("size").as_int().get_si());
+        search::SampleSet sample;
+        sample.n = n;
+        sample.size = size;
+        sample.mask = BitVec::from_lsb_bytes(unhex(item.at("mask").as_string()), size);
+        for (const Json& hex : item.at("signatures").as_array())
+            sample.signatures.push_back(BitVec::from_lsb_bytes(unhex(hex.as_string()), size));
+        const BitVec wanted = BitVec::from_lsb_bytes(unhex(item.at("wanted").as_string()), size);
+        const BitVec wrong = BitVec::from_lsb_bytes(unhex(item.at("wrong").as_string()), size);
+        std::vector<unsigned> nodes;
+        for (const Json& value : item.at("nodes").as_array())
+            nodes.push_back(static_cast<unsigned>(value.as_int().get_si()));
+        const int beam = static_cast<int>(item.at("beam").as_int().get_si());
+        const long long limit_node =
+            static_cast<long long>(n) + static_cast<long long>(item.at("gates").as_array().size());
+        const auto got = search::guard_cubes(sample, n, limit_node, wanted, wrong, nodes, beam);
+        std::vector<std::vector<long long>> want;
+        for (const Json& cube : item.at("expected").as_array()) {
+            std::vector<long long> one;
+            for (const Json& value : cube.as_array()) one.push_back(value.as_int().get_si());
+            want.push_back(std::move(one));
+        }
+        check(got == want, "guard_cubes");
+    }
+}
+
+void check_probe_cuts(const Json& doc) {
+    if (!doc.has("probe_cuts")) return;
+    for (const Json& item : doc.at("probe_cuts").as_array()) {
+        std::vector<search::Carry> states;
+        for (const Json& cut : item.at("states").as_array()) {
+            search::Carry carry;
+            carry.cut = static_cast<int>(cut.as_int().get_si());
+            states.push_back(carry);
+        }
+        std::set<int> probed;
+        for (const Json& cut : item.at("probed").as_array()) probed.insert(static_cast<int>(cut.as_int().get_si()));
+        std::vector<int> want;
+        for (const Json& cut : item.at("expected").as_array()) want.push_back(static_cast<int>(cut.as_int().get_si()));
+        const auto got = search::probe_cuts(states, static_cast<int>(item.at("target").as_int().get_si()), probed);
+        check(got == want, "probe_cuts");
+    }
+}
+
+void check_relax(const Json& doc) {
+    if (!doc.has("relax")) return;
+    for (const Json& item : doc.at("relax").as_array()) {
+        const unsigned n = static_cast<unsigned>(item.at("n").as_int().get_si());
+        std::vector<aig::Pair> gates;
+        for (const Json& gate : item.at("gates").as_array())
+            gates.push_back({static_cast<aig::Lit>(gate.as_array()[0].as_int().get_si()),
+                             static_cast<aig::Lit>(gate.as_array()[1].as_int().get_si())});
+        std::vector<Json> exact;
+        for (const Json& row : item.at("exact").as_array()) exact.push_back(row);
+        std::vector<search::Carry> states;
+        for (const Json& cut : item.at("states").as_array()) {
+            search::Carry carry;
+            carry.cut = static_cast<int>(cut.as_int().get_si());
+            states.push_back(carry);
+        }
+        const auto got = search::relax_exact_candidates(n, gates, exact, states);
+        const Json& want = item.at("expected");
+        check(got.size() == want.as_array().size(), "relax count");
+        for (std::size_t i = 0; i < got.size() && i < want.as_array().size(); ++i) {
+            const Json& g = got[i];
+            const Json& w = want.as_array()[i];
+            check(g.at("cut").as_int() == w.at("cut").as_int(), "relax cut");
+            check(g.at("offset").as_int() == w.at("offset").as_int(), "relax offset");
+            check(g.at("relaxed_from_exact").as_int() == w.at("relaxed_from_exact").as_int(),
+                  "relax lit");
+            check(g.at("terms").as_array().size() == w.at("terms").as_array().size(), "relax terms");
+        }
+    }
+}
+
 void check_cofactor(const Json& doc) {
     if (!doc.has("cofactor")) return;
     const Json& item = doc.at("cofactor");
@@ -218,6 +369,12 @@ int main(int argc, char** argv) {
         check_limits(doc);
         check_terminals(doc);
         check_sampling(doc);
+        check_cut_leaves(doc);
+        check_implied(doc);
+        check_substitute(doc);
+        check_cubes(doc);
+        check_probe_cuts(doc);
+        check_relax(doc);
         check_cofactor(doc);
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';

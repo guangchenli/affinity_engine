@@ -100,6 +100,11 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     std::map<std::string, Json> carry_records;
     carry_records.emplace(carry_key(start), start.to_json());
 
+    std::set<std::string> relaxed_keys;
+    for (const Json& record : roster.at("interval").as_array())
+        if (record.find("relaxed_from_exact") && !record.at("relaxed_from_exact").is_null())
+            relaxed_keys.insert(Carry::from_record(record).key());
+
     for (std::size_t j = 0; j < candidates.size(); ++j) {
         const int p = poll(control);
         if (p == 1) {
@@ -114,53 +119,80 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         }
         const Carry& target = candidates[j];
         if (latest.count(carry_key(target))) continue;
-        std::vector<std::pair<Carry, std::string>> opts;
+        if (std::find(in.exclude_cuts.begin(), in.exclude_cuts.end(), target.cut) !=
+            in.exclude_cuts.end())
+            continue;
+        // A recognized carry group makes a window up to MAX_GROUP_WINDOW
+        // eligible; a relaxed (wider) unit interval widens the plain window.
+        const bool relaxed = relaxed_keys.count(carry_key(target)) > 0;
+        const int window = relaxed ? std::max(in.max_window, search::MAX_REFINEMENT_WINDOW)
+                                   : in.max_window;
+        struct Opt {
+            Carry state;
+            std::string key;
+            bool has_group{false};
+        };
+        std::vector<Opt> opts;
         for (const auto& [key, path] : latest) {
             const Carry state = Carry::from_record(carry_records[key]);
             const int diff = target.cut - state.cut;
-            if (diff <= 0 || diff > std::max(in.max_window, 16)) continue;
-            if (diff > in.max_window) continue;
+            if (diff <= 0 || diff > std::max(window, search::MAX_GROUP_WINDOW)) continue;
             if (attempted.count(carry_key(state) + "->" + carry_key(target))) continue;
-            opts.emplace_back(state, key);
+            const bool has_group =
+                !search::carry_groups(augmented.input_count, augmented.ands, state, target).empty();
+            if (!has_group && diff > window) continue;
+            opts.push_back({state, key, has_group});
         }
-        std::sort(opts.begin(), opts.end(), [&](const auto& a, const auto& b) {
-            const int da = target.cut - a.first.cut + a.first.width * 3;
-            const int db = target.cut - b.first.cut + b.first.width * 3;
+        std::sort(opts.begin(), opts.end(), [&](const Opt& a, const Opt& b) {
+            if (a.has_group != b.has_group) return a.has_group;  // group-backed first
+            const int da = target.cut - a.state.cut + a.state.width * 3;
+            const int db = target.cut - b.state.cut + b.state.width * 3;
             if (da != db) return da < db;
-            if (a.first.width != b.first.width) return a.first.width < b.first.width;
-            if (a.first.cut != b.first.cut) return a.first.cut > b.first.cut;
-            return std::lexicographical_compare(a.first.terms.begin(), a.first.terms.end(),
-                                                b.first.terms.begin(), b.first.terms.end());
+            if (a.state.width != b.state.width) return a.state.width < b.state.width;
+            if (a.state.cut != b.state.cut) return a.state.cut > b.state.cut;
+            return std::lexicographical_compare(a.state.terms.begin(), a.state.terms.end(),
+                                                b.state.terms.begin(), b.state.terms.end());
         });
+        if (opts.size() > static_cast<std::size_t>(std::max(in.jobs, 1)))
+            opts.resize(static_cast<std::size_t>(std::max(in.jobs, 1)));
+        // Try the single most-preferred predecessor first; only fall back to the
+        // rest if it fails (carry_edges.py:562-567).
+        std::vector<std::vector<Opt>> batches(2);
+        if (!opts.empty()) batches[0].push_back(opts[0]);
+        for (std::size_t i = 1; i < opts.size(); ++i) batches[1].push_back(opts[i]);
         int k = 0;
-        for (const auto& [source, key] : opts) {
-            if (poll(control) == 1) {
-                outcome.cancelled = true;
-                outcome.detail = "cancelled during edge search";
-                return outcome;
+        for (auto& options : batches) {
+            for (const Opt& lo : options) {
+                if (poll(control) == 1) {
+                    outcome.cancelled = true;
+                    outcome.detail = "cancelled during edge search";
+                    return outcome;
+                }
+                const std::string name = "cut" + std::to_string(target.cut) + "-" +
+                                         std::to_string(j) + "-via" + std::to_string(lo.state.cut) +
+                                         "-" + std::to_string(k++);
+                const fs::path folder = edges / name;
+                search::EdgeOutcome edge = search::run_edge(raw.input_count, augmented.ands, columns,
+                                                            lo.state, target, folder, rewriter, solver,
+                                                            in.seconds, in.beam, &identity);
+                attempted.insert(carry_key(lo.state) + "->" + carry_key(target));
+                std::vector<std::pair<std::string, Json>> row;
+                row.emplace_back("base", lo.state.to_json());
+                row.emplace_back("target", target.to_json());
+                row.emplace_back("path", Json::string(name));
+                std::vector<std::pair<std::string, Json>> checks;
+                for (const auto& [side, phase] : edge.states)
+                    checks.emplace_back(side, Json::string(phase));
+                row.emplace_back("checks", Json::object(std::move(checks)));
+                row.emplace_back("status", Json::string(edge.accepted ? "screened" : "unclosed"));
+                attempts.push_back(Json::object(std::move(row)));
+                if (edge.accepted && !latest.count(carry_key(target))) {
+                    latest.emplace(carry_key(target), name);
+                    carry_records.emplace(carry_key(target), target.to_json());
+                    break;
+                }
             }
-            const std::string name = "cut" + std::to_string(target.cut) + "-" + std::to_string(j) +
-                                     "-via" + std::to_string(source.cut) + "-" + std::to_string(k++);
-            const fs::path folder = edges / name;
-            search::EdgeOutcome edge = search::run_edge(raw.input_count, augmented.ands, columns,
-                                                        source, target, folder, rewriter, solver,
-                                                        in.seconds, in.beam, &identity);
-            attempted.insert(carry_key(source) + "->" + carry_key(target));
-            std::vector<std::pair<std::string, Json>> row;
-            row.emplace_back("base", source.to_json());
-            row.emplace_back("target", target.to_json());
-            row.emplace_back("path", Json::string(name));
-            std::vector<std::pair<std::string, Json>> checks;
-            for (const auto& [side, phase] : edge.states)
-                checks.emplace_back(side, Json::string(phase));
-            row.emplace_back("checks", Json::object(std::move(checks)));
-            row.emplace_back("status", Json::string(edge.accepted ? "screened" : "unclosed"));
-            attempts.push_back(Json::object(std::move(row)));
-            if (edge.accepted && !latest.count(carry_key(target))) {
-                latest.emplace(carry_key(target), name);
-                carry_records.emplace(carry_key(target), target.to_json());
-                break;
-            }
+            if (latest.count(carry_key(target))) break;
         }
     }
 
@@ -186,7 +218,51 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         search::save_json(edges / "index.json", Json::object(std::move(idx)));
     }
 
-    // Tail index (early-terminal path: final_edges(connect_edges=False)).
+    // Endpoint refinement (carry_refine.py): bridge the width-one interval
+    // states that reach an exact candidate.  Its screened attempts join the tail
+    // index and its target states extend the terminal window.
+    std::vector<Json> refinements;
+    std::vector<Json> endpoint_verified;
+    std::vector<Carry> endpoint_carries;
+    if (in.refine) {
+        search::EndpointInputs ref;
+        ref.raw = in.raw_aig;
+        ref.frontier = in.frontier;
+        ref.roster = in.roster;
+        ref.screened = edges / "index.json";
+        ref.out = out / "endpoint";
+        ref.solver = in.solver_path;
+        ref.checker = in.checker_path;
+        ref.seconds = std::max(60, in.seconds);
+        ref.beam = in.beam;
+        ref.attempts = in.refine_attempts;
+        ref.samples = in.refine_samples;
+        ref.conflicts = in.conflicts;
+        ref.prefer_short_chain = in.prefer_short_chain;
+        search::run_endpoint_refinement(ref);
+        if (fs::exists(out / "endpoint" / "index.json")) {
+            const Json ep = parse_json(read_file(out / "endpoint" / "index.json"), true);
+            for (const Json& record : ep.at("attempts").as_array()) {
+                if (record.at("status").as_string() != "screened") continue;
+                refinements.push_back(record);
+                const Json& dst = record.at("dst");
+                Carry carry = search::Carry::from_record(dst);
+                if (const Json* width = dst.find("width"); width && !width->is_null())
+                    carry.width = static_cast<int>(width->as_int().get_si());
+                if (!latest.count(carry.key())) {
+                    std::vector<std::pair<std::string, Json>> with_path;
+                    for (const auto& [k3, v] : dst.members()) with_path.emplace_back(k3, v);
+                    with_path.emplace_back(
+                        "path", Json::string("endpoint/" + record.at("path").as_string()));
+                    endpoint_verified.push_back(Json::object(std::move(with_path)));
+                    endpoint_carries.push_back(carry);
+                }
+            }
+        }
+    }
+
+    // Tail index (final_edges): the checked edge states plus the endpoint target
+    // states, and the screened refinements the route reads.
     std::vector<std::pair<std::string, Json>> tail;
     tail.emplace_back("original_sha256", Json::string(sha256_hex(read_file(in.raw_aig))));
     for (const auto& [key2, value] : identity.members()) tail.emplace_back(key2, value);
@@ -198,7 +274,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         with_path.emplace_back("path", path ? Json::string(*path) : Json::null());
         verified.push_back(Json::object(std::move(with_path)));
     }
-    tail.emplace_back("refinements_and_tail_edges", Json::array({}));
+    for (const Json& record : endpoint_verified) verified.push_back(record);
+    tail.emplace_back("refinements_and_tail_edges", Json::array(refinements));
     tail.emplace_back("verified_up_to_screen_only", Json::array(std::move(verified)));
     const fs::path tail_dir = out / "tail";
     fs::create_directories(tail_dir);
@@ -209,6 +286,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     const int output_index = static_cast<int>(summary.at("output_index").as_int().get_si());
     std::vector<Carry> states;
     for (const auto& [key2, path] : latest) states.push_back(Carry::from_record(carry_records[key2]));
+    for (const Carry& carry : endpoint_carries) states.push_back(carry);
     const auto selection = search::select_terminal(Carry{product_bit, 0, 0, {}}, states, 13);
     const fs::path terminal = out / "terminal";
     fs::create_directories(terminal);

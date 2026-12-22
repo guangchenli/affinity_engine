@@ -128,6 +128,113 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
     return "rup_checked";
 }
 
+namespace {
+
+// certify_sparse_carry.gate_cofactors: substitute both values of an internal cut,
+// sharing the unaffected fanins inside a fresh Builder.
+std::pair<long long, long long> gate_cofactors(Builder& builder, long long root, unsigned cut_node) {
+    const unsigned n = builder.input_count();
+    const std::vector<Pair>& gates = builder.gates();
+    std::map<unsigned, std::array<long long, 2>> cofactors;
+    cofactors[cut_node] = {0, 1};
+    auto value = [&](long long lit, int bit) -> long long {
+        auto it = cofactors.find(static_cast<unsigned>(lit >> 1));
+        if (it == cofactors.end()) return lit;
+        return it->second[bit] ^ (lit & 1);
+    };
+    for (unsigned node : aig::cone(gates, n, static_cast<aig::Lit>(root))) {
+        if (node == cut_node) continue;
+        const Pair& fanins = gates[node - n - 1];
+        const unsigned xn = fanins[0] >> 1;
+        const unsigned yn = fanins[1] >> 1;
+        if (cofactors.count(xn) == 0 && cofactors.count(yn) == 0) continue;
+        cofactors[node] = {
+            static_cast<long long>(builder.land(static_cast<aig::Lit>(value(fanins[0], 0)),
+                                               static_cast<aig::Lit>(value(fanins[1], 0)))),
+            static_cast<long long>(builder.land(static_cast<aig::Lit>(value(fanins[0], 1)),
+                                               static_cast<aig::Lit>(value(fanins[1], 1))))};
+    }
+    if (cut_node <= n || cofactors.count(static_cast<unsigned>(root >> 1)) == 0)
+        throw std::runtime_error("gate_cofactors: expected an internal AND gate");
+    return {value(root, 0), value(root, 1)};
+}
+
+// carry_edges.try_carry_cofactors: cut at a shared incoming carry after the
+// original comparison stalls, binding the two bit cofactors with a cover query.
+std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
+                                        const std::vector<unsigned>& live, const Carry& source,
+                                        const Carry& dest, const std::filesystem::path& folder,
+                                        const SolverConfig& solver, int seconds,
+                                        const Json* identity) {
+    const unsigned n = builder.input_count();
+    const std::vector<Pair>& gates = builder.gates();
+    std::set<unsigned> through_dest;
+    for (const auto& [lit, c] : dest.terms)
+        for (unsigned v : aig::cone(gates, n, static_cast<aig::Lit>(lit))) through_dest.insert(v);
+    std::vector<long long> choices;
+    for (const auto& [lit, c] : source.terms) {
+        const unsigned node = static_cast<unsigned>(lit >> 1);
+        if (through_dest.count(node) && std::find(live.begin(), live.end(), node) != live.end())
+            choices.push_back(lit);
+    }
+    if (choices.empty()) return std::nullopt;
+    long long cut = 0;
+    std::size_t best = 0;
+    for (long long choice : choices) {
+        const std::size_t size = aig::cone(gates, n, static_cast<aig::Lit>(choice)).size();
+        if (size > best || (size == best && choice > cut)) { best = size; cut = choice; }
+    }
+    cut &= ~1ll;
+    auto [zero, one] = gate_cofactors(builder, root, static_cast<unsigned>(cut));
+    auto cone_size = [&](long long lit) {
+        return builder.gates().empty() ? std::size_t{0}
+                                       : aig::cone(builder.gates(), n, static_cast<aig::Lit>(lit)).size();
+    };
+    if (std::max(cone_size(zero), cone_size(one)) >= live.size()) return std::nullopt;
+    const long long cover = static_cast<long long>(
+        builder.land(static_cast<aig::Lit>(root),
+                     builder.lor(static_cast<aig::Lit>(zero), static_cast<aig::Lit>(one)) ^ 1));
+    const std::string graph = hex_encode(builder.encode({static_cast<aig::Lit>(root),
+                                                         static_cast<aig::Lit>(zero),
+                                                         static_cast<aig::Lit>(one),
+                                                         static_cast<aig::Lit>(cover)}));
+    const std::filesystem::path split = folder / "cofactors";
+    std::filesystem::create_directories(split);
+    auto screen = [&](const std::string& label, long long lit) {
+        const std::filesystem::path here = split / label;
+        std::filesystem::create_directories(here);
+        const std::vector<unsigned> nodes = aig::cone(builder.gates(), n, static_cast<aig::Lit>(lit));
+        write_file(here / "mismatch.cnf", aig::dimacs(builder.gates(), n, static_cast<aig::Lit>(lit)));
+        write_file(here / "graph.hex", graph);
+        std::string node_text;
+        for (unsigned v : nodes) node_text += std::to_string(static_cast<long long>(v) - n - 1) + " ";
+        write_file(here / "nodes", node_text);
+        const std::string verdict = run_solver(solver, here, std::max(seconds, 30), 64, solver.conflicts);
+        std::vector<std::pair<std::string, Json>> members;
+        members.emplace_back("root", Json::integer(lit));
+        members.emplace_back("status", Json::string(verdict));
+        members.emplace_back("live_nodes", Json::integer(static_cast<long long>(nodes.size())));
+        if (identity)
+            for (const auto& [k, v] : identity->members()) members.emplace_back(k, v);
+        save_json(here / "receipt.json", Json::object(std::move(members)));
+        return verdict;
+    };
+    const std::string zero_state = screen("zero", zero);
+    const std::string one_state = screen("one", one);
+    std::vector<std::pair<std::string, Json>> checks;
+    checks.emplace_back("zero", Json::string(zero_state));
+    checks.emplace_back("one", Json::string(one_state));
+    if (zero_state == "rup_checked" && one_state == "rup_checked")
+        checks.emplace_back("cover", Json::string(screen("cover", cover)));
+    return Json::object({{"cut", Json::integer(cut)},
+                         {"roots", Json::object({{"zero", Json::integer(zero)},
+                                                 {"one", Json::integer(one)},
+                                                 {"cover", Json::integer(cover)}})},
+                         {"checks", Json::object(std::move(checks))}});
+}
+
+}  // namespace
+
 EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vector<Column>& columns,
                      const Carry& source, const Carry& dest, const std::filesystem::path& folder,
                      const Rewriter& rewriter, const SolverConfig& solver, int seconds,
@@ -138,18 +245,37 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
     const Int lim = Int(dest.width + 1) * D - source.width;
     EdgeOutcome outcome;
 
+    // A recognized prefix carry group may express the edge as an integer
+    // least-squares two-operand sum (carry_edges.run_edge:431-435).
+    std::optional<GroupRecovery> recovered;
+    for (const CarryGroup& group : carry_groups(n, gates, source, dest)) {
+        recovered = recover_group_expression(n, gates, t, group, rewriter);
+        if (recovered) break;
+    }
+
     for (bool lower : {true, false}) {
         const Int threshold = lower ? Int(0) : lim;
         auto [lo, hi] = bounds(t);
         Row a = t;
         std::vector<std::pair<long long, Int>> tr;
+        Int scale = 1;
+        std::vector<unsigned> pins;
+        std::vector<unsigned> required;
         bool yes = lower ? lo >= threshold : hi < threshold;
         if (!yes) {
-            std::pair<Row, std::vector<std::pair<long long, Int>>> reduced =
-                rewriter.limit(t, threshold, lower, max_width, 35, 72, 2 * D);
-            rewriter.recheck(n, gates, t, reduced.first, reduced.second);
-            a = std::move(reduced.first);
-            tr = std::move(reduced.second);
+            if (!recovered) {
+                std::pair<Row, std::vector<std::pair<long long, Int>>> reduced =
+                    rewriter.limit(t, threshold, lower, max_width, 35, 72, 2 * D);
+                rewriter.recheck(n, gates, t, reduced.first, reduced.second);
+                a = std::move(reduced.first);
+                tr = std::move(reduced.second);
+            } else {
+                a = recovered->rewritten;
+                scale = recovered->scale;
+                tr = recovered->steps;
+                pins = recovered->pins;
+                required = recovered->required;
+            }
             auto [lo2, hi2] = bounds(a);
             lo = lo2; hi = hi2;
             yes = lower ? lo >= threshold : hi < threshold;
@@ -168,6 +294,7 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
         base.emplace_back("reduced", row_json(a));
         base.emplace_back("bounds", Json::array({Json::integer(lo), Json::integer(hi)}));
         base.emplace_back("rewrites", rewrites_json(tr));
+        if (scale != 1) base.emplace_back("rewrite_scale", Json::integer(scale));
         Json trace = Json::object(base);
 
         std::string phase;
@@ -177,17 +304,46 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
             Builder b(n);
             b.set_gates_with_canon(gates);
             ThresholdQuery query = local_threshold(n, gates, a, threshold, lower, &b);
-            write_file(here / "graph.hex", hex_encode(b.encode({static_cast<aig::Lit>(query.root)})));
-            const std::vector<unsigned> live = aig::cone(b.gates(), n, query.root);
-            write_file(here / "mismatch.cnf", aig::dimacs(b.gates(), n, query.root));
-            std::string nodes;
-            for (auto v : live) nodes += std::to_string(static_cast<long long>(v) - n - 1) + " ";
-            write_file(here / "nodes", nodes);
-            phase = run_solver(solver, here, seconds, 48, solver.conflicts);
+            const long long root = query.root;
+            write_file(here / "graph.hex", hex_encode(b.encode({static_cast<aig::Lit>(root)})));
+            const auto live_of = [&](const std::vector<unsigned>& stops,
+                                     const std::vector<unsigned>& req) {
+                std::vector<unsigned> live = aig::cone(b.gates(), n, static_cast<aig::Lit>(root), stops);
+                for (unsigned v : req)
+                    if (std::find(live.begin(), live.end(), v) == live.end()) live.push_back(v);
+                std::sort(live.begin(), live.end());
+                return live;
+            };
+            auto solve = [&](const std::vector<unsigned>& stops, const std::vector<unsigned>& req) {
+                write_file(here / "mismatch.cnf",
+                           aig::dimacs(b.gates(), n, static_cast<aig::Lit>(root), stops, req));
+                auto live = live_of(stops, req);
+                std::string nodes;
+                for (auto v : live) nodes += std::to_string(static_cast<long long>(v) - n - 1) + " ";
+                write_file(here / "nodes", nodes);
+                return std::pair<std::string, std::vector<unsigned>>{
+                    run_solver(solver, here, seconds, 48, solver.conflicts), std::move(live)};
+            };
+            auto solved = solve(pins, required);
+            if (!pins.empty() && solved.first != "rup_checked") solved = solve({}, {});
+            phase = solved.first;
             std::vector<std::pair<std::string, Json>> members = base;
             members.emplace_back("query", query.to_json());
-            members.emplace_back("live_nodes", Json::integer(static_cast<long long>(live.size())));
+            members.emplace_back("live_nodes", Json::integer(static_cast<long long>(solved.second.size())));
             trace = Json::object(std::move(members));
+            if (phase == "timeout" || phase == "solver_no_verdict") {
+                const auto& live = solved.second;
+                if (auto split = try_carry_cofactors(b, root, live, source, dest, here, solver,
+                                                     seconds, identity)) {
+                    std::vector<std::pair<std::string, Json>> members2;
+                    for (const auto& [k, v] : trace.members()) members2.emplace_back(k, v);
+                    members2.emplace_back("cofactor_split", *split);
+                    const Json& checks = split->at("checks");
+                    if (checks.find("cover") && checks.at("cover").as_string() == "rup_checked")
+                        phase = "rup_checked";
+                    trace = Json::object(std::move(members2));
+                }
+            }
         }
         outcome.states[side] = phase;
         save_json(here / "receipt.json", with_status(std::move(trace), phase, identity));

@@ -15,6 +15,9 @@ add_library(affinity_engine STATIC
     src/json.cpp
     src/search.cpp
     src/search_edges.cpp
+    src/search_groups.cpp
+    src/search_refine.cpp
+    src/search_recovery.cpp
     src/run.cpp
     src/run_word.cpp
     src/sha256.cpp
@@ -34,8 +37,11 @@ target_include_directories(affinity_engine PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 find_package(Threads REQUIRED)
-# GMP/GMPXX are declared link dependencies of the exported target (M5 P1.2).
-target_link_libraries(affinity_engine PUBLIC gmpxx gmp Threads::Threads)
+# Eigen is the header-only linear-algebra backend for the carry-group fit
+# (M5 P1.1); the integer trace solver stays in GMP/GMPXX.  Both are declared
+# link dependencies of the exported target (M5 P1.2).
+find_package(Eigen3 REQUIRED)
+target_link_libraries(affinity_engine PUBLIC Eigen3::Eigen gmpxx gmp Threads::Threads)
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
     # Thin CLI: the affine extractor the Python search still drives.  main() is
