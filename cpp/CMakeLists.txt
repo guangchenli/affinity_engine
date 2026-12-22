@@ -57,10 +57,14 @@ target_include_directories(affinity_engine PRIVATE ${EIGEN3_INCLUDE_DIRS} ${M5_N
 target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
 # The runtime rpath for the shipped numerics is expressed as a generator
 # expression over the imported target, so the exported interface stays
-# relocatable (build tree: the sysroot dir; installed SDK: the shipped dir).
+# relocatable (for an installed consumer it resolves to the SDK's shipped
+# numerics directory).  It is scoped to the *install* interface only: the SDK's
+# own tools link this target while they are built (not installed), so they must
+# not bake the build-tree sysroot path into their RUNPATH.  Each SDK tool gets a
+# relocatable ``$ORIGIN`` install rpath instead (see AFFINITY_ENGINE_BUILD_TOOLS).
 if(UNIX)
     target_link_options(affinity_engine INTERFACE
-        "-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>")
+        "$<INSTALL_INTERFACE:-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>>")
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
@@ -139,6 +143,22 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # Lean or any in-process helper.  They never enter the static library.
     install(TARGETS ae-frontier ae-discover ae-carry ae-emit
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+
+    # M5 line D3: the SDK's own CLI tools must find the shipped numerics relative
+    # to their install prefix (relocatable), so installing only the SDK suffices.
+    # The exported link interface above bakes the *build-tree* sysroot path into
+    # its consumers (including these tools) via a generator expression evaluated
+    # at build time; that absolute path must be replaced in the installed
+    # binaries.  ``$ORIGIN`` is the installed bin directory, so the SDK numerics
+    # directory is ``../<M5_NUMERIC_SHIP_DIR>``.
+    if(UNIX)
+        set(_ae_sdk_rpath "$ORIGIN/../${M5_NUMERIC_SHIP_DIR}")
+        foreach(_tool affinity-extract ae-frontier ae-discover ae-carry ae-emit)
+            set_target_properties(${_tool} PROPERTIES
+                INSTALL_RPATH "${_ae_sdk_rpath}"
+                INSTALL_RPATH_USE_LINK_PATH OFF)
+        endforeach()
+    endif()
 
     # Fixed Lean support modules the proof-source generator copies into the
     # generated source (BoothMathSign / PartialProductModels / SignedArithmetic).

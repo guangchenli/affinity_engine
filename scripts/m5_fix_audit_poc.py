@@ -3,7 +3,9 @@
 
 Reproduces docs/M5-audit-report.md appendix A on a self-contained toy bundle
 (Lean core only).  Positive control must audit; the attack variants must be
-refused.
+refused.  M5 fix line D3: the auditor now audits the *entry* theorem the
+manifest requests (``audit_theorem``); the weighted-chain ``retained`` theorem is
+only a separately-reported sub-chain.
 """
 import hashlib
 import json
@@ -22,13 +24,16 @@ AUDIT = Path(os.environ.get('AE_AUDIT',
                             else REPO / 'audit' / 'build' / 'ae-audit'))
 POLICY = REPO / 'schemas' / 'axiom-policy.json'
 SCHEMA = {
-    'schema_version': 1,
-    'entry_namespace': 'AffinityEngine.WeightedChain',
-    'theorem': 'retained',
-    'front_module': 'AffinityEngine.FreshRawInput',
+    'schema_version': 2,
+    'entry_namespace': 'AffinityEngine.End2End',
     'terminal_module': 'AffinityEngine.RawTerminal',
+    'result_module': 'AffinityEngine.InputSpec',
+    'subchain_namespace': 'AffinityEngine.WeightedChain',
+    'subchain_theorem': 'retained',
+    'front_module': 'AffinityEngine.FreshRawInput',
     'total': 'AffinityEngine.WeightedTraceGeneric.total',
     'input_type': 'Nat → Bool',
+    'import_support': 'WeightedTraceGeneric',
 }
 LEAN = os.environ.get('LEAN', shutil.which('lean'))
 
@@ -50,6 +55,16 @@ TOY = {
         'def den (_ : Nat → Bool) (_ : Nat) : Bool := true\n'
         'def source : Source := { outputs := #[0], denote := den }\n'
         'end AffinityEngine.RawTerminal\n',
+    'InputSpec.lean':
+        'import FreshRawInput\n'
+        'import WeightedTraceGeneric\n'
+        'namespace AffinityEngine.InputSpec\n'
+        'def product (i : Nat → Bool) : Nat :=\n'
+        '  AffinityEngine.WeightedTraceGeneric.total AffinityEngine.FreshRawInput.F i\n'
+        '    AffinityEngine.FreshRawInput.frontier\n'
+        'def result (i : Nat → Bool) : Nat := product i\n'
+        'def resultNat (i : Nat → Bool) : Nat := product i\n'
+        'end AffinityEngine.InputSpec\n',
 }
 
 CONCL = (
@@ -58,6 +73,11 @@ CONCL = (
     '    some (decide (AffinityEngine.WeightedTraceGeneric.total '
     'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier '
     '/ 2^{bit} % 2 = 1))'
+)
+ENTRY_CONCL = (
+    '    (AffinityEngine.RawTerminal.source.outputs[{order}]?).map '
+    '(AffinityEngine.RawTerminal.source.denote i) =\n'
+    '    some (decide (AffinityEngine.InputSpec.product i / 2^{bit} % 2 = 1))'
 )
 
 GOOD = (
@@ -73,9 +93,22 @@ GOOD = (
     'end AffinityEngine.WeightedChain\n'
 )
 
+# The entry theorem the manifest requests, derived from the sub-chain.
+GOOD_ENTRY = (
+    'import WeightedChain\nimport InputSpec\n'
+    'namespace AffinityEngine.End2End\n'
+    'theorem mult (i : Nat → Bool) :\n' + ENTRY_CONCL.format(order=0, bit=0) + ' := by\n'
+    '  exact AffinityEngine.WeightedChain.retained i\n'
+    '#print axioms mult\n'
+    'end AffinityEngine.End2End\n'
+)
+
 SORRY = GOOD.replace('  rfl\n', '  sorry\n')
 
 DAGGER = '\u271d'
+
+# A valid AIGER AND(PI0, PI1), the low product bit of the toy specification.
+AND_RAW = b'aig 3 2 0 1 1\n6\n\x02\x02'
 
 
 def evil(stub_name, bit=0, order=0):
@@ -94,35 +127,37 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def build_bundle(base, theorem, spec_obj, product_bit=0, output_index=0,
-                 input_widths=(1, 1)):
+def build_bundle(base, theorem, entry, spec_obj, product_bit=0, output_index=0,
+                 input_widths=(1, 1), raw_bytes=AND_RAW):
     root = base / 'root'
     root.mkdir(parents=True, exist_ok=True)
     for name, text in TOY.items():
         (root / name).write_text(text)
     (root / 'WeightedChain.lean').write_text(theorem)
-    (base / 'raw.aig').write_text('raw-bytes-toy')
+    (root / 'End2End.lean').write_text(entry)
+    (base / 'raw.aig').write_bytes(raw_bytes)
     (base / 'spec.json').write_text(json.dumps(spec_obj, separators=(',', ':')))
     (base / 'schema.json').write_text(json.dumps(SCHEMA))
     manifest = {
         'source_sha256': sha(base / 'raw.aig'), 'raw_sha256': sha(base / 'raw.aig'),
         'spec_sha256': sha(base / 'spec.json'), 'spec_version': 1,
         'input_widths': list(input_widths), 'product_bit': product_bit,
-        'output_index': output_index, 'entry': str(root / 'WeightedChain.lean'),
-        'roots': [str(root)], 'audit_theorem': 'AffinityEngine.WeightedChain.retained',
+        'output_index': output_index, 'entry': str(root / 'End2End.lean'),
+        'roots': [str(root)], 'audit_theorem': 'AffinityEngine.End2End.mult',
         'status': 'sources_generated_not_audited',
     }
     (base / 'build-manifest.json').write_text(json.dumps(manifest))
     return manifest
 
 
-def run(base, theorem, product_bit=0, output_index=0, spec_obj=None, input_widths=(1, 1)):
+def run(base, theorem, entry, product_bit=0, output_index=0, spec_obj=None,
+        input_widths=(1, 1), raw_bytes=AND_RAW):
     if spec_obj is None:
         spec_obj = {'spec_version': 1, 'semantics': 'mod', 'result_width': 1,
                     'result_bit': 0, 'output_index': 0,
                     'a': {'width': 1, 'signed': False, 'bits': [{'kind': 'pi', 'index': 0}]},
                     'b': {'width': 1, 'signed': False, 'bits': [{'kind': 'pi', 'index': 1}]}}
-    build_bundle(base, theorem, spec_obj, product_bit, output_index, input_widths)
+    build_bundle(base, theorem, entry, spec_obj, product_bit, output_index, input_widths, raw_bytes)
     out = base / 'out'
     proc = subprocess.run(
         [str(AUDIT), '--manifest', str(base / 'build-manifest.json'), '--raw', str(base / 'raw.aig'),
@@ -133,8 +168,8 @@ def run(base, theorem, product_bit=0, output_index=0, spec_obj=None, input_width
     return proc, index
 
 
-def case(name, theorem, product_bit=0, output_index=0, spec_bit=None, spec_order=0,
-         input_widths=(1, 1), expect_audited=False):
+def case(name, theorem, entry=GOOD_ENTRY, product_bit=0, output_index=0, spec_bit=None,
+         spec_order=0, input_widths=(1, 1), expect_audited=False):
     base = Path(tempfile.mkdtemp(prefix='m5fix-poc-', dir='/tmp'))
     spec_obj = {'spec_version': 1, 'semantics': 'mod', 'result_width': 1,
                 'result_bit': (output_index if spec_bit is None else spec_bit),
@@ -144,7 +179,7 @@ def case(name, theorem, product_bit=0, output_index=0, spec_bit=None, spec_order
                 'b': {'width': input_widths[1], 'signed': False,
                       'bits': [{'kind': 'pi', 'index': 1}]}}
     try:
-        proc, index = run(base, theorem, product_bit=product_bit, output_index=output_index,
+        proc, index = run(base, theorem, entry, product_bit=product_bit, output_index=output_index,
                           spec_obj=spec_obj, input_widths=input_widths)
     finally:
         shutil.rmtree(base, ignore_errors=True)
