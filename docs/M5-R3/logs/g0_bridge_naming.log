@@ -1,0 +1,6 @@
+test_guard_edge_modules_are_prefixed (tests.test_word_bridge_naming.BridgeNamingTest.test_guard_edge_modules_are_prefixed) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 604.236s
+
+OK

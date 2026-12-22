@@ -1,0 +1,138 @@
+{
+  "candidate": {
+    "branch": "guangchenli/m5-relock3",
+    "head_sha": "35f48b7375b147e8410312f6c738d733b451930a",
+    "head_sha_short": "35f48b7",
+    "head_subject": "Merge branch 'guangchenli/m5-fix-d3'",
+    "head_parents": ["906aff4c3d98d4965f173f33904af24b2f8d2569", "da52e9b9cf8923944cb1a3e6473316431bcd9edf"],
+    "line_R2_lock_base": "d349184a6cb7b16d3cd58fbe8eac5e0ba4860dcc",
+    "line_D2_fix_sha": "c3a61cca71c20cbfa81d17c313bbe16b239a5add",
+    "line_D2_merge_sha": "906aff4c3d98d4965f173f33904af24b2f8d2569",
+    "line_D3_fix_sha": "da52e9b9cf8923944cb1a3e6473316431bcd9edf",
+    "note": "R3 re-lock.  HEAD 35f48b7 = the R2-locked d349184 + line-D2 (audit semantics/bounds, c3a61cc) + line-D3 (audit manifest attribution, strict spec/identity, relocatable SDK CLI rpath, da52e9b).  Re-locked on this worktree at HEAD: artifact hashes are recomputed and differ from the R2 lock exactly where D2/D3 changed the compiled inputs (audit.cpp -> ae-audit; cpp/CMakeLists.txt CLI rpath -> the 5 numerics-linking SDK CLIs).  See docs/M5-R3-status.md.",
+    "cpu_constraint": "--jobs 1 --cpus 1 (cmake --build -j1, ctest -j1); AFFINITY_ENGINE_CPUS=1; no taskset; nproc=1 in this worktree"
+  },
+  "artifacts_sha256": {
+    "build/cpp/libaffinity_engine.a": "8781ec3224787766147906ace1f249f7cb8a6b2ace052a3e0c59866662b68c4b",
+    "build/cpp/ae-emit": "1740d96cae4f851084c7665f66f139581de8c085cbab81c02633d61d6f71e241",
+    "build/cpp/ae-carry": "a396ebbdca70cb0863b22da15290df4a2e8dc96d7a7ec97e971da6d961a5832e",
+    "build/audit/ae-audit": "4fb8aa0a13afae300cd9d247a3dfa3384da2dd47d9f65d3dc430582391e4f3c2",
+    "build/cpp/ae-frontier": "9b594786143fe69ff348f41ad74bd3333eb726c2c5d52110930463e69a0d55b3",
+    "build/cpp/ae-discover": "b1f7feb848650990b29b6136de251e97a8f9e28cd1481c581fde6f27b4f66f28",
+    "build/cpp/affinity-extract": "d43085c789a3127a3dd48a317386600c64bdd41bd186bfa37611624908d9a88d",
+    "build/cpp/affinity-engine-consumer": "a9ca4849bf5fed73479a98d09302bd8fb78384f209a425c036a88c247e80a7f1",
+    "affine-extract": "bf57fd5b0dccc7685802e661ab37ee3a195a9f79626e36f015a6481238b7380b",
+    "build/cpp/ae-run": "c1d1e4e811ebb7ee7347b1927ff3ee515c0bac3617c5197518f7efa24d7be1e5",
+    "log": "logs/g0_artifacts.log"
+  },
+  "artifacts_vs_line_R2": {
+    "result": "changed only where D2/D3 changed the compiled inputs",
+    "unchanged": [
+      "build/cpp/libaffinity_engine.a",
+      "build/cpp/affinity-engine-consumer",
+      "affine-extract",
+      "build/cpp/ae-run"
+    ],
+    "changed": {
+      "build/audit/ae-audit": {"line_R2": "a95ed2937eefa156dbb539ec80476a1bfd2d43b62ab1ab2b75504509bd743782", "reason": "line D2/D3 rewrote audit/src/audit.cpp + audit/statement-schema.json (exhaustive/miter semantics, UBSan bounds, manifest-entry attribution, strict spec/identity)"},
+      "build/cpp/ae-emit": {"line_R2": "a36246f5ff5b33e9cae585ba5fac16a680dbd2432aa5a5bcf1c6aa080ee52e41", "reason": "line D3 made the numerics rpath install-interface-only; the packaged CLI no longer bakes the build-sysroot rpath"},
+      "build/cpp/ae-carry": {"line_R2": "5be61948e01c577adbaa75157d474d872490235384cbf7d5976c731a28cc63be", "reason": "line D3 SDK CLI relocatable INSTALL_RPATH ($ORIGIN/../lib/affinity_engine/numerics)"},
+      "build/cpp/ae-frontier": {"line_R2": "f4ac73d2cd2b474a2fc2e6b9ee70efc84ee23212aceffbb06c17f50cfe846eed", "reason": "line D3 SDK CLI relocatable INSTALL_RPATH"},
+      "build/cpp/ae-discover": {"line_R2": "1dae378824c5bb93ae63689e367106074ddd2e40bfebfc06323960af0c2d75a1", "reason": "line D3 SDK CLI relocatable INSTALL_RPATH"},
+      "build/cpp/affinity-extract": {"line_R2": "e740d20fe74641459e7f2d02b5131b05c1d42cf10f8ddca3d7f17c7e42562b8b", "reason": "line D3 SDK CLI relocatable INSTALL_RPATH"}
+    },
+    "why_unaffected": "libaffinity_engine.a is unchanged library code; ae-run / affinity-engine-consumer / top-level affine-extract do not carry the changed rpath; the audit.cpp/schema changes only touch build/audit/ae-audit.",
+    "log": "logs/g0_artifacts.log"
+  },
+  "packages_sha256": {
+    "sdk.tar.gz": "001dd515404af41e95e07c4313dce3e0b198951eeec375b54d8be71272c39018",
+    "audit.tar.gz": "0120218b403aee933cd1d35379a9f583ac339dec58996c748617c5d3212e60ab",
+    "sdk_contents": [
+      "bin/{affinity-extract,ae-frontier,ae-discover,ae-carry,ae-emit}",
+      "include/affinity_engine/{version,types,engine}.hpp",
+      "lib/libaffinity_engine.a",
+      "lib/affinity_engine/numerics/{libhighs.so.1,libopenblas.so.0,liblapacke.a}",
+      "lib/cmake/AffinityEngine/*",
+      "share/affinity_engine/support/{BoothMathSign,PartialProductModels,SignedArithmetic}.lean"
+    ],
+    "audit_contents": [
+      "bin/ae-audit",
+      "share/affinity_engine/audit/statement-schema.json",
+      "share/affinity_engine/audit/axiom-policy.json",
+      "share/affinity_engine/audit/lean-foundation/",
+      "share/affinity_engine/audit/toolchain/"
+    ],
+    "entry_counts": {"sdk": 31, "audit": 75},
+    "sdk_numerics_byte_identical_to_sysroot": {
+      "libhighs.so.1": "15fc7b6a6a542c6d24cc7be9c5f4f17539bf1db5b11025cc7bf345e2011cb2d7",
+      "libopenblas.so.0": "be2e7d119279836105e0361be92c78dbcd8a6e7357e74339bdbb32a5195ee35e",
+      "liblapacke.a": "8408e512cc85b0a8b79b096471af35ba34c3a9f1c74d061fed7405afe786c551"
+    },
+    "how": "cmake --install build --prefix <P> --component sdk|audit; (cd <P> && tar czf sdk.tar.gz .)",
+    "local_factor": "audit.tar.gz contains a toolchain/.lake symlink to the same-version local PacSat cache (bundled toolchain/.lake absent; G0 permits same-version reuse) and the generated lean-foundation/*.olean; tar mtimes/metadata are host-dependent, so tar hashes are environment-sensitive (line-R sdk.tar.gz 7270c57…, line-J 52ec5cc…, line-R2 f47a952…, this line 001dd51…).",
+    "log": "logs/g0_packages.log"
+  },
+  "frozen_inputs_alignment": {
+    "tests/frozen_inputs.json": "regenerated by scripts/freeze_inputs.py --check; source_sha=35f48b7375b147e8410312f6c738d733b451930a, branch=guangchenli/m5-relock3, foundation_built=true, pacsat_built=true",
+    "catalog_sha256": "e56e0946048757a919466f512ed84583397c921907122eff5b72808629c4580e",
+    "case_count": 339,
+    "f2": "27/27 match",
+    "log": "logs/g2_freeze_f2.log"
+  },
+  "toolchain": {
+    "python": "3.14.4",
+    "lean": "4.31.0 (commit 68218e876d2a38b1985b8590fff244a83c321783)",
+    "cadical": "2.1.3",
+    "g++": "Ubuntu 15.2.0-16ubuntu1 / 15.2.0",
+    "clang": "Ubuntu clang 21.1.8 (6ubuntu1)",
+    "cmake": "4.2.3",
+    "pacsat_reuse": "PAC_SAT_LEAN_DIR=/home/phil/development/affinity_engine/toolchain (bundled toolchain/.lake symlinks that same-version cache; no network); G0 permits reusing a same-version PacSat build",
+    "numeric_sysroot": "AFFINITY_ENGINE_NUMERIC_SYSROOT=/tmp/opencode/m5deps/root (HiGHS 1.12.0 / LAPACKE 3.12.1 / OpenBLAS 0.3.32, pinned by scripts/fetch_m5_deps.sh)"
+  },
+  "test_counts": {
+    "g0_main_suite": {"command": "python3 -m unittest discover -s tests -v", "ran": 639, "ok": 595, "skipped": 44, "exit": 0, "seconds": 1294.831, "log": "logs/g0_main.log"},
+    "g0_differential": {"command": "python3 -m unittest discover -s tests/differential -v", "ran": 17, "ok": 17, "skipped": 0, "exit": 0, "seconds": 0.638, "log": "logs/g0_differential.log"},
+    "g0_schema_f2_replay": {"command": "AE_F2_REPLAY=1 python3 -m unittest discover -s tests/schema -v", "ran": 211, "ok": 209, "skipped": 2, "exit": 0, "seconds": 1035.003, "log": "logs/g0_schema_f2_replay.log"}
+  },
+  "gate_evidence": {
+    "g0_ctest": {"command": "(cd build && ctest --output-on-failure -j1)", "tests": 10, "passed": 10, "failed": 0, "exit": 0, "log": "logs/g0_ctest.log"},
+    "install_consumer": {
+      "unittest": {"command": "AE_G3_COEXIST=1 python3 -m unittest tests.test_g3_coexist -v", "ran": 2, "passed": 2, "failed": 0, "exit": 0, "seconds": 1.707, "result": "test_audit_driver_links_no_engine_symbols OK; test_two_libraries_coexist_in_both_include_orders OK", "log": "logs/g0_install_consumer.log"},
+      "clean_env_consumer": {
+        "command": "cmake -S tests/g3_coexist -B <b> -DCMAKE_PREFIX_PATH=<installed-sdk> -DCMAKE_BUILD_TYPE=Release; cmake --build <b> -j1; <b>/coexist (AFFINITY_ENGINE_CPUS=1)",
+        "configure_exit": 0, "build_exit": 0, "run_exit": 0,
+        "result": "coexistence failures: order-a=0 order-b=0",
+        "note": "only the installed SDK on CMAKE_PREFIX_PATH; AFFINITY_ENGINE_NUMERIC_SYSROOT unset; environment cleaned (env -u ...)",
+        "log": "logs/g0_install_consumer_clean.log"
+      },
+      "exported_interface": "INTERFACE_LINK_LIBRARIES \"Eigen3::Eigen;gmpxx;gmp;Threads::Threads;AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas\" ; INTERFACE_LINK_OPTIONS \"-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>\"",
+      "consumer_runpath": "/tmp/opencode/m5R3/install/sdk/lib/affinity_engine/numerics",
+      "log": "logs/g0_numerics_identity.log"
+    },
+    "bridge": {
+      "run": {"command": "python3 search/run_with_lean.py examples/unsigned_mult_partial_out/radix8-area-high.aig --a-width 32 --b-width 32 --product-bit 63 --output-index 0 --model auto --module-prefix Bit0 --solver /usr/bin/cadical --affine-extractor $PWD/affine-extract --out <P>/bridge-run --jobs 1 --cpus 1", "exit": 0, "seconds": 898.3, "external_terminal": "screened", "lean_end_to_end": "audited", "model": "radix8", "endpoint_attempts": [["try0-52-63", "screened"]], "independently_audited": true, "audit_theorem": "AffinityEngine.Bit0.End2End.mult", "blocked": {}, "axiom_violations": [], "proof_artifacts": 149, "production_hashes_sha256": {"status.json": "a883eeba5701f9feb3a6158acf431913fb6234c6624a9d0e8ef9f283a9d47ec3", "lean-audit/index.json": "2b8814667dde9bc694622570b303360faf9418f7551284a020f8c3bcb8f51abb", "search/endpoint/index.json": "e59b295217f4ff89df99154d9410329876052d34383370d3297b1e4d8f4959b0"}, "log": "logs/g0_bridge_run.log", "hashes_log": "logs/g0_bridge_run_hashes.log"},
+      "run_test": {"command": "AE_BRIDGE_RUN=<P>/bridge-run python3 -m unittest tests.schema.test_cpp_emit.GuardBridgeAuditTest -v", "ran": 2, "passed": 2, "failed": 0, "exit": 0, "seconds": 60.177, "log": "logs/g0_bridge_run_test.log"},
+      "naming": {"command": "AE_BRIDGE_NAMING=1 python3 -m unittest tests.test_word_bridge_naming -v", "ran": 1, "passed": 1, "failed": 0, "exit": 0, "seconds": 604.236, "log": "logs/g0_bridge_naming.log"}
+    },
+    "word_e2e": {
+      "command": "AE_WORD_E2E=1 python3 -m unittest tests.test_word_end_to_end.WordEndToEndTest.<method> -v (per method, single core)",
+      "methods": {
+        "test_unsigned_whole_word": {"exit": 0, "seconds": 164.832},
+        "test_mac_words_narrow_equal_wide_c": {"exit": 0, "seconds": 687.348},
+        "test_acc_next_whole_word": {"exit": 0, "seconds": 574.821},
+        "test_partial_map_is_a_conjunction": {"exit": 0, "seconds": 121.873},
+        "test_signed_whole_words_and_mac": {"exit": 0, "seconds": 1770.241},
+        "test_signed_partial_is_a_conjunction": {"exit": 0, "seconds": 205.421},
+        "test_wrong_result_bit_mapping_blocks_the_aggregate": {"exit": 0, "seconds": 27.437}
+      },
+      "passed": 7, "failed": 0, "note": "the whole suite as one unittest invocation exceeds the single-core window; run per method, every method Ran 1 test ... OK (equivalent to a full green AE_WORD_E2E)",
+      "log": "logs/g0_word_e2e.log"
+    },
+    "cli_clean_env": {
+      "command": "env -i PATH=/usr/bin:/bin HOME=<h> AFFINITY_ENGINE_CPUS=1 <sdk>/bin/{ae-frontier,ae-discover,ae-carry,ae-emit} (no LD_LIBRARY_PATH)",
+      "installed_cli_runpath": "$ORIGIN/../lib/affinity_engine/numerics",
+      "result": "all four CLIs load and print usage (exit 2 = missing-argument usage); no 'error while loading shared libraries'; ldd resolves libhighs.so.1 / libopenblas.so.0 to <sdk>/bin/../lib/affinity_engine/numerics; also verified from a relocated copy and under bwrap with the build sysroot /tmp/opencode/m5deps hidden",
+      "log": "logs/g0_cli_clean_env.log"
+    }
+  }
+}
