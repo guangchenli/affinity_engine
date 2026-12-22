@@ -1,0 +1,28 @@
+⚠ [1549/1561] Replayed PacSat.ReflectSound
+warning: PacSat/ReflectSound.lean:231:40: This simp argument is unused:
+  h2'
+
+Hint: Omit it from the simp argument list.
+  simp only [mergeAddFuel, h1', h̵2̵'̵,̵ ̵h0, Bool.false_eq_true, if_false, beq_self_eq_true, if_true,
+  ̲  ̲ ̲ ̲ ̲ ̲ ̲ ̲ ̲ ̲ ̲ ̲ih, evalPoly_cons']
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: PacSat/ReflectSound.lean:235:40: This simp argument is unused:
+  h2'
+
+Hint: Omit it from the simp argument list.
+  simp only [mergeAddFuel, h1', h̵2̵'̵,̵ ̵h0', Bool.false_eq_true, if_false, ih, evalPoly_cons']
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+warning: PacSat/ReflectSound.lean:362:23: Try `simp at hj` instead of `simpa using hj`
+
+Note: This linter can be disabled with `set_option linter.unnecessarySimpa false`
+warning: PacSat/ReflectSound.lean:366:6: Try `simp at hj` instead of `simpa using hj`
+
+Note: This linter can be disabled with `set_option linter.unnecessarySimpa false`
+ℹ [1560/1561] Replayed PacSat.Bench.satcl8
+info: PacSat/Bench/satcl8.lean:1385:0: 'satcl8.is_multiplier' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ is_multiplier._native.native_decide.ax_1_1]
+Build completed successfully (1561 jobs).

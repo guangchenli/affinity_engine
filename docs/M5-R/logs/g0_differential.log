@@ -1,0 +1,22 @@
+test_carry_index_without_qualification_rejected (test_contract_faults.SearchArtifactFaults.test_carry_index_without_qualification_rejected) ... ok
+test_frontier_summary_identity_tamper (test_contract_faults.SearchArtifactFaults.test_frontier_summary_identity_tamper) ... ok
+test_input_spec_width_mismatch_rejected (test_contract_faults.SearchArtifactFaults.test_input_spec_width_mismatch_rejected) ... ok
+test_row_aliases_renumbering_rejected (test_contract_faults.SearchArtifactFaults.test_row_aliases_renumbering_rejected) ... ok
+test_status_cert_mode_inconsistency_rejected (test_contract_faults.SearchArtifactFaults.test_status_cert_mode_inconsistency_rejected) ... ok
+test_terminal_receipt_bit_mapping_and_root (test_contract_faults.SearchArtifactFaults.test_terminal_receipt_bit_mapping_and_root) ... ok
+test_weighted_frontier_bad_column_rejected (test_contract_faults.SearchArtifactFaults.test_weighted_frontier_bad_column_rejected) ... ok
+test_addend_pi_move_changes_identity (test_contract_faults.SemanticFaultMatrixTest.test_addend_pi_move_changes_identity) ... ok
+test_assumption_and_cofactor_hash_tamper (test_contract_faults.SemanticFaultMatrixTest.test_assumption_and_cofactor_hash_tamper) ... ok
+test_fixed_bit_flip_changes_identity (test_contract_faults.SemanticFaultMatrixTest.test_fixed_bit_flip_changes_identity) ... ok
+test_prefix_mixing_is_distinguishable (test_contract_faults.SemanticFaultMatrixTest.test_prefix_mixing_is_distinguishable) ... ok
+test_resume_spec_mixing_is_rejected (test_contract_faults.SemanticFaultMatrixTest.test_resume_spec_mixing_is_rejected) ... ok
+test_wrong_signedness_changes_identity (test_contract_faults.SemanticFaultMatrixTest.test_wrong_signedness_changes_identity) ... ok
+test_build_manifest_and_audit_index (test_contract_faults.SyntheticFaults.test_build_manifest_and_audit_index) ... ok
+test_edge_receipt_direction (test_contract_faults.SyntheticFaults.test_edge_receipt_direction) ... ok
+test_transfer_receipt_root_relation (test_contract_faults.SyntheticFaults.test_transfer_receipt_root_relation) ... ok
+test_word_aggregate_manifest_identity (test_contract_faults.SyntheticFaults.test_word_aggregate_manifest_identity) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.754s
+
+OK

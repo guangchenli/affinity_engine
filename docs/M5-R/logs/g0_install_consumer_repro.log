@@ -1,0 +1,30 @@
+### minimal repro: find_package(AffinityEngine) with only CMAKE_PREFIX_PATH=<sdk>
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (0.1s)
+CMake Error at /tmp/opencode/m5R/pkgs/sdk/lib/cmake/AffinityEngine/AffinityEngineTargets.cmake:61 (set_target_properties):
+  The link interface of target "AffinityEngine::affinity_engine" contains:
+
+    Eigen3::Eigen
+
+  but the target was not found.  Possible reasons include:
+
+    * There is a typo in the target name.
+    * A find_package call is missing for an IMPORTED target.
+    * An ALIAS target is missing.
+
+Call Stack (most recent call first):
+  /tmp/opencode/m5R/pkgs/sdk/lib/cmake/AffinityEngine/AffinityEngineConfig.cmake:30 (include)
+  CMakeLists.txt:11 (find_package)
+
+
+-- Generating done (0.0s)
+CMake Generate step failed.  Build files cannot be regenerated correctly.
+repro_exit=1

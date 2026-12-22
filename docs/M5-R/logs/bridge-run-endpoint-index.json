@@ -1,0 +1,54 @@
+{
+  "attempts": [
+    {
+      "dst": {
+        "cut": 63,
+        "offset": 2,
+        "terms": [
+          [
+            416,
+            -1
+          ],
+          [
+            13250,
+            -1
+          ]
+        ],
+        "width": 0
+      },
+      "path": "try0-52-63",
+      "src": {
+        "cut": 52,
+        "offset": 3,
+        "terms": [
+          [
+            7480,
+            -1
+          ],
+          [
+            7742,
+            -1
+          ],
+          [
+            7754,
+            -1
+          ],
+          [
+            7854,
+            -1
+          ],
+          [
+            7866,
+            1
+          ]
+        ],
+        "width": 1
+      },
+      "status": "screened"
+    }
+  ],
+  "qualification": "external checked screening, not Lean",
+  "raw_sha256": "3a17e6ff7cc1210a3b932375a96572f0c9e06b6b630276859a2a24b8351e38c9",
+  "spec_sha256": "e5be8d6e372f707621494a9dd96cbace2076bc0701e73dd2bf873e769edf4ba6",
+  "spec_version": 1
+}
