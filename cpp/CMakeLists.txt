@@ -7,12 +7,14 @@ add_library(affinity_engine STATIC
     src/aig.cpp
     src/affine.cpp
     src/bitvec.cpp
+    src/candidates.cpp
     src/emit.cpp
     src/emit_math.cpp
     src/emit_word.cpp
     src/engine.cpp
     src/io.cpp
     src/json.cpp
+    src/pyrng.cpp
     src/search.cpp
     src/search_edges.cpp
     src/run.cpp
@@ -36,6 +38,18 @@ target_include_directories(affinity_engine PUBLIC
 find_package(Threads REQUIRED)
 # GMP/GMPXX are declared link dependencies of the exported target (M5 P1.2).
 target_link_libraries(affinity_engine PUBLIC gmpxx gmp Threads::Threads)
+
+# M5 G numeric layer: Eigen / LAPACKE(DGELSD) / OpenBLAS / HiGHS.  The numerics
+# travel with the static archive as absolute link items (M5 P1.2); Eigen is a
+# build-time include only, because no public header exposes it (M5 P1.3).
+set(AFFINITY_ENGINE_NUMERIC_SYSROOT "" CACHE PATH
+    "Sysroot holding HiGHS/LAPACKE/OpenBLAS for the candidate-discovery port")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AffinityEngineNumerics.cmake")
+target_include_directories(affinity_engine PRIVATE ${EIGEN3_INCLUDE_DIRS} ${M5_NUMERIC_INCLUDE_DIRS})
+target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
+if(M5_NUMERIC_RPATH)
+    target_link_options(affinity_engine INTERFACE "-Wl,-rpath,${M5_NUMERIC_RPATH}")
+endif()
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
     # Thin CLI: the affine extractor the Python search still drives.  main() is
@@ -67,6 +81,11 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # M5 P4 4.7 hybrid proof drivers (run_with_lean / run_word).  Not installed.
     add_executable(ae-run tools/ae_run.cpp)
     target_link_libraries(ae-run PRIVATE affinity_engine)
+
+    # M5 G candidate-discovery driver: the C++ run_carry_discovery over a frozen
+    # frontier package.  Not installed; the public library stays entry-point free.
+    add_executable(ae-discover tools/ae_discover.cpp)
+    target_link_libraries(ae-discover PRIVATE affinity_engine)
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)
