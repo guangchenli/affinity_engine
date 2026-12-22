@@ -174,14 +174,18 @@ def cpp_generate(case, run_dir, work):
     model = summary.get('model', 'radix8')
     ms = summary.get('math_sign_rows', [])
     pdirs = list(Path(*prefix.split('.')).parts) if prefix else []
+    # ``emit_row_aliases`` (like the Python reference) applies the module prefix
+    # itself, so it takes the unprefixed rows root; ``emit_booth_math`` and
+    # ``emit_math_join`` write into the already-prefixed directory.
+    rows_root = out / 'rows'
     rows_ref = reference / 'rows' / Path(*pdirs) if pdirs else reference / 'rows'
     rows_out = out / 'rows' / Path(*pdirs) if pdirs else out / 'rows'
     rows_out.mkdir(parents=True, exist_ok=True)
-    rows_manifest = reference / 'arithmetic-rows.json'
+    rows_manifest = base / 'arithmetic-rows.json'
     aug = evidence / 'frontier' / 'augmented.aig'
     specfile = rows_ref / 'input-spec.json'
     cad = shutil.which('cadical') or 'cadical'
-    subprocess.run([str(ae), 'row-aliases', str(rows_manifest), str(aug), str(rows_out), cad,
+    subprocess.run([str(ae), 'row-aliases', str(rows_manifest), str(aug), str(rows_root), cad,
                     '--base-module', 'FreshRawInput', '--base-field', 'F', *pre],
                    check=True, capture_output=True)
     bm = [str(ae), 'booth-math', str(aug), str(rows_manifest), str(rows_out),

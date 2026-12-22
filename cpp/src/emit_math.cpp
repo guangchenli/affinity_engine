@@ -214,7 +214,7 @@ void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, cons
         }
         const std::string cnf = aig::dimacs(b.gates(), n, root);
         const std::vector<unsigned> live_nodes = aig::cone(b.gates(), n, root);
-        write_file(f / "graph.hex", hexstr(b.encode({root})));
+        write_file(f / "graph.hex", hexstr(b.encode({static_cast<aig::Lit>(root)})));
         write_file(f / "mismatch.cnf", cnf);
         std::string nodes;
         for (std::size_t k = 0; k < live_nodes.size(); ++k) {
@@ -2075,7 +2075,8 @@ std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(aig::Builder& b, const I
         words.push_back(x);
     } else if (model == "radix8") {
         std::vector<aig::Pair> z;
-        for (long i = 0; i < W; ++i) z.push_back({x[i], x2[i]});
+        for (long i = 0; i < W; ++i)
+            z.push_back({static_cast<aig::Lit>(x[i]), static_cast<aig::Lit>(x2[i])});
         words.push_back(x);
         words.push_back(x2);
         const std::vector<aig::Lit> rip = b.ripple(z);
