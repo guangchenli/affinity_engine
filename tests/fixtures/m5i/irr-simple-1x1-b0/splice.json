@@ -1,0 +1,75 @@
+{
+ "group_records": [
+  {
+   "group": [
+    [
+     0,
+     0,
+     6,
+     6
+    ]
+   ],
+   "path": "row-groups/1",
+   "refused": [],
+   "root": 0,
+   "row": 0,
+   "status": "exact_RUP"
+  }
+ ],
+ "input_widths": [
+  1,
+  1
+ ],
+ "math_sign_rows": [],
+ "model": "simple",
+ "model_coverage": {
+  "simple": 1.0
+ },
+ "model_scores": [
+  1,
+  0
+ ],
+ "original_output": 6,
+ "original_row_matches": 1,
+ "original_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+ "output_index": 0,
+ "product_bit": 0,
+ "raw_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+ "reference_simulation": 640,
+ "references_spliced": 1,
+ "signs": [
+  0
+ ],
+ "spec": {
+  "a": {
+   "bits": [
+    {
+     "index": 0,
+     "kind": "pi"
+    }
+   ],
+   "signed": false,
+   "width": 1
+  },
+  "b": {
+   "bits": [
+    {
+     "index": 1,
+     "kind": "pi"
+    }
+   ],
+   "signed": false,
+   "width": 1
+  },
+  "output_index": 0,
+  "result_bit": 0,
+  "result_width": 2,
+  "semantics": "mod",
+  "spec_version": 1
+ },
+ "spec_sha256": "df8a684cc36699dce3353334ac058eead436c5b813c833fc13989e1ee07bebc3",
+ "spec_version": 1,
+ "swap_operands": false,
+ "top_reference": "A*B",
+ "top_status": "not_run"
+}

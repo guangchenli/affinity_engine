@@ -1,0 +1,7 @@
+{
+  "model": "simple",
+  "output_index": 0,
+  "product_bit": 0,
+  "raw": "examples/unsigned_irregular_shape/simple-1x1.aig",
+  "spec_sha256": "df8a684cc36699dce3353334ac058eead436c5b813c833fc13989e1ee07bebc3"
+}

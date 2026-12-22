@@ -1,0 +1,75 @@
+{
+ "candidates": [
+  {
+   "candidate_count": 3,
+   "choice": [
+    "wire",
+    0
+   ],
+   "reference": 0,
+   "row": 0,
+   "slot": 0
+  },
+  {
+   "candidate_count": 3,
+   "choice": [
+    "wire",
+    0
+   ],
+   "reference": 0,
+   "row": 0,
+   "slot": 1
+  },
+  {
+   "candidate_count": 3,
+   "choice": [
+    "wire",
+    0
+   ],
+   "reference": 0,
+   "row": 0,
+   "slot": 2
+  }
+ ],
+ "checks": [
+  {
+   "bad": [],
+   "covered": 3,
+   "row": 0,
+   "status": "exact_RUP"
+  }
+ ],
+ "counts": {
+  "exact_rup": 3,
+  "found": 3,
+  "missing": 3
+ },
+ "group_records": [
+  {
+   "group": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     0
+    ],
+    [
+     0,
+     2,
+     0,
+     0
+    ]
+   ],
+   "path": "row0",
+   "root": 0,
+   "row": 0,
+   "status": "exact_RUP"
+  }
+ ]
+}

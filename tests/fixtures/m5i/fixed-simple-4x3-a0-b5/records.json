@@ -1,0 +1,7 @@
+{
+  "model": "simple",
+  "output_index": 5,
+  "product_bit": 5,
+  "raw": "examples/fixed_bits/and-4x3-a0fixed.aig",
+  "spec_sha256": "9063032fc8c82064658bc7e5192c62421a3e6057cac02d2bb029f55074bb3fb7"
+}

@@ -8,5 +8,5 @@
   "terminal_module": "AffinityEngine.RawTerminal",
   "total": "AffinityEngine.WeightedTraceGeneric.total",
   "input_type": "Nat → Bool",
-  "import_support": "AffinityEngine.WeightedTraceGeneric"
+  "import_support": "WeightedTraceGeneric"
 }

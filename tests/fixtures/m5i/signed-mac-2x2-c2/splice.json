@@ -1,0 +1,171 @@
+{
+ "c_width": 2,
+ "group_records": [
+  {
+   "group": [
+    [
+     0,
+     0,
+     14,
+     14
+    ],
+    [
+     0,
+     1,
+     16,
+     16
+    ]
+   ],
+   "path": "row-groups/1",
+   "refused": [],
+   "root": 0,
+   "row": 0,
+   "status": "exact_RUP"
+  },
+  {
+   "group": [
+    [
+     1,
+     0,
+     18,
+     18
+    ],
+    [
+     1,
+     1,
+     20,
+     20
+    ]
+   ],
+   "path": "row-groups/2",
+   "refused": [],
+   "root": 0,
+   "row": 1,
+   "status": "exact_RUP"
+  },
+  {
+   "group": [
+    [
+     2,
+     0,
+     24,
+     27
+    ],
+    [
+     2,
+     1,
+     30,
+     33
+    ]
+   ],
+   "path": "row-groups/3",
+   "refused": [],
+   "root": 249,
+   "row": 2,
+   "status": "exact_RUP"
+  },
+  {
+   "group": [
+    [
+     3,
+     0,
+     36,
+     39
+    ],
+    [
+     3,
+     1,
+     42,
+     45
+    ]
+   ],
+   "path": "row-groups/4",
+   "refused": [],
+   "root": 263,
+   "row": 3,
+   "status": "exact_RUP"
+  }
+ ],
+ "input_widths": [
+  2,
+  2
+ ],
+ "math_sign_rows": [],
+ "model": "simple",
+ "model_coverage": {
+  "simple": 1.0
+ },
+ "model_scores": [
+  8,
+  0
+ ],
+ "original_output": 229,
+ "original_row_matches": 8,
+ "original_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+ "output_index": 0,
+ "product_bit": 4,
+ "raw_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+ "reference_simulation": 640,
+ "references_spliced": 8,
+ "signs": [
+  0,
+  0,
+  4,
+  8,
+  0
+ ],
+ "spec": {
+  "a": {
+   "bits": [
+    {
+     "index": 0,
+     "kind": "pi"
+    },
+    {
+     "index": 1,
+     "kind": "pi"
+    }
+   ],
+   "signed": true,
+   "width": 2
+  },
+  "b": {
+   "bits": [
+    {
+     "index": 2,
+     "kind": "pi"
+    },
+    {
+     "index": 3,
+     "kind": "pi"
+    }
+   ],
+   "signed": true,
+   "width": 2
+  },
+  "c": {
+   "bits": [
+    {
+     "index": 4,
+     "kind": "pi"
+    },
+    {
+     "index": 5,
+     "kind": "pi"
+    }
+   ],
+   "signed": true,
+   "width": 2
+  },
+  "output_index": 0,
+  "result_bit": 4,
+  "result_width": 5,
+  "semantics": "mod",
+  "spec_version": 1
+ },
+ "spec_sha256": "620d91c0c048d30ecd5958f0a44091b30af593472bee75254d0e84b6571dc038",
+ "spec_version": 1,
+ "swap_operands": false,
+ "top_reference": "A*B+C",
+ "top_status": "not_run"
+}

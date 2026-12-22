@@ -116,6 +116,22 @@ install(TARGETS affinity_engine
 if(AFFINITY_ENGINE_BUILD_TOOLS)
     install(TARGETS affinity-extract
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+
+    # M5 line I: the pure C++ chain CLIs (frontier -> discover -> carry -> emit)
+    # ship with the SDK so the generation end runs without the source tree, Python,
+    # Lean or any in-process helper.  They never enter the static library.
+    install(TARGETS ae-frontier ae-discover ae-carry ae-emit
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
+
+    # Fixed Lean support modules the proof-source generator copies into the
+    # generated source (BoothMathSign / PartialProductModels / SignedArithmetic).
+    # They are sources only; the Lean toolchain/foundation are distributed with
+    # the audit package (M5 P5).
+    install(FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/../search/BoothMathSign.lean
+        ${CMAKE_CURRENT_SOURCE_DIR}/../search/PartialProductModels.lean
+        ${CMAKE_CURRENT_SOURCE_DIR}/../search/SignedArithmetic.lean
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/affinity_engine/support COMPONENT sdk)
 endif()
 
 # Only the public headers are installed; detail/ is internal (M5 P1.3).
