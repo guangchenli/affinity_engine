@@ -904,8 +904,8 @@
     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
   },
   "source": {
-    "branch": "guangchenli/m5-relock2",
-    "source_sha": "d349184a6cb7b16d3cd58fbe8eac5e0ba4860dcc"
+    "branch": "guangchenli/m5-relock3",
+    "source_sha": "35f48b7375b147e8410312f6c738d733b451930a"
   },
   "toolchain": {
     "cadical": {

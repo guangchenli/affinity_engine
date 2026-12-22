@@ -1,0 +1,56 @@
+### AE_WORD_E2E test_unsigned_whole_word START 03:35:47
+test_unsigned_whole_word (tests.test_word_end_to_end.WordEndToEndTest.test_unsigned_whole_word) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 164.832s
+
+OK
+### test_unsigned_whole_word exit=0 elapsed=165s END 03:38:32
+### AE_WORD_E2E test_mac_words_narrow_equal_wide_c START 03:38:32
+test_mac_words_narrow_equal_wide_c (tests.test_word_end_to_end.WordEndToEndTest.test_mac_words_narrow_equal_wide_c) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 687.348s
+
+OK
+### test_mac_words_narrow_equal_wide_c exit=0 elapsed=688s END 03:50:00
+### AE_WORD_E2E test_acc_next_whole_word START 03:50:00
+test_acc_next_whole_word (tests.test_word_end_to_end.WordEndToEndTest.test_acc_next_whole_word) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 574.821s
+
+OK
+### test_acc_next_whole_word exit=0 elapsed=575s END 03:59:35
+### AE_WORD_E2E test_partial_map_is_a_conjunction START 03:59:35
+test_partial_map_is_a_conjunction (tests.test_word_end_to_end.WordEndToEndTest.test_partial_map_is_a_conjunction) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 121.873s
+
+OK
+### test_partial_map_is_a_conjunction exit=0 elapsed=122s END 04:01:37
+### AE_WORD_E2E test_signed_whole_words_and_mac START 04:01:37
+test_signed_whole_words_and_mac (tests.test_word_end_to_end.WordEndToEndTest.test_signed_whole_words_and_mac) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1770.241s
+
+OK
+### test_signed_whole_words_and_mac exit=0 elapsed=1770s END 04:31:07
+### AE_WORD_E2E test_signed_partial_is_a_conjunction START 04:31:07
+test_signed_partial_is_a_conjunction (tests.test_word_end_to_end.WordEndToEndTest.test_signed_partial_is_a_conjunction) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 205.421s
+
+OK
+### test_signed_partial_is_a_conjunction exit=0 elapsed=205s END 04:34:32
+### AE_WORD_E2E test_wrong_result_bit_mapping_blocks_the_aggregate START 04:34:32
+test_wrong_result_bit_mapping_blocks_the_aggregate (tests.test_word_end_to_end.WordEndToEndTest.test_wrong_result_bit_mapping_blocks_the_aggregate) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 27.437s
+
+OK
+### test_wrong_result_bit_mapping_blocks_the_aggregate exit=0 elapsed=28s END 04:35:00

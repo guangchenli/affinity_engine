@@ -1,0 +1,7 @@
+test_emitted_bridge_compiles_against_reference (tests.schema.test_cpp_emit.GuardBridgeAuditTest.test_emitted_bridge_compiles_against_reference) ... ok
+test_guard_modules_match_reference (tests.schema.test_cpp_emit.GuardBridgeAuditTest.test_guard_modules_match_reference) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 60.177s
+
+OK
