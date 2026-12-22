@@ -1,0 +1,43 @@
+{
+ "candidates": [
+  {
+   "candidate_count": 15,
+   "choice": [
+    "wire",
+    20
+   ],
+   "reference": 20,
+   "row": 4,
+   "slot": 0
+  }
+ ],
+ "checks": [
+  {
+   "bad": [],
+   "covered": 1,
+   "row": 4,
+   "status": "exact_RUP"
+  }
+ ],
+ "counts": {
+  "exact_rup": 1,
+  "found": 1,
+  "missing": 1
+ },
+ "group_records": [
+  {
+   "group": [
+    [
+     4,
+     0,
+     20,
+     20
+    ]
+   ],
+   "path": "row4",
+   "root": 0,
+   "row": 4,
+   "status": "exact_RUP"
+  }
+ ]
+}

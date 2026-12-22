@@ -1,0 +1,7 @@
+{
+  "model": "simple",
+  "output_index": 0,
+  "product_bit": 4,
+  "raw": "examples/signed_mac/signed-mac-2x2-c2.aig",
+  "spec_sha256": "620d91c0c048d30ecd5958f0a44091b30af593472bee75254d0e84b6571dc038"
+}
