@@ -1,0 +1,25 @@
+Test project /home/phil/orca/workspaces/affinity_engine/m5-relock4/build
+      Start  1: golden_aiger
+ 1/10 Test  #1: golden_aiger .....................   Passed    0.00 sec
+      Start  2: golden_affine
+ 2/10 Test  #2: golden_affine ....................   Passed    0.00 sec
+      Start  3: golden_spec
+ 3/10 Test  #3: golden_spec ......................   Passed    0.00 sec
+      Start  4: golden_diff
+ 4/10 Test  #4: golden_diff ......................   Passed    0.00 sec
+      Start  5: golden_search
+ 5/10 Test  #5: golden_search ....................   Passed    0.02 sec
+      Start  6: golden_frontier
+ 6/10 Test  #6: golden_frontier ..................   Passed    0.01 sec
+      Start  7: workspace_p5_1
+ 7/10 Test  #7: workspace_p5_1 ...................   Passed    0.00 sec
+      Start  8: engine_contract_p5
+ 8/10 Test  #8: engine_contract_p5 ...............   Passed    0.00 sec
+      Start  9: g3_consumer
+ 9/10 Test  #9: g3_consumer ......................   Passed    0.00 sec
+      Start 10: candidates_golden
+10/10 Test #10: candidates_golden ................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =   0.06 sec

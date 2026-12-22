@@ -1,0 +1,15 @@
+export PAC_SAT_LEAN_DIR=/home/phil/development/affinity_engine/toolchain
+export LEAN=/usr/bin/lean
+export CADICAL=/usr/bin/cadical
+export PYTHONPATH="$PWD/search"
+export AFFINITY_ENGINE_CPUS=1
+export AFFINITY_ENGINE_NUMERIC_SYSROOT=/tmp/opencode/m5deps/root
+export AE_EMIT="$PWD/build/cpp/ae-emit"
+export AE_CARRY="$PWD/build/cpp/ae-carry"
+export AE_AUDIT="$PWD/build/audit/ae-audit"
+export AE_FRONTIER="$PWD/build/cpp/ae-frontier"
+export AE_DISCOVER="$PWD/build/cpp/ae-discover"
+export AE_GOLDEN_DIFF="$PWD/build/cpp/tests/affinity-golden-diff"
+export AE_SEARCH_GOLDEN="$PWD/build/cpp/tests/affinity-search-golden"
+export AE_ENGINE_P5="$PWD/build/cpp/affinity-engine-consumer"
+export AE_EXTRACT="$PWD/build/cpp/affinity-extract"
