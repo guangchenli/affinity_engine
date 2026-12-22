@@ -47,15 +47,20 @@ find_package(Eigen3 REQUIRED)
 target_link_libraries(affinity_engine PUBLIC Eigen3::Eigen gmpxx gmp Threads::Threads)
 
 # M5 G numeric layer: Eigen / LAPACKE(DGELSD) / OpenBLAS / HiGHS.  The numerics
-# travel with the static archive as absolute link items (M5 P1.2); Eigen is a
-# build-time include only, because no public header exposes it (M5 P1.3).
+# are exported as relocatable imported targets and ship inside the SDK (M5 line
+# J); Eigen is a build-time include only, because no public header exposes it
+# (M5 P1.3).
 set(AFFINITY_ENGINE_NUMERIC_SYSROOT "" CACHE PATH
     "Sysroot holding HiGHS/LAPACKE/OpenBLAS for the candidate-discovery port")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AffinityEngineNumerics.cmake")
 target_include_directories(affinity_engine PRIVATE ${EIGEN3_INCLUDE_DIRS} ${M5_NUMERIC_INCLUDE_DIRS})
 target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
-if(M5_NUMERIC_RPATH)
-    target_link_options(affinity_engine INTERFACE "-Wl,-rpath,${M5_NUMERIC_RPATH}")
+# The runtime rpath for the shipped numerics is expressed as a generator
+# expression over the imported target, so the exported interface stays
+# relocatable (build tree: the sysroot dir; installed SDK: the shipped dir).
+if(UNIX)
+    target_link_options(affinity_engine INTERFACE
+        "-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>")
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
@@ -112,6 +117,18 @@ install(TARGETS affinity_engine
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
 
+# M5 line J: the pinned numerics ship inside the SDK (relocatable) under their
+# sonames, so the installed AffinityEngine link interface needs no absolute
+# paths and the consumer needs no separate numeric sysroot.  The companion
+# AffinityEngineConfig.cmake redefines the imported targets relative to the
+# package prefix.
+install(FILES "${M5_HIGHS_REALPATH}"
+    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_HIGHS_SONAME}" COMPONENT sdk)
+install(FILES "${M5_OPENBLAS_REALPATH}"
+    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_OPENBLAS_SONAME}" COMPONENT sdk)
+install(FILES "${M5_LAPACKE_REALPATH}"
+    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_LAPACKE_SONAME}" COMPONENT sdk)
+
 # The thin CLI is part of the SDK; generation needs no Python, Lean or solver.
 if(AFFINITY_ENGINE_BUILD_TOOLS)
     install(TARGETS affinity-extract
@@ -149,7 +166,8 @@ install(EXPORT AffinityEngineTargets
 configure_package_config_file(
     cmake/AffinityEngineConfig.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine)
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AffinityEngine
+    PATH_VARS CMAKE_INSTALL_LIBDIR)
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/AffinityEngineConfigVersion.cmake
     VERSION ${PROJECT_VERSION}

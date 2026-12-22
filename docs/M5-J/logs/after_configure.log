@@ -1,0 +1,4 @@
+-- M5 numerics: sysroot='/tmp/opencode/m5deps/root' libs='AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas'
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/phil/orca/workspaces/affinity_engine/m5-fix-j/build

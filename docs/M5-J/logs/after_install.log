@@ -1,0 +1,25 @@
+-- Install configuration: "Release"
+-- Installing: /tmp/opencode/m5J/sdk/lib/libaffinity_engine.a
+-- Installing: /tmp/opencode/m5J/sdk/lib/affinity_engine/numerics/libhighs.so.1
+-- Installing: /tmp/opencode/m5J/sdk/lib/affinity_engine/numerics/libopenblas.so.0
+-- Installing: /tmp/opencode/m5J/sdk/lib/affinity_engine/numerics/liblapacke.a
+-- Installing: /tmp/opencode/m5J/sdk/bin/affinity-extract
+-- Set non-toolchain portion of runtime path of "/tmp/opencode/m5J/sdk/bin/affinity-extract" to ""
+-- Installing: /tmp/opencode/m5J/sdk/bin/ae-frontier
+-- Set non-toolchain portion of runtime path of "/tmp/opencode/m5J/sdk/bin/ae-frontier" to ""
+-- Installing: /tmp/opencode/m5J/sdk/bin/ae-discover
+-- Set non-toolchain portion of runtime path of "/tmp/opencode/m5J/sdk/bin/ae-discover" to ""
+-- Installing: /tmp/opencode/m5J/sdk/bin/ae-carry
+-- Set non-toolchain portion of runtime path of "/tmp/opencode/m5J/sdk/bin/ae-carry" to ""
+-- Installing: /tmp/opencode/m5J/sdk/bin/ae-emit
+-- Set non-toolchain portion of runtime path of "/tmp/opencode/m5J/sdk/bin/ae-emit" to ""
+-- Installing: /tmp/opencode/m5J/sdk/share/affinity_engine/support/BoothMathSign.lean
+-- Installing: /tmp/opencode/m5J/sdk/share/affinity_engine/support/PartialProductModels.lean
+-- Installing: /tmp/opencode/m5J/sdk/share/affinity_engine/support/SignedArithmetic.lean
+-- Installing: /tmp/opencode/m5J/sdk/include/affinity_engine/version.hpp
+-- Installing: /tmp/opencode/m5J/sdk/include/affinity_engine/types.hpp
+-- Installing: /tmp/opencode/m5J/sdk/include/affinity_engine/engine.hpp
+-- Installing: /tmp/opencode/m5J/sdk/lib/cmake/AffinityEngine/AffinityEngineTargets.cmake
+-- Installing: /tmp/opencode/m5J/sdk/lib/cmake/AffinityEngine/AffinityEngineTargets-release.cmake
+-- Installing: /tmp/opencode/m5J/sdk/lib/cmake/AffinityEngine/AffinityEngineConfig.cmake
+-- Installing: /tmp/opencode/m5J/sdk/lib/cmake/AffinityEngine/AffinityEngineConfigVersion.cmake

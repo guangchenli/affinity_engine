@@ -1,0 +1,342 @@
+...........{
+  "physical_slots": 1,
+  "repaired_slots": 0,
+  "compressor_steps": 0,
+  "total_before": 1,
+  "total_after": 2,
+  "original_output_literal": 6,
+  "reference_output_literal": 6,
+  "independent_simulations": 900,
+  "original_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+  "output_index": 0,
+  "input_widths": [
+    1,
+    1
+  ],
+  "product_bit": 0,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.064,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 1,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 2,
+    "result_bit": 0,
+    "output_index": 0,
+    "a": {
+      "width": 1,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        }
+      ]
+    },
+    "b": {
+      "width": 1,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    }
+  },
+  "raw_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+  "spec_sha256": "df8a684cc36699dce3353334ac058eead436c5b813c833fc13989e1ee07bebc3",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 9,
+  "repaired_slots": 3,
+  "compressor_steps": 6,
+  "total_before": 5,
+  "total_after": 5,
+  "original_output_literal": 103,
+  "reference_output_literal": 103,
+  "independent_simulations": 900,
+  "original_sha256": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b",
+  "output_index": 5,
+  "input_widths": [
+    4,
+    3
+  ],
+  "product_bit": 5,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.114,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 0.75
+  },
+  "peel_applications": 6,
+  "peel_slots": 12,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 7,
+    "result_bit": 5,
+    "output_index": 5,
+    "a": {
+      "width": 4,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "const",
+          "value": 0
+        },
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        },
+        {
+          "kind": "pi",
+          "index": 2
+        }
+      ]
+    },
+    "b": {
+      "width": 3,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 3
+        },
+        {
+          "kind": "pi",
+          "index": 4
+        },
+        {
+          "kind": "pi",
+          "index": 5
+        }
+      ]
+    }
+  },
+  "raw_sha256": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b",
+  "spec_sha256": "9063032fc8c82064658bc7e5192c62421a3e6057cac02d2bb029f55074bb3fb7",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 6,
+  "repaired_slots": 0,
+  "compressor_steps": 0,
+  "total_before": 10,
+  "total_after": 10,
+  "original_output_literal": 26,
+  "reference_output_literal": 242,
+  "independent_simulations": 900,
+  "original_sha256": "4b5d9bcfd65b8349509aa6afdd8c307ebab85a5c0f8aab968c5e9bd2a1d7f1d4",
+  "output_index": 0,
+  "input_widths": [
+    2,
+    3
+  ],
+  "c_width": 4,
+  "product_bit": 5,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.064,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "radix8": 0.2857142857142857,
+    "radix4": 0.375,
+    "radix2": 0.2727272727272727,
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 6,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 6,
+    "result_bit": 5,
+    "output_index": 0,
+    "a": {
+      "width": 2,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    },
+    "b": {
+      "width": 3,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 2
+        },
+        {
+          "kind": "pi",
+          "index": 3
+        },
+        {
+          "kind": "pi",
+          "index": 4
+        }
+      ]
+    },
+    "c": {
+      "width": 4,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 5
+        },
+        {
+          "kind": "pi",
+          "index": 6
+        },
+        {
+          "kind": "pi",
+          "index": 7
+        },
+        {
+          "kind": "pi",
+          "index": 8
+        }
+      ]
+    }
+  },
+  "raw_sha256": "4b5d9bcfd65b8349509aa6afdd8c307ebab85a5c0f8aab968c5e9bd2a1d7f1d4",
+  "spec_sha256": "77e4f4a5835801405bc70c71572853b4e7d4db8634da1addd4183f51cf924265",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 8,
+  "repaired_slots": 1,
+  "compressor_steps": 0,
+  "total_before": 19,
+  "total_after": 18,
+  "original_output_literal": 229,
+  "reference_output_literal": 405,
+  "independent_simulations": 900,
+  "original_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+  "output_index": 0,
+  "input_widths": [
+    2,
+    2
+  ],
+  "c_width": 2,
+  "product_bit": 4,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.114,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 9,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 5,
+    "result_bit": 4,
+    "output_index": 0,
+    "a": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    },
+    "b": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 2
+        },
+        {
+          "kind": "pi",
+          "index": 3
+        }
+      ]
+    },
+    "c": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 4
+        },
+        {
+          "kind": "pi",
+          "index": 5
+        }
+      ]
+    }
+  },
+  "raw_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+  "spec_sha256": "620d91c0c048d30ecd5958f0a44091b30af593472bee75254d0e84b6571dc038",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+.
+----------------------------------------------------------------------
+Ran 12 tests in 3.247s
+
+OK
