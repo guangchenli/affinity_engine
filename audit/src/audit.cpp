@@ -179,12 +179,17 @@ struct GenSource {
     std::string sha256;
 };
 
-std::vector<LeanModule> collect_modules(const std::string& root, const std::string& exclude) {
+std::vector<LeanModule> collect_modules(const std::string& root,
+                                        const std::vector<std::string>& excludes) {
     std::vector<LeanModule> modules;
     const fs::path base(root);
     for (const auto& entry : fs::recursive_directory_iterator(root)) {
         if (!entry.is_regular_file() || entry.path().extension() != ".lean") continue;
-        if (fs::weakly_canonical(entry.path()) == fs::weakly_canonical(exclude)) continue;
+        const auto canon = fs::weakly_canonical(entry.path());
+        bool excluded = false;
+        for (const std::string& ex : excludes)
+            if (canon == fs::weakly_canonical(ex)) { excluded = true; break; }
+        if (excluded) continue;
         LeanModule m;
         m.file = entry.path();
         m.root = root;
@@ -213,13 +218,13 @@ std::vector<LeanModule> collect_modules(const std::string& root, const std::stri
 }
 
 void compile_graph(const std::vector<std::string>& roots, const std::string& lean,
-                   const std::string& lean_path, const std::string& exclude,
+                   const std::string& lean_path, const std::vector<std::string>& excludes,
                    const std::string& log_dir, std::vector<std::string>& blocked,
                    std::vector<GenSource>& sources) {
     std::vector<LeanModule> modules;
     std::map<std::string, std::size_t> index;
     for (const std::string& root : roots)
-        for (LeanModule& m : collect_modules(root, exclude)) {
+        for (LeanModule& m : collect_modules(root, excludes)) {
             if (!index.emplace(m.name, modules.size()).second) {
                 blocked.push_back("ambiguous generated module: " + m.name);
                 sources.clear();
@@ -491,15 +496,23 @@ void enforce_frozen_policy(const Jv& policy, std::vector<std::string>& blocked) 
 // ---- trusted-specification binding -----------------------------------------
 // result_bit/output_index/widths are parsed from the *trusted spec* and
 // cross-checked against the manifest; the proposition is reconstructed from the
-// spec values, never from the generator-controlled manifest.
+// spec values, never from the generator-controlled manifest.  The whole trusted
+// request is validated strictly: every field the reconstruction depends on must
+// have the exact expected type and value, so a missing/wrongly-typed
+// ``result_width`` or a non-normative ``semantics``/``spec_version`` can no
+// longer be silently ignored.
+const char kModSemantics[] = "mod";
+const long kSpecVersion = 1;
+
 struct SpecBinding {
     bool ok{false};
-    bool have_result_bit{false};
-    bool have_output_index{false};
+    long result_width{0};
     long result_bit{0};
     long output_index{0};
+    long spec_version{0};
     bool have_a{false}, have_b{false}, have_c{false};
     long a_width{0}, b_width{0}, c_width{0};
+    bool a_signed{false}, b_signed{false}, c_signed{false};
     std::string error;
 };
 
@@ -511,35 +524,122 @@ const Jv* spec_lookup(const Jv& spec, const char* key) {
     return nullptr;
 }
 
-bool operand_width(const Jv& spec, const char* name, long& width) {
+// A key that is *present* but null is a distinct, noncanonical document and is
+// refused (an explicit ``"c": null`` must never fold to "addend absent").
+bool explicit_null_key(const Jv& spec, const char* key) {
+    const Jv* v = spec.find(key);
+    if (v && v->is_null()) return true;
+    if (const Jv* base = spec.find("base"); base && base->is_obj()) {
+        const Jv* bv = base->find(key);
+        if (bv && bv->is_null()) return true;
+    }
+    return false;
+}
+
+bool operand_shape(const Jv& spec, const char* name, long& width, bool& is_signed) {
     const Jv* operand = spec_lookup(spec, name);
-    if (!operand || !operand->is_obj()) return false;
+    if (!operand) return true;  // absent (only legitimate for the addend)
+    if (!operand->is_obj()) return false;
     const Jv* w = operand->find("width");
-    if (!w || !w->is_int()) return false;
+    const Jv* s = operand->find("signed");
+    const Jv* bits = operand->find("bits");
+    if (!w || !w->is_int() || !s || !s->is_bool() || !bits || !bits->is_arr()) return false;
+    if (w->integer <= 0 || w->integer > 128) return false;
+    if (static_cast<long>(bits->array.size()) != w->integer) return false;
+    for (const Jv& bit : bits->array) {
+        if (!bit.is_obj()) return false;
+        const Jv* kind = bit.find("kind");
+        if (!kind || !kind->is_str()) return false;
+        if (kind->text == "pi") {
+            const Jv* index = bit.find("index");
+            if (!index || !index->is_int() || index->integer < 0) return false;
+        } else if (kind->text == "const") {
+            const Jv* value = bit.find("value");
+            if (!value || !value->is_int() || value->integer < 0 || value->integer > 1) return false;
+        } else {
+            return false;
+        }
+    }
     width = w->integer;
+    is_signed = s->boolean;
     return true;
 }
 
+// Strictly type-check and normatively bound the entire trusted specification.
+// Every failure is a refusal: nothing the reconstruction depends on may fall
+// back to a default or be silently ignored.
 SpecBinding extract_spec_binding(const Jv& spec) {
     SpecBinding b;
     if (!spec.is_obj()) {
         b.error = "the trusted specification is not a JSON object";
         return b;
     }
-    if (const Jv* rb = spec_lookup(spec, "result_bit"); rb && rb->is_int()) {
-        b.have_result_bit = true;
-        b.result_bit = rb->integer;
+    if (explicit_null_key(spec, "c")) {
+        b.error = "the trusted specification has an explicit null addend (c: null); "
+                  "omit the c field instead";
+        return b;
     }
-    if (const Jv* oi = spec_lookup(spec, "output_index"); oi && oi->is_int()) {
-        b.have_output_index = true;
-        b.output_index = oi->integer;
+    const Jv* sv = spec_lookup(spec, "spec_version");
+    if (!sv || !sv->is_int()) {
+        b.error = "the trusted specification does not declare an integer spec_version";
+        return b;
     }
-    b.have_a = operand_width(spec, "a", b.a_width);
-    b.have_b = operand_width(spec, "b", b.b_width);
-    b.have_c = operand_width(spec, "c", b.c_width);
-    if (!b.have_result_bit) { b.error = "the trusted specification does not declare result_bit"; return b; }
-    if (!b.have_output_index) { b.error = "the trusted specification does not declare output_index"; return b; }
-    if (!b.have_a || !b.have_b) { b.error = "the trusted specification does not declare operand a/b widths"; return b; }
+    b.spec_version = sv->integer;
+    if (b.spec_version != kSpecVersion) {
+        b.error = "the trusted specification spec_version " + std::to_string(b.spec_version) +
+                  " is not the supported version " + std::to_string(kSpecVersion);
+        return b;
+    }
+    const Jv* sem = spec_lookup(spec, "semantics");
+    if (!sem || !sem->is_str() || sem->text != kModSemantics) {
+        b.error = "the trusted specification semantics is not \"" + std::string(kModSemantics) + "\"";
+        return b;
+    }
+    const Jv* rw = spec_lookup(spec, "result_width");
+    if (!rw || !rw->is_int()) {
+        b.error = "the trusted specification does not declare an integer result_width";
+        return b;
+    }
+    b.result_width = rw->integer;
+    if (b.result_width <= 0 || b.result_width > 128) {
+        b.error = "the trusted specification result_width " + std::to_string(b.result_width) +
+                  " is outside 1..128";
+        return b;
+    }
+    const Jv* rb = spec_lookup(spec, "result_bit");
+    if (!rb || !rb->is_int()) {
+        b.error = "the trusted specification does not declare an integer result_bit";
+        return b;
+    }
+    b.result_bit = rb->integer;
+    if (b.result_bit < 0 || b.result_bit >= b.result_width) {
+        b.error = "the trusted specification result_bit " + std::to_string(b.result_bit) +
+                  " is outside result_width " + std::to_string(b.result_width);
+        return b;
+    }
+    const Jv* oi = spec_lookup(spec, "output_index");
+    if (!oi || !oi->is_int()) {
+        b.error = "the trusted specification does not declare an integer output_index";
+        return b;
+    }
+    b.output_index = oi->integer;
+    if (b.output_index < 0) {
+        b.error = "the trusted specification output_index is negative";
+        return b;
+    }
+    b.have_a = spec_lookup(spec, "a") != nullptr;
+    b.have_b = spec_lookup(spec, "b") != nullptr;
+    b.have_c = spec_lookup(spec, "c") != nullptr;
+    if (!b.have_a || !b.have_b) {
+        b.error = "the trusted specification does not declare operands a and b";
+        return b;
+    }
+    if (!operand_shape(spec, "a", b.a_width, b.a_signed) ||
+        !operand_shape(spec, "b", b.b_width, b.b_signed) ||
+        !operand_shape(spec, "c", b.c_width, b.c_signed)) {
+        b.error = "the trusted specification operand shape (width/signed/bits) is malformed";
+        return b;
+    }
     b.ok = true;
     return b;
 }
@@ -1091,14 +1191,25 @@ int main(int argc, char** argv) {
         if (policy_sha != "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81")
             blocked.push_back("the axiom policy digest differs from the frozen policy");
 
-        // Independent identity rebuild: the manifest must bind the same inputs.
-        const Jv* want_raw = manifest.find("source_sha256");
-        if (!want_raw) want_raw = manifest.find("raw_sha256");
+        // Independent identity rebuild: the manifest must bind the same inputs
+        // and must not carry mutually contradictory identity fields.
+        const Jv* src_sha = manifest.find("source_sha256");
+        const Jv* raw_sha_field = manifest.find("raw_sha256");
+        if (src_sha && raw_sha_field) {
+            if (!src_sha->is_str() || !raw_sha_field->is_str() ||
+                src_sha->text != raw_sha_field->text)
+                blocked.push_back("conflicting raw identity fields "
+                                  "(the manifest source_sha256 and raw_sha256 disagree)");
+        }
+        const Jv* want_raw = src_sha ? src_sha : raw_sha_field;
         const Jv* want_spec = manifest.find("spec_sha256");
         if (!want_raw || !want_raw->is_str() || want_raw->text != raw_sha)
             blocked.push_back("raw AIG digest does not match the manifest");
         if (!want_spec || !want_spec->is_str() || want_spec->text != spec_sha)
             blocked.push_back("specification digest does not match the manifest");
+        const Jv* manifest_version = manifest.find("spec_version");
+        if (manifest_version && !manifest_version->is_int())
+            blocked.push_back("the manifest spec_version is not an integer");
 
         const Jv* entry_json = manifest.find("entry");
         if (!entry_json || !entry_json->is_str()) {
@@ -1125,15 +1236,59 @@ int main(int argc, char** argv) {
         if (!have_order) blocked.push_back("the manifest does not declare output_index");
         if (!have_bit) blocked.push_back("the manifest does not declare product_bit");
 
-        const std::string entry_ns = schema.at("entry_namespace").text;
-        const std::string theorem = schema.at("theorem").text;
-        const std::string front = schema.at("front_module").text;
-        const std::string terminal = schema.at("terminal_module").text;
-        const std::string total = schema.at("total").text;
-        const std::string input_type = schema.at("input_type").text;
-        const std::string theorem_name = entry_ns + "." + theorem;
+        auto schema_str = [&](const char* key) -> std::string {
+            const Jv* v = schema.find(key);
+            if (v && v->is_str() && !v->text.empty()) return v->text;
+            blocked.push_back(std::string("the statement schema does not declare a string ") + key);
+            return std::string();
+        };
+        const std::string entry_ns = schema_str("entry_namespace");
+        const std::string front = schema_str("front_module");
+        const std::string terminal = schema_str("terminal_module");
+        const std::string result_module = schema_str("result_module");
+        const std::string total = schema_str("total");
+        const std::string input_type = schema_str("input_type");
+        const std::string subchain_ns =
+            (schema.find("subchain_namespace") && schema.find("subchain_namespace")->is_str())
+                ? schema.find("subchain_namespace")->text
+                : std::string();
+        const std::string subchain_thm =
+            (schema.find("subchain_theorem") && schema.find("subchain_theorem")->is_str())
+                ? schema.find("subchain_theorem")->text
+                : std::string();
+        const std::string subchain_theorem =
+            (!subchain_ns.empty() && !subchain_thm.empty()) ? subchain_ns + "." + subchain_thm
+                                                            : std::string();
 
-        // Bind the trusted specification's semantics to the manifest.
+        // The audited theorem is the one the manifest asks for, and it must live
+        // in the schema's trusted entry namespace: a producer can no longer point
+        // the audit at an unrelated (sound) declaration while the entry it
+        // actually requests carries an unapproved axiom.
+        const Jv* audit_theorem_json = manifest.find("audit_theorem");
+        std::string entry_theorem;
+        if (!audit_theorem_json || !audit_theorem_json->is_str() ||
+            audit_theorem_json->text.empty()) {
+            blocked.push_back("the manifest does not declare an audit_theorem entry theorem");
+        } else {
+            entry_theorem = audit_theorem_json->text;
+            const std::string prefix = entry_ns + ".";
+            if (entry_ns.empty() || entry_theorem.size() <= prefix.size() ||
+                entry_theorem.compare(0, prefix.size(), prefix) != 0) {
+                blocked.push_back("the manifest audit_theorem " + entry_theorem +
+                                  " is not in the schema entry namespace " + entry_ns);
+            } else {
+                const std::string suffix = entry_theorem.substr(prefix.size());
+                if (suffix.find('.') != std::string::npos ||
+                    !std::all_of(suffix.begin(), suffix.end(), [](char c) {
+                        return c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                               (c >= '0' && c <= '9');
+                    }))
+                    blocked.push_back("the manifest audit_theorem " + entry_theorem +
+                                      " is not a plain entry theorem name");
+            }
+        }
+
+        // Bind the trusted specification's semantics to the manifest, strictly.
         const SpecBinding binding = extract_spec_binding(spec);
         if (!binding.ok) {
             blocked.push_back(binding.error);
@@ -1154,6 +1309,11 @@ int main(int argc, char** argv) {
             const Jv* cw = manifest.find("c_width");
             if (cw && cw->is_int() && (!binding.have_c || binding.c_width != cw->integer))
                 blocked.push_back("specification addend width disagrees with the manifest c_width");
+            if (manifest_version && manifest_version->is_int() &&
+                manifest_version->integer != binding.spec_version)
+                blocked.push_back("specification spec_version " + std::to_string(binding.spec_version) +
+                                  " disagrees with the manifest spec_version " +
+                                  std::to_string(manifest_version->integer));
         }
         // Independently rebuild the trusted circuit semantics from the raw AIG
         // and the specification (never from the producer-controlled definitions).
@@ -1164,10 +1324,27 @@ int main(int argc, char** argv) {
         const long order = binding.ok ? binding.output_index : man_order;
         const long bit = binding.ok ? binding.result_bit : man_bit;
 
-        std::ostringstream expected;
-        expected << "(" << terminal << ".source.outputs[" << order << "]?).map (" << terminal
-                 << ".source.denote i)\n      = some (decide (" << total << " " << front
-                 << ".F i " << front << ".frontier / 2^" << bit << " % 2 = 1))";
+        auto conclusion = [&](const std::string& numerator) {
+            std::ostringstream e;
+            e << "(" << terminal << ".source.outputs[" << order << "]?).map (" << terminal
+              << ".source.denote i)\n      = some (decide (" << numerator << " / 2^" << bit
+              << " % 2 = 1))";
+            return e.str();
+        };
+        // The entry theorem's result function is fixed by the trusted
+        // specification (never by the manifest): ``product`` for a plain unsigned
+        // multiplier, ``result`` for an unsigned addend, and ``resultNat`` when
+        // any operand (including C) is signed.
+        std::string result_fn = "product";
+        if (binding.a_signed || binding.b_signed || (binding.have_c && binding.c_signed))
+            result_fn = "resultNat";
+        else if (binding.have_c)
+            result_fn = "result";
+        const std::string entry_prop = conclusion(result_module + "." + result_fn + " i");
+        // The weighted-chain sub-chain conclusion is reconstructed separately and
+        // reported as its own status; it never replaces the entry theorem.
+        const std::string subchain_prop =
+            conclusion(total + " " + front + ".F i " + front + ".frontier");
 
         // Elaborate the example at the root, where the literal Name used by
         // collectAxioms and the theorem reference denote the same declaration.
@@ -1177,17 +1354,34 @@ int main(int argc, char** argv) {
             audit << "import " << extra->text << "\n";
         audit << "import Lean\n"
               << "set_option maxRecDepth 100000\n"
-              << "example (i : " << input_type << ") :\n    " << expected.str() << " :=\n"
-              << "  _root_." << theorem_name << " i\n"
+              << "example (i : " << input_type << ") :\n    " << entry_prop << " :=\n"
+              << "  _root_." << entry_theorem << " i\n"
               << kNativeProvenanceProgram << "\n"
-              << "run_cmd aeScanNativeProvenance `" << theorem_name << "\n"
-              << "run_cmd aeEmitAxiomIdentities `" << theorem_name << "\n"
-              << "run_cmd aeEmitAuditType `" << theorem_name << "\n";
+              << "run_cmd aeScanNativeProvenance `" << entry_theorem << "\n"
+              << "run_cmd aeEmitAxiomIdentities `" << entry_theorem << "\n"
+              << "run_cmd aeEmitAuditType `" << entry_theorem << "\n";
 
         fs::create_directories(o.out);
         const std::string check = o.out + "/AuditCheck.lean";
         const std::string log = o.out + "/lean-audit.log";
         write_file(check, audit.str());
+
+        // The sub-chain is a *separate* status: it is reconstructed and checked
+        // in its own Lean invocation (so a sub-chain failure can never be read as
+        // the entry result), and only when it is distinct from the entry theorem.
+        const std::string subcheck = o.out + "/SubchainCheck.lean";
+        const bool have_subchain = !subchain_theorem.empty() && subchain_theorem != entry_theorem;
+        if (have_subchain) {
+            std::ostringstream sub;
+            sub << "import " << entry_module << "\n";
+            if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
+                sub << "import " << extra->text << "\n";
+            sub << "import Lean\n"
+                << "set_option maxRecDepth 100000\n"
+                << "example (i : " << input_type << ") :\n    " << subchain_prop << " :=\n"
+                << "  _root_." << subchain_theorem << " i\n";
+            write_file(subcheck, sub.str());
+        }
 
         std::string lean_path = o.out;
         std::vector<std::string> roots;
@@ -1205,7 +1399,7 @@ int main(int argc, char** argv) {
             // Rebuild the generated module graph independently, then type-check
             // the reconstructed proposition against the real theorem and read
             // the exact axiom/provenance report.
-            compile_graph(roots, o.lean, lean_path, check, o.out, blocked, sources);
+            compile_graph(roots, o.lean, lean_path, {check, subcheck}, o.out, blocked, sources);
         }
         if (blocked.empty()) {
             std::map<std::string, std::string> env;
@@ -1218,6 +1412,23 @@ int main(int argc, char** argv) {
             else if (!compiled) blocked.push_back("the Lean type-check of the reconstructed proposition failed");
         }
         const std::string log_text = fs::exists(log) ? aeaudit::read_text(log) : "";
+
+        // The sub-chain is audited only as a *separate* status: its own Lean
+        // invocation against the reconstructed (weighted-chain) conclusion, and
+        // it never contributes to ``independently_audited``.
+        std::string subchain_status = have_subchain ? "not_checked" : "absent";
+        const std::string subchain_log = o.out + "/lean-subchain.log";
+        if (compiled && have_subchain) {
+            std::map<std::string, std::string> env;
+            env["LEAN_PATH"] = lean_path;
+            const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                                        "/SubchainCheck.olean' '" + subcheck + "' > '" +
+                                        subchain_log + "' 2>&1";
+            const int sub_rc = run_command(command, env, 600, subchain_log);
+            if (sub_rc == 0) subchain_status = "pass";
+            else if (sub_rc == -1) subchain_status = "timeout";
+            else subchain_status = "failed";
+        }
 
         const bool typed_ok = compiled && log_text.find("error") == std::string::npos &&
                               log_text.find("declaration uses 'sorry'") == std::string::npos;
@@ -1283,7 +1494,11 @@ int main(int argc, char** argv) {
         index << "\n  },\n"
               << "  \"blocked\": {\"reasons\": " << json_array(blocked) << "},\n"
               << "  \"independently_audited\": " << (audited ? "true" : "false") << ",\n"
-              << "  \"audit_theorem\": " << json_string(theorem_name) << ",\n"
+              << "  \"audit_theorem\": " << json_string(entry_theorem) << ",\n"
+              << "  \"subchain\": {\"theorem\": " << json_string(subchain_theorem)
+              << ", \"status\": " << json_string(subchain_status)
+              << ", \"log\": " << json_string(subchain_status == "absent" ? "" : subchain_log)
+              << "},\n"
               << "  \"verified_axioms\": " << json_array(verified) << ",\n"
               << "  \"axiom_violations\": " << json_array(violations) << ",\n";
 
@@ -1325,7 +1540,7 @@ int main(int argc, char** argv) {
                    publish_manifest({"audit"}, raw_sha, spec_sha, 1, "lrat", files));
 
         std::cout << "{\"independently_audited\":" << (audited ? "true" : "false")
-                  << ",\"audit_theorem\":" << json_string(theorem_name)
+                  << ",\"audit_theorem\":" << json_string(entry_theorem)
                   << ",\"verified_axioms\":" << json_array(verified)
                   << ",\"axiom_violations\":" << json_array(violations) << "}\n";
         return audited ? 0 : 1;

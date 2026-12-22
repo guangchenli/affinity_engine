@@ -1,11 +1,13 @@
 {
   "title": "AffinityEngine independent-audit statement reconstruction",
-  "description": "Trusted, versioned template the out-of-library auditor uses to reconstruct the expected proposition from the raw AIG and the specification. It mirrors the naming of the ported proof emitters (M5 P4): the entry modulus is the `retained` theorem of the weighted-chain module. A run that renames modules (e.g. a Lean module prefix) installs a matching schema; the reconstruction itself remains the auditor's own, never read from the generated sources.",
-  "schema_version": 1,
-  "entry_namespace": "AffinityEngine.WeightedChain",
-  "theorem": "retained",
-  "front_module": "AffinityEngine.FreshRawInput",
+  "description": "Trusted, versioned template the out-of-library auditor uses to reconstruct the expected *entry* proposition from the raw AIG and the specification. The audited theorem is never named here: it is the manifest's `audit_theorem`, which the auditor requires to live in `entry_namespace`. The entry conclusion is `(<terminal>.source.outputs[order]?).map (<terminal>.source.denote i) = some (decide (<result_module>.<fn> i / 2^bit % 2 = 1))`, where `<fn>` is fixed by the trusted specification (`product` for a plain unsigned multiplier, `result` for an unsigned addend, `resultNat` when any operand including C is signed) and is never taken from the manifest. The weighted-chain `subchain_namespace` theorem is checked separately (its own status) and never substitutes for the entry theorem. A run that renames modules (e.g. a Lean module prefix) installs a matching schema; the reconstruction itself remains the auditor's own, never read from the generated sources.",
+  "schema_version": 2,
+  "entry_namespace": "AffinityEngine.End2End",
   "terminal_module": "AffinityEngine.RawTerminal",
+  "result_module": "AffinityEngine.InputSpec",
+  "subchain_namespace": "AffinityEngine.WeightedChain",
+  "subchain_theorem": "retained",
+  "front_module": "AffinityEngine.FreshRawInput",
   "total": "AffinityEngine.WeightedTraceGeneric.total",
   "input_type": "Nat → Bool",
   "import_support": "WeightedTraceGeneric"

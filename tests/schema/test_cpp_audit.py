@@ -60,6 +60,22 @@ TOY_SOURCES = {
         'def source : Source := { outputs := #[0], denote := den }\n'
         'end AffinityEngine.RawTerminal\n'
     ),
+    # The entry result module.  In the real emitter ``product``/``result``/
+    # ``resultNat`` are the arithmetic the end-to-end theorem speaks about; the
+    # auditor fixes which one by the trusted specification.  The toy makes all
+    # three definitionally equal to the weighted total so an end-to-end theorem
+    # can be derived from the weighted-chain sub-chain for any result bit.
+    'InputSpec.lean': (
+        'import FreshRawInput\n'
+        'import WeightedTraceGeneric\n'
+        'namespace AffinityEngine.InputSpec\n'
+        'def product (i : Nat → Bool) : Nat :=\n'
+        '  AffinityEngine.WeightedTraceGeneric.total AffinityEngine.FreshRawInput.F i\n'
+        '    AffinityEngine.FreshRawInput.frontier\n'
+        'def result (i : Nat → Bool) : Nat := product i\n'
+        'def resultNat (i : Nat → Bool) : Nat := product i\n'
+        'end AffinityEngine.InputSpec\n'
+    ),
 }
 
 CONCL = (
@@ -69,6 +85,15 @@ CONCL = (
     'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier '
     '/ 2^{bit} % 2 = 1))'
 )
+
+# The end-to-end entry conclusion: the producer-owned ``audit_theorem`` speaks
+# about the entry result module, never about the weighted-chain sub-chain.
+ENTRY_CONCL = (
+    '    (AffinityEngine.RawTerminal.source.outputs[{order}]?).map '
+    '(AffinityEngine.RawTerminal.source.denote i) =\n'
+    '    some (decide (AffinityEngine.InputSpec.product i / 2^{bit} % 2 = 1))'
+)
+
 
 
 def good_theorem(body='  rfl\n'):
@@ -106,6 +131,37 @@ def evil_theorem(stub_name, order=0, bit=0):
 
 
 GOOD_THEOREM = good_theorem()
+
+
+def entry_theorem(bit=0, order=0, body='  exact AffinityEngine.WeightedChain.retained i\n',
+                  prelude=''):
+    """The end-to-end entry theorem the manifest asks to be audited.
+
+    It speaks about the entry result module (``InputSpec.product``), not the
+    weighted-chain sub-chain, and is derived from ``retained`` so the sub-chain's
+    complete dependency set flows into the audited theorem.
+    """
+    return (
+        'import WeightedChain\n'
+        'import InputSpec\n'
+        + prelude
+        + 'namespace AffinityEngine.End2End\n'
+        'theorem mult (i : Nat → Bool) :\n'
+        + ENTRY_CONCL.format(order=order, bit=bit) + ' := by\n'
+        + body
+        + '#print axioms mult\n'
+        'end AffinityEngine.End2End\n'
+    )
+
+
+def entry_from_axiom(stub='Unapproved', bit=0, order=0):
+    """An entry theorem with the correct *type* but an unapproved axiom: the
+    type-check succeeds and the complete axiom audit must still refuse it."""
+    return entry_theorem(bit, order, body=f'  exact False.elim {stub}\n',
+                         prelude=f'axiom {stub} : False\n')
+
+
+GOOD_ENTRY = entry_theorem()
 
 # A genuine native_decide proof: a closed lemma whose native stub the entry
 # theorem actually uses.
@@ -149,19 +205,25 @@ COLLISION_THEOREM = (
 )
 
 SCHEMA = {
-    'schema_version': 1,
-    'entry_namespace': 'AffinityEngine.WeightedChain',
-    'theorem': 'retained',
-    'front_module': 'AffinityEngine.FreshRawInput',
+    'schema_version': 2,
+    'entry_namespace': 'AffinityEngine.End2End',
     'terminal_module': 'AffinityEngine.RawTerminal',
+    'result_module': 'AffinityEngine.InputSpec',
+    'subchain_namespace': 'AffinityEngine.WeightedChain',
+    'subchain_theorem': 'retained',
+    'front_module': 'AffinityEngine.FreshRawInput',
     'total': 'AffinityEngine.WeightedTraceGeneric.total',
     'input_type': 'Nat → Bool',
+    'import_support': 'WeightedTraceGeneric',
 }
 
 
-def toy_spec(result_bit=0, output_index=0, a_width=1, b_width=1):
+def toy_spec(result_bit=0, output_index=0, a_width=1, b_width=1, result_width=None,
+             semantics='mod', spec_version=1):
+    if result_width is None:
+        result_width = max(1, result_bit + 1)
     return {
-        'spec_version': 1, 'semantics': 'mod', 'result_width': 1,
+        'spec_version': spec_version, 'semantics': semantics, 'result_width': result_width,
         'result_bit': result_bit, 'output_index': output_index,
         'a': {'width': a_width, 'signed': False, 'bits': [{'kind': 'pi', 'index': 0}]},
         'b': {'width': b_width, 'signed': False, 'bits': [{'kind': 'pi', 'index': 1}]},
@@ -397,7 +459,7 @@ class AuditTest(unittest.TestCase):
 
     def build_bundle(self, theorem=GOOD_THEOREM, product_bit=0, output_index=0,
                      spec=None, extra=None, manifest_mutate=None, policy_mutate=None,
-                     raw_bytes=AND_RAW, sources=None):
+                     raw_bytes=AND_RAW, sources=None, entry=None):
         root = self.tmp / 'root'
         (root).mkdir(parents=True)
         for name, text in (sources or TOY_SOURCES).items():
@@ -405,6 +467,7 @@ class AuditTest(unittest.TestCase):
         for name, text in (extra or {}).items():
             (root / name).write_text(text)
         (root / 'WeightedChain.lean').write_text(theorem)
+        (root / 'End2End.lean').write_text(entry if entry is not None else GOOD_ENTRY)
         (self.tmp / 'raw.aig').write_bytes(raw_bytes)
         spec_obj = spec if spec is not None else toy_spec()
         (self.tmp / 'spec.json').write_text(
@@ -417,8 +480,8 @@ class AuditTest(unittest.TestCase):
             'spec_version': 1,
             'input_widths': [spec_obj['a']['width'], spec_obj['b']['width']],
             'product_bit': product_bit,
-            'output_index': output_index, 'entry': str(root / 'WeightedChain.lean'),
-            'roots': [str(root)], 'audit_theorem': 'AffinityEngine.WeightedChain.retained',
+            'output_index': output_index, 'entry': str(root / 'End2End.lean'),
+            'roots': [str(root)], 'audit_theorem': 'AffinityEngine.End2End.mult',
             'status': 'sources_generated_not_audited',
         }
         if manifest_mutate:
@@ -455,7 +518,8 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
         self.assertEqual(index['verified_axioms'], [])
-        self.assertEqual(index['audit_theorem'], 'AffinityEngine.WeightedChain.retained')
+        self.assertEqual(index['audit_theorem'], 'AffinityEngine.End2End.mult')
+        self.assertEqual(index['subchain']['status'], 'pass')
 
     def test_genuine_native_decide_is_audited(self):
         self.build_bundle(theorem=NATIVE_GOOD_THEOREM)
@@ -480,7 +544,7 @@ class AuditTest(unittest.TestCase):
         artifacts = index['proof_artifacts']
         self.assertIn('entry', artifacts)
         self.assertIn('WeightedChain', artifacts)
-        for name in ('FreshRawInput', 'WeightedTraceGeneric', 'RawTerminal'):
+        for name in ('FreshRawInput', 'WeightedTraceGeneric', 'RawTerminal', 'InputSpec'):
             self.assertIn(name, artifacts)
             self.assertEqual(len(artifacts[name]['source_sha256']), 64)
 
@@ -574,7 +638,7 @@ class AuditTest(unittest.TestCase):
         raw = build_truth_aig(4, [_product_table(3, signed=True)])
         self.build_bundle(spec=SIGNED_SPEC, product_bit=3, output_index=0,
                           raw_bytes=raw, sources=SIGNED_TOY_SOURCES,
-                          theorem=SIGNED_THEOREM)
+                          theorem=SIGNED_THEOREM, entry=entry_theorem(bit=3))
         rc, index = self.run_audit()
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
@@ -585,7 +649,7 @@ class AuditTest(unittest.TestCase):
         raw = build_truth_aig(4, [_product_table(3, signed=False)])
         self.build_bundle(spec=SIGNED_SPEC, product_bit=3, output_index=0,
                           raw_bytes=raw, sources=SIGNED_TOY_SOURCES,
-                          theorem=SIGNED_THEOREM)
+                          theorem=SIGNED_THEOREM, entry=entry_theorem(bit=3))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
@@ -601,7 +665,8 @@ class AuditTest(unittest.TestCase):
         # must now refuse it.
         self.build_bundle(theorem=bit_theorem(11, 2048), product_bit=11,
                           output_index=0, spec=mult_6x6_spec(11),
-                          raw_bytes=wrong_13_input_aig(), sources=sources_with_total(2048))
+                          raw_bytes=wrong_13_input_aig(), sources=sources_with_total(2048),
+                          entry=entry_theorem(bit=11))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
@@ -705,20 +770,108 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(index['native_provenance']['Foo._native.native_decide.ax_1_1'],
                          'ambiguous')
 
-    def test_rejects_shadowed_entry_theorem(self):
-        theorem = (
-            'import FreshRawInput\nimport WeightedTraceGeneric\nimport RawTerminal\n'
-            'theorem AffinityEngine.WeightedChain.retained (_ : Nat → Bool) : True := trivial\n'
-            'axiom unapproved : False\n'
-            'theorem AffinityEngine.AuditReconstruction.AffinityEngine.WeightedChain.retained '
-            '(i : Nat → Bool) :\n' + CONCL.format(order=0, bit=0) +
-            ' := False.elim unapproved\n'
-        )
-        self.build_bundle(theorem=theorem)
+    # ---- theorem attribution (the re-audit's §1.3 blocker) -----------------
+
+    def test_rejects_audit_theorem_outside_entry_namespace(self):
+        # The auditor must audit the manifest's declared entry theorem, not the
+        # schema's sub-chain: pointing ``audit_theorem`` at the (sound) sub-chain
+        # ``WeightedChain.retained`` while the schema entry namespace is End2End
+        # is refused.
+        self.build_bundle(manifest_mutate=lambda m: m.update(
+            audit_theorem='AffinityEngine.WeightedChain.retained'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertIn('type-check', ' '.join(index['blocked']['reasons']))
+        self.assertTrue(any('entry namespace' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_entry_theorem_with_unapproved_axiom(self):
+        # The re-audit's tamper: the manifest still requests End2End.mult, but the
+        # entry theorem (with the *correct* type) is proven from an unapproved
+        # axiom.  The sub-chain is untouched and sound, yet the audit must refuse
+        # because it audits the requested entry theorem's complete dependencies.
+        self.build_bundle(entry=entry_from_axiom('Unapproved'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertIn('Unapproved', index['axiom_violations'])
+        self.assertEqual(index['audit_theorem'], 'AffinityEngine.End2End.mult')
+
+    def test_rejects_entry_theorem_with_wrong_statement(self):
+        # A restated entry theorem (``mult : True``) must fail the reconstructed
+        # type-check even when the sub-chain is intact.
+        bad = (
+            'import WeightedChain\nimport InputSpec\n'
+            'namespace AffinityEngine.End2End\n'
+            'theorem mult (_ : Nat → Bool) : True := trivial\n'
+            '#print axioms mult\n'
+            'end AffinityEngine.End2End\n'
+        )
+        self.build_bundle(entry=bad)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('type-check' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    # ---- strict trusted-request validation (the re-audit's §1.2) -----------
+
+    def test_rejects_missing_result_width(self):
+        spec = toy_spec()
+        spec.pop('result_width')
+        self.build_bundle(spec=spec)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('result_width' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_nonnumeric_result_width(self):
+        spec = toy_spec()
+        spec['result_width'] = '2'
+        self.build_bundle(spec=spec)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('result_width' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_unknown_semantics(self):
+        self.build_bundle(spec=toy_spec(semantics='other'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('semantics' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_nonnumeric_spec_version(self):
+        self.build_bundle(spec=toy_spec(spec_version=True))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('spec_version' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_explicit_null_addend(self):
+        spec = toy_spec()
+        spec['c'] = None
+        self.build_bundle(spec=spec)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('addend' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_conflicting_raw_identity_fields(self):
+        # ``raw_sha256`` pinned to all zeros while ``source_sha256`` is correct:
+        # mutually conflicting identity fields are refused.
+        self.build_bundle(manifest_mutate=lambda m: m.update(raw_sha256='0' * 64))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('conflicting' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
 
     def test_rejects_duplicate_entry_module(self):
         other = self.tmp / 'other'
