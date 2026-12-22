@@ -40,7 +40,6 @@
 #include <map>
 #include <optional>
 #include <regex>
-#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -181,7 +180,7 @@ struct GenSource {
 
 std::vector<LeanModule> collect_modules(const std::string& root, const std::string& exclude) {
     std::vector<LeanModule> modules;
-    const fs::path base = fs::weakly_canonical(root);
+    const fs::path base(root);
     for (const auto& entry : fs::recursive_directory_iterator(root)) {
         if (!entry.is_regular_file() || entry.path().extension() != ".lean") continue;
         if (fs::weakly_canonical(entry.path()) == fs::weakly_canonical(exclude)) continue;
@@ -217,8 +216,14 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
                    const std::string& log_dir, std::vector<std::string>& blocked,
                    std::vector<GenSource>& sources) {
     std::vector<LeanModule> modules;
+    std::map<std::string, std::size_t> index;
     for (const std::string& root : roots)
         for (LeanModule& m : collect_modules(root, exclude)) {
+            if (!index.emplace(m.name, modules.size()).second) {
+                blocked.push_back("ambiguous generated module: " + m.name);
+                sources.clear();
+                return;
+            }
             const std::string bytes = aeaudit::read_text(m.file.string());
             GenSource g;
             g.module = m.name;
@@ -228,8 +233,6 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             sources.push_back(std::move(g));
             modules.push_back(std::move(m));
         }
-    std::map<std::string, std::size_t> index;
-    for (std::size_t i = 0; i < modules.size(); ++i) index[modules[i].name] = i;
     std::vector<bool> done(modules.size(), false);
     std::size_t remaining = modules.size();
     std::size_t progress = 1;
@@ -389,18 +392,15 @@ std::string private_suffix(const std::string& scanned) {
     return "";
 }
 
-// The provenance verdict for ``name``: entries that are exactly ``name`` or
-// differ from it only by a ``_private.…`` prefix.  None -> "missing", more than
-// one -> "ambiguous", so a public stub and a genuine private stub that fold onto
-// the same user name refuse rather than shadow one another.
+// Require evidence for this exact declaration. A private namesake is an
+// ambiguity even when both declarations received the same verdict.
 std::string native_provenance_verdict(const std::string& name,
                                       const std::map<std::string, std::string>& report) {
-    std::set<std::string> matched;
-    for (const auto& [scanned, verdict] : report)
-        if (scanned == name || private_suffix(scanned) == name) matched.insert(verdict);
-    if (matched.empty()) return "missing";
-    if (matched.size() > 1) return "ambiguous";
-    return *matched.begin();
+    const auto exact = report.find(name);
+    if (exact == report.end()) return "missing";
+    for (const auto& item : report)
+        if (private_suffix(item.first) == name) return "ambiguous";
+    return exact->second;
 }
 
 // The lossless structured ``Lean.collectAxioms`` channel: ``AE_AXIOM {json}`` per
@@ -543,6 +543,283 @@ SpecBinding extract_spec_binding(const Jv& spec) {
     return b;
 }
 
+// ---- independent raw-AIG circuit semantics (M5 fix line D) ------------------
+// The proposition reconstruction above still *references* the generated
+// ``<source>.denote``/``<total>`` definitions, which are the producer's; a
+// trusted result bit/output index alone does not show that those definitions
+// describe the *trusted raw AIG*.  The auditor therefore reconstructs the
+// expected output from the trusted raw AIG and the trusted specification
+// itself: it parses the AIGER bytes (never linking the generation library),
+// maps the specification's operand bits onto primary inputs, computes the
+// arithmetic result bit ``(A*B (+C)) mod 2^result_width`` at ``result_bit`` and
+// compares it with the AIG output selected by ``output_index``.  A raw AIG
+// swapped for a semantically different circuit (the re-audit's constant-zero
+// AIG) disagrees with the specification and is refused even when its digest
+// matches a producer-controlled manifest.
+
+struct RawAig {
+    bool ok{false};
+    long inputs{0};
+    std::vector<long long> outputs;
+    std::vector<std::pair<long long, long long>> ands;
+    std::string error;
+};
+
+RawAig parse_raw_aig(const std::string& bytes) {
+    RawAig g;
+    std::size_t pos = 0;
+    auto next_line = [&]() -> std::string {
+        const std::size_t start = pos;
+        while (pos < bytes.size() && bytes[pos] != '\n') ++pos;
+        std::string line(bytes.substr(start, pos - start));
+        if (pos < bytes.size()) ++pos;
+        return line;
+    };
+    std::istringstream header(next_line());
+    std::string magic;
+    long long M = 0, n = 0, l = 0, o = 0, a = 0;
+    header >> magic >> M >> n >> l >> o >> a;
+    if (!header || magic != "aig") { g.error = "the raw AIG is not an AIGER file"; return g; }
+    long long extra = 0;
+    while (header >> extra)
+        if (extra != 0) { g.error = "AIGER extended properties are unsupported"; return g; }
+    if (n < 0 || o < 0 || a < 0 || l != 0 || M != n + a) {
+        g.error = "the raw AIG is not an ordinary combinational binary AIGER";
+        return g;
+    }
+    if (M > (1LL << 30)) { g.error = "the raw AIG header is implausibly large"; return g; }
+    g.inputs = n;
+    for (long long i = 0; i < o; ++i) {
+        const std::string line = next_line();
+        std::size_t used = 0;
+        unsigned long root = 0;
+        try { root = std::stoul(line, &used); } catch (...) { g.error = "malformed output literal"; return g; }
+        if (used != line.size() || root >= 2ul * (static_cast<unsigned long>(M) + 1ul)) {
+            g.error = "malformed output literal";
+            return g;
+        }
+        g.outputs.push_back(static_cast<long long>(root));
+    }
+    auto delta = [&]() -> unsigned {
+        unsigned value = 0;
+        for (unsigned shift = 0; shift < 32; shift += 7) {
+            if (pos >= bytes.size()) { g.error = "truncated AIGER delta"; return 0; }
+            const unsigned char c = static_cast<unsigned char>(bytes[pos++]);
+            value |= (static_cast<unsigned>(c) & 127u) << shift;
+            if (c < 128) return value;
+        }
+        g.error = "oversized AIGER delta";
+        return 0;
+    };
+    for (long long i = n + 1; i <= M; ++i) {
+        const unsigned d0 = delta();
+        if (!g.error.empty()) return g;
+        if (d0 == 0 || d0 > 2u * static_cast<unsigned>(i)) { g.error = "bad first fanin"; return g; }
+        const unsigned x = 2u * static_cast<unsigned>(i) - d0;
+        const unsigned d1 = delta();
+        if (!g.error.empty()) return g;
+        if (d1 > x) { g.error = "bad second fanin"; return g; }
+        g.ands.push_back({static_cast<long long>(x), static_cast<long long>(x - d1)});
+    }
+    g.ok = true;
+    return g;
+}
+
+// A probe assignment over every physical input (``in[k]`` is input node ``k``,
+// 1-based).  The AIGER literal of primary input ``p`` (0-based) is ``2*(p+1)``.
+struct RawAigEval {
+    const RawAig& g;
+    std::vector<char> val;  // indexed by node: 0 = constant false
+
+    explicit RawAigEval(const RawAig& graph) : g(graph) {}
+
+    void run(const std::vector<char>& in) {
+        val.assign(static_cast<std::size_t>(g.inputs) + g.ands.size() + 1, 0);
+        for (long k = 1; k <= g.inputs; ++k)
+            val[static_cast<std::size_t>(k)] =
+                (static_cast<std::size_t>(k) < in.size() && in[static_cast<std::size_t>(k)]) ? 1 : 0;
+        for (std::size_t j = 0; j < g.ands.size(); ++j) {
+            const auto& p = g.ands[j];
+            val[static_cast<std::size_t>(g.inputs) + j + 1] =
+                static_cast<char>((litval(p.first) ? 1 : 0) && (litval(p.second) ? 1 : 0));
+        }
+    }
+    [[nodiscard]] bool litval(long long lit) const {
+        return (val[static_cast<std::size_t>(lit >> 1)] != 0) ^ ((lit & 1) != 0);
+    }
+    [[nodiscard]] bool output(long index) const { return litval(g.outputs[static_cast<std::size_t>(index)]); }
+};
+
+struct SpecOperand {
+    bool present{false};
+    bool is_signed{false};
+    long width{0};
+    struct Bit { int kind; long long value; };  // kind 0 = pi(index), 1 = const(value)
+    std::vector<Bit> bits;
+    std::string error;
+};
+
+SpecOperand extract_operand(const Jv& spec, const char* name) {
+    SpecOperand op;
+    const Jv* node = spec_lookup(spec, name);
+    if (!node) return op;  // a missing addend is legitimate
+    op.present = true;
+    if (!node->is_obj()) { op.error = std::string("specification operand ") + name + " is not an object"; return op; }
+    const Jv* w = node->find("width");
+    const Jv* s = node->find("signed");
+    const Jv* bits = node->find("bits");
+    if (!w || !w->is_int() || !s || !s->is_bool() || !bits || !bits->is_arr()) {
+        op.error = std::string("specification operand ") + name + " lacks width/signed/bits";
+        return op;
+    }
+    op.width = w->integer;
+    op.is_signed = s->boolean;
+    if (op.width <= 0 || op.width > 128) { op.error = std::string("operand ") + name + " width out of range"; return op; }
+    for (const Jv& bit : bits->array) {
+        if (!bit.is_obj()) { op.error = std::string("operand ") + name + " has a non-object bit"; return op; }
+        const Jv* kind = bit.find("kind");
+        if (!kind || !kind->is_str()) { op.error = std::string("operand ") + name + " bit lacks a kind"; return op; }
+        if (kind->text == "pi") {
+            const Jv* index = bit.find("index");
+            if (!index || !index->is_int() || index->integer < 0) {
+                op.error = std::string("operand ") + name + " has a malformed primary input";
+                return op;
+            }
+            op.bits.push_back(SpecOperand::Bit{0, index->integer});
+        } else if (kind->text == "const") {
+            const Jv* value = bit.find("value");
+            if (!value || !value->is_int() || value->integer < 0 || value->integer > 1) {
+                op.error = std::string("operand ") + name + " has a malformed constant bit";
+                return op;
+            }
+            op.bits.push_back(SpecOperand::Bit{1, value->integer});
+        } else {
+            op.error = std::string("operand ") + name + " has an unknown bit kind";
+            return op;
+        }
+    }
+    if (static_cast<long>(op.bits.size()) != op.width) {
+        op.error = std::string("operand ") + name + " width does not match its bit list";
+        return op;
+    }
+    return op;
+}
+
+using U128 = unsigned __int128;
+
+// The operand's value as a 128-bit two's-complement word.  An unsigned operand
+// is its raw data word; a signed operand has its sign bit extended by
+// subtracting ``2^width`` (arithmetic modulo ``2^128``), so the product and sum
+// below reduce correctly modulo any ``result_width <= 128``.
+U128 operand_rep(const SpecOperand& op, const std::vector<char>& in) {
+    unsigned long long raw = 0;
+    for (long k = 0; k < op.width; ++k) {
+        const SpecOperand::Bit& bit = op.bits[static_cast<std::size_t>(k)];
+        const bool on = bit.kind == 1
+                            ? (bit.value != 0)
+                            : (static_cast<std::size_t>(bit.value) + 1 < in.size() &&
+                               in[static_cast<std::size_t>(bit.value) + 1] != 0);
+        if (on) raw |= (1ULL << k);
+    }
+    U128 v = static_cast<U128>(raw);
+    if (op.is_signed && op.width >= 1 && ((raw >> (op.width - 1)) & 1ULL))
+        v -= (static_cast<U128>(1) << op.width);
+    return v;
+}
+
+// Independently reconstruct the trusted output bit and refuse a raw AIG that
+// does not realise the specification.  Deterministic: every input assignment
+// for small circuits, zero/one plus a fixed pseudo-random probe set otherwise.
+void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
+                         std::vector<std::string>& out) {
+    if (!spec.is_obj()) return;
+    const Jv* rw = spec_lookup(spec, "result_width");
+    const Jv* rb = spec_lookup(spec, "result_bit");
+    const Jv* oi = spec_lookup(spec, "output_index");
+    if (!rw || !rw->is_int() || !rb || !rb->is_int() || !oi || !oi->is_int()) return;
+    const long result_width = rw->integer;
+    const long result_bit = rb->integer;
+    const long output_index = oi->integer;
+    if (result_width <= 0 || result_width > 128) {
+        out.push_back("the specification result_width is outside 1..128");
+        return;
+    }
+    if (result_bit < 0 || result_bit >= result_width) {
+        out.push_back("specification result_bit " + std::to_string(result_bit) +
+                      " is outside result_width " + std::to_string(result_width));
+        return;
+    }
+    const SpecOperand a = extract_operand(spec, "a");
+    const SpecOperand b = extract_operand(spec, "b");
+    const SpecOperand c = extract_operand(spec, "c");
+    if (!a.present || !b.present || !a.error.empty() || !b.error.empty() || !c.error.empty()) {
+        out.push_back("the trusted specification operands cannot be reconstructed" +
+                      (a.error.empty() ? std::string() : " (" + a.error + ")") +
+                      (b.error.empty() ? std::string() : " (" + b.error + ")") +
+                      (c.error.empty() ? std::string() : " (" + c.error + ")"));
+        return;
+    }
+    if (a.width > 64 || b.width > 64 || (c.present && c.width > 64)) {
+        out.push_back("the specification operand widths exceed the evaluator's 64-bit range");
+        return;
+    }
+    const RawAig g = parse_raw_aig(raw_bytes);
+    if (!g.ok) { out.push_back("cannot evaluate the trusted raw AIG: " + g.error); return; }
+    if (output_index < 0 || output_index >= static_cast<long>(g.outputs.size())) {
+        out.push_back("specification output_index " + std::to_string(output_index) +
+                      " exceeds the raw AIG output count " + std::to_string(g.outputs.size()));
+        return;
+    }
+    long max_pi = -1;
+    for (const SpecOperand* op : {&a, &b, &c})
+        for (const SpecOperand::Bit& bit : op->bits)
+            if (bit.kind == 0 && bit.value > max_pi) max_pi = bit.value;
+    if (max_pi >= g.inputs) {
+        out.push_back("the specification references primary input " + std::to_string(max_pi) +
+                      " beyond the raw AIG input count " + std::to_string(g.inputs));
+        return;
+    }
+
+    std::vector<std::vector<char>> probes;
+    auto assign_from_mask = [&](unsigned long long mask) {
+        std::vector<char> asg(static_cast<std::size_t>(g.inputs) + 1, 0);
+        for (long k = 1; k <= g.inputs; ++k)
+            asg[static_cast<std::size_t>(k)] = ((mask >> (k - 1)) & 1ULL) ? 1 : 0;
+        probes.push_back(std::move(asg));
+    };
+    if (g.inputs <= 12) {
+        for (unsigned long long mask = 0; mask < (1ULL << g.inputs); ++mask) assign_from_mask(mask);
+    } else {
+        assign_from_mask(0);                                             // all-zero
+        assign_from_mask((1ULL << std::min<long>(g.inputs, 63)) - 1);    // all-one (lower 63)
+        unsigned long long state = 0x9e3779b97f4a7c15ULL;
+        for (int i = 0; i < 256; ++i) {
+            state += 0x9e3779b97f4a7c15ULL;
+            state = (state ^ (state >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            state = (state ^ (state >> 27)) * 0x94d049bb133111ebULL;
+            state = state ^ (state >> 31);
+            assign_from_mask(state);
+        }
+    }
+
+    const U128 mask = result_width >= 128 ? ~U128(0) : ((U128(1) << result_width) - 1);
+    RawAigEval eval(g);
+    for (const std::vector<char>& in : probes) {
+        eval.run(in);
+        const U128 product = operand_rep(a, in) * operand_rep(b, in);
+        const U128 sum = product + (c.present ? operand_rep(c, in) : U128(0));
+        const long expected = static_cast<long>((sum & mask) >> result_bit & U128(1));
+        const long actual = eval.output(output_index) ? 1 : 0;
+        if (actual != expected) {
+            out.push_back("the trusted raw AIG output[" + std::to_string(output_index) +
+                          "] (" + std::to_string(actual) + ") disagrees with the specification result_bit " +
+                          std::to_string(result_bit) + " (" + std::to_string(expected) +
+                          ") on a probe assignment; the raw circuit does not realise the trusted specification");
+            return;
+        }
+    }
+}
+
 std::string json_string(const std::string& s) {
     std::string out = "\"";
     for (char c : s) {
@@ -606,9 +883,19 @@ int main(int argc, char** argv) {
         const Jv spec = aeaudit::json_parse(spec_bytes);
 
         std::vector<std::string> blocked;
+        // Independent raw-AIG/specification conformance.  Computed up front but
+        // merged into ``blocked`` only after the Lean type-check, so a bundle
+        // whose identity is sound still exercises the reconstructed proposition
+        // (and records the specific type-check failure) as well as the raw-AIG
+        // semantics failure.
+        std::vector<std::string> semantic_violations;
 
         // The trust boundary is frozen: a replaced/weakened policy is refused.
         enforce_frozen_policy(policy, blocked);
+        // Pin the complete versioned file, including fields not used by this reader.
+        const std::string policy_sha = aeaudit::sha256_hex(policy_bytes);
+        if (policy_sha != "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81")
+            blocked.push_back("the axiom policy digest differs from the frozen policy");
 
         // Independent identity rebuild: the manifest must bind the same inputs.
         const Jv* want_raw = manifest.find("source_sha256");
@@ -674,6 +961,9 @@ int main(int argc, char** argv) {
             if (cw && cw->is_int() && (!binding.have_c || binding.c_width != cw->integer))
                 blocked.push_back("specification addend width disagrees with the manifest c_width");
         }
+        // Independently rebuild the trusted circuit semantics from the raw AIG
+        // and the specification (never from the producer-controlled definitions).
+        check_raw_semantics(raw_bytes, spec, semantic_violations);
 
         // The proposition uses the *spec* bit/order (fall back to the manifest
         // only to build a diagnostic statement when the spec is unbound).
@@ -685,16 +975,16 @@ int main(int argc, char** argv) {
                  << ".source.denote i)\n      = some (decide (" << total << " " << front
                  << ".F i " << front << ".frontier / 2^" << bit << " % 2 = 1))";
 
+        // Elaborate the example at the root, where the literal Name used by
+        // collectAxioms and the theorem reference denote the same declaration.
         std::ostringstream audit;
         audit << "import " << entry_module << "\n";
         if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
             audit << "import " << extra->text << "\n";
         audit << "import Lean\n"
-              << "namespace AffinityEngine.AuditReconstruction\n"
               << "set_option maxRecDepth 100000\n"
               << "example (i : " << input_type << ") :\n    " << expected.str() << " :=\n"
-              << "  " << theorem_name << " i\n"
-              << "end AffinityEngine.AuditReconstruction\n"
+              << "  _root_." << theorem_name << " i\n"
               << kNativeProvenanceProgram << "\n"
               << "run_cmd aeScanNativeProvenance `" << theorem_name << "\n"
               << "run_cmd aeEmitAxiomIdentities `" << theorem_name << "\n"
@@ -770,6 +1060,11 @@ int main(int argc, char** argv) {
         }
         std::sort(verified.begin(), verified.end());
 
+        // The raw-AIG/specification mismatch is a refusal even when the Lean
+        // type-check and axiom report are clean (the definitions the theorem
+        // references are not shown to describe the trusted raw circuit).
+        for (const std::string& reason : semantic_violations) blocked.push_back(reason);
+
         const bool audited = typed_ok && blocked.empty() && violations.empty();
 
         // The audit index binds each compiled source file's content hash.
@@ -818,7 +1113,7 @@ int main(int argc, char** argv) {
         index << "  \"native_provenance\": " << prov_json.str() << ",\n"
               << "  \"statement_binding\": " << binding_json.str() << ",\n"
               << "  \"axiom_policy\": {\"policy_version\": " << policy_version_value
-              << ", \"sha256\": " << json_string(aeaudit::sha256_hex(policy_bytes)) << "}\n}\n";
+              << ", \"sha256\": " << json_string(policy_sha) << "}\n}\n";
         write_file(o.out + "/index.json", index.str());
 
         // Publish the stage manifest last, binding every compiled source hash.
