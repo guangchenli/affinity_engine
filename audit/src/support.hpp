@@ -17,6 +17,7 @@ namespace aeaudit {
 
 // ---- minimal JSON -----------------------------------------------------------
 struct Jv {
+    Jv();
     enum Kind { Null, Bool, Int, Str, Arr, Obj };
     Kind kind{Null};
     bool boolean{false};
@@ -37,6 +38,9 @@ struct Jv {
     // Throws std::runtime_error if the key is absent.
     [[nodiscard]] const Jv& at(const std::string& key) const;
 };
+
+// Instantiate the recursive object storage only after Jv is complete.
+inline Jv::Jv() = default;
 
 // Strict parse: rejects syntax errors and duplicate object keys.
 [[nodiscard]] Jv json_parse(const std::string& text);
