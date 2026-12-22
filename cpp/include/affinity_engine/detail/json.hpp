@@ -25,6 +25,10 @@ public:
     static Json integer(mpz_class value);
     static Json integer(long long value);
     static Json real(mpq_class value);
+    // A real that remembers its original decimal literal, so a re-serialised
+    // document reproduces Python's ``json.dumps`` float text byte for byte
+    // (M5 F: the frontier summary embeds the candidates' ``model_coverage``).
+    static Json real_literal(mpq_class value, std::string text);
     static Json string(std::string value);
     static Json array(std::vector<Json> values);
     // Insertion order is preserved; canonical_dump sorts keys.
@@ -42,6 +46,9 @@ public:
     [[nodiscard]] bool as_bool() const;
     [[nodiscard]] const mpz_class& as_int() const;
     [[nodiscard]] const mpq_class& as_real() const;
+    // The original decimal text of a parsed Real, or "" when it was built from
+    // an mpq without one (``as_real().get_str()`` is then the fallback).
+    [[nodiscard]] const std::string& real_literal() const { return real_literal_; }
     [[nodiscard]] const std::string& as_string() const;
     [[nodiscard]] const std::vector<Json>& as_array() const;
     [[nodiscard]] const std::vector<std::pair<std::string, Json>>& members() const;
@@ -58,6 +65,7 @@ private:
     bool bool_{false};
     mpz_class int_{};
     mpq_class real_{};
+    std::string real_literal_{};
     std::string string_{};
     std::vector<Json> array_{};
     std::vector<std::pair<std::string, Json>> object_{};

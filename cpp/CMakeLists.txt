@@ -11,6 +11,7 @@ add_library(affinity_engine STATIC
     src/emit_math.cpp
     src/emit_word.cpp
     src/engine.cpp
+    src/frontier.cpp
     src/io.cpp
     src/json.cpp
     src/search.cpp
@@ -67,6 +68,11 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # M5 P4 4.7 hybrid proof drivers (run_with_lean / run_word).  Not installed.
     add_executable(ae-run tools/ae_run.cpp)
     target_link_libraries(ae-run PRIVATE affinity_engine)
+
+    # M5 line F frontier driver: the weighted-frontier / row-geometry front end.
+    # Not installed; the public library stays entry-point free.
+    add_executable(ae-frontier tools/ae_frontier.cpp)
+    target_link_libraries(ae-frontier PRIVATE affinity_engine)
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)

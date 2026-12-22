@@ -233,7 +233,8 @@ private:
                 while (pos_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[pos_])))
                     ++pos_;
             }
-            return Json::real(parse_real(std::string(text_.substr(start, pos_ - start))));
+            return Json::real_literal(parse_real(std::string(text_.substr(start, pos_ - start))),
+                                      std::string(text_.substr(start, pos_ - start)));
         }
         mpz_class value;
         if (value.set_str(std::string(text_.substr(start, pos_ - start)), 10) != 0)
@@ -296,6 +297,14 @@ Json Json::real(mpq_class value) {
     Json json;
     json.kind_ = Kind::Real;
     json.real_ = std::move(value);
+    return json;
+}
+
+Json Json::real_literal(mpq_class value, std::string text) {
+    Json json;
+    json.kind_ = Kind::Real;
+    json.real_ = std::move(value);
+    json.real_literal_ = std::move(text);
     return json;
 }
 
