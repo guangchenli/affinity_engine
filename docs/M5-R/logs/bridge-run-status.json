@@ -1,0 +1,307 @@
+{
+  "cert_mode": "lrat",
+  "external_terminal": "screened",
+  "input_widths": [
+    32,
+    32
+  ],
+  "lean_end_to_end": "audited",
+  "model": "radix8",
+  "output_index": 0,
+  "peel": {
+    "peel_applications": 99,
+    "peel_recovered_identities": 0,
+    "peel_slots": 382
+  },
+  "product_bit": 63,
+  "raw_sha256": "3a17e6ff7cc1210a3b932375a96572f0c9e06b6b630276859a2a24b8351e38c9",
+  "sha256": "3a17e6ff7cc1210a3b932375a96572f0c9e06b6b630276859a2a24b8351e38c9",
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 64,
+    "result_bit": 63,
+    "output_index": 0,
+    "a": {
+      "width": 32,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        },
+        {
+          "kind": "pi",
+          "index": 2
+        },
+        {
+          "kind": "pi",
+          "index": 3
+        },
+        {
+          "kind": "pi",
+          "index": 4
+        },
+        {
+          "kind": "pi",
+          "index": 5
+        },
+        {
+          "kind": "pi",
+          "index": 6
+        },
+        {
+          "kind": "pi",
+          "index": 7
+        },
+        {
+          "kind": "pi",
+          "index": 8
+        },
+        {
+          "kind": "pi",
+          "index": 9
+        },
+        {
+          "kind": "pi",
+          "index": 10
+        },
+        {
+          "kind": "pi",
+          "index": 11
+        },
+        {
+          "kind": "pi",
+          "index": 12
+        },
+        {
+          "kind": "pi",
+          "index": 13
+        },
+        {
+          "kind": "pi",
+          "index": 14
+        },
+        {
+          "kind": "pi",
+          "index": 15
+        },
+        {
+          "kind": "pi",
+          "index": 16
+        },
+        {
+          "kind": "pi",
+          "index": 17
+        },
+        {
+          "kind": "pi",
+          "index": 18
+        },
+        {
+          "kind": "pi",
+          "index": 19
+        },
+        {
+          "kind": "pi",
+          "index": 20
+        },
+        {
+          "kind": "pi",
+          "index": 21
+        },
+        {
+          "kind": "pi",
+          "index": 22
+        },
+        {
+          "kind": "pi",
+          "index": 23
+        },
+        {
+          "kind": "pi",
+          "index": 24
+        },
+        {
+          "kind": "pi",
+          "index": 25
+        },
+        {
+          "kind": "pi",
+          "index": 26
+        },
+        {
+          "kind": "pi",
+          "index": 27
+        },
+        {
+          "kind": "pi",
+          "index": 28
+        },
+        {
+          "kind": "pi",
+          "index": 29
+        },
+        {
+          "kind": "pi",
+          "index": 30
+        },
+        {
+          "kind": "pi",
+          "index": 31
+        }
+      ]
+    },
+    "b": {
+      "width": 32,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 32
+        },
+        {
+          "kind": "pi",
+          "index": 33
+        },
+        {
+          "kind": "pi",
+          "index": 34
+        },
+        {
+          "kind": "pi",
+          "index": 35
+        },
+        {
+          "kind": "pi",
+          "index": 36
+        },
+        {
+          "kind": "pi",
+          "index": 37
+        },
+        {
+          "kind": "pi",
+          "index": 38
+        },
+        {
+          "kind": "pi",
+          "index": 39
+        },
+        {
+          "kind": "pi",
+          "index": 40
+        },
+        {
+          "kind": "pi",
+          "index": 41
+        },
+        {
+          "kind": "pi",
+          "index": 42
+        },
+        {
+          "kind": "pi",
+          "index": 43
+        },
+        {
+          "kind": "pi",
+          "index": 44
+        },
+        {
+          "kind": "pi",
+          "index": 45
+        },
+        {
+          "kind": "pi",
+          "index": 46
+        },
+        {
+          "kind": "pi",
+          "index": 47
+        },
+        {
+          "kind": "pi",
+          "index": 48
+        },
+        {
+          "kind": "pi",
+          "index": 49
+        },
+        {
+          "kind": "pi",
+          "index": 50
+        },
+        {
+          "kind": "pi",
+          "index": 51
+        },
+        {
+          "kind": "pi",
+          "index": 52
+        },
+        {
+          "kind": "pi",
+          "index": 53
+        },
+        {
+          "kind": "pi",
+          "index": 54
+        },
+        {
+          "kind": "pi",
+          "index": 55
+        },
+        {
+          "kind": "pi",
+          "index": 56
+        },
+        {
+          "kind": "pi",
+          "index": 57
+        },
+        {
+          "kind": "pi",
+          "index": 58
+        },
+        {
+          "kind": "pi",
+          "index": 59
+        },
+        {
+          "kind": "pi",
+          "index": 60
+        },
+        {
+          "kind": "pi",
+          "index": 61
+        },
+        {
+          "kind": "pi",
+          "index": 62
+        },
+        {
+          "kind": "pi",
+          "index": 63
+        }
+      ]
+    }
+  },
+  "spec_sha256": "e5be8d6e372f707621494a9dd96cbace2076bc0701e73dd2bf873e769edf4ba6",
+  "spec_version": 1,
+  "steps": {
+    "candidates": 464.755,
+    "edges": 23.611,
+    "edges-final": 12.487,
+    "endpoint": 99.399,
+    "frontier": 2.92,
+    "tail": 0.052,
+    "terminal": 0.114
+  },
+  "audit_theorem": "AffinityEngine.Bit0.End2End.mult",
+  "lean_audit": "/tmp/opencode/m5R/bridge-run/lean-audit/index.json"
+}
