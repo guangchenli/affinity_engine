@@ -115,11 +115,21 @@ Lit Builder::land(Lit x, Lit y) {
 
 Lit Builder::lor(Lit x, Lit y) { return land(x ^ 1u, y ^ 1u) ^ 1u; }
 
-Lit Builder::lxor(Lit x, Lit y) { return lor(land(x, y ^ 1u), land(x ^ 1u, y)); }
+Lit Builder::lxor(Lit x, Lit y) {
+    // Python evaluates ``lor(land(x, y^1), land(x^1, y))`` left to right, so the
+    // first AND gate must be ``land(x, y^1)``; sibling argument evaluation order
+    // is unspecified in C++, so sequence the two gates explicitly.
+    const Lit a = land(x, y ^ 1u);
+    const Lit b = land(x ^ 1u, y);
+    return land(a ^ 1u, b ^ 1u) ^ 1u;
+}
 
 std::pair<Lit, Lit> Builder::full_adder(Lit a, Lit b, Lit carry) {
     const Lit tmp = lxor(a, b);
-    return {lxor(tmp, carry), lor(land(a, b), land(tmp, carry))};
+    const Lit sum = lxor(tmp, carry);
+    const Lit c1 = land(a, b);
+    const Lit c2 = land(tmp, carry);
+    return {sum, land(c1 ^ 1u, c2 ^ 1u) ^ 1u};
 }
 
 std::vector<Lit> Builder::ripple(const std::vector<Pair>& rows) {
@@ -137,9 +147,11 @@ std::vector<Lit> Builder::ripple(const std::vector<Pair>& rows) {
 void Builder::set_gates_with_canon(std::vector<Pair> gates) {
     gates_ = std::move(gates);
     canon_.clear();
+    // Python's ``b.canon = {g: 2*(n+i+1) for i, g in enumerate(gates)}`` maps a
+    // structurally repeated gate to its *last* index, so a later reference
+    // resolves to that literal; ``emplace`` would keep the first.  Match it.
     for (std::size_t index = 0; index < gates_.size(); ++index)
-        canon_.emplace(gates_[index],
-                       2u * (n_ + static_cast<unsigned>(index) + 1));
+        canon_[gates_[index]] = 2u * (n_ + static_cast<unsigned>(index) + 1);
 }
 
 std::string Builder::encode(const std::vector<Lit>& outputs) const {

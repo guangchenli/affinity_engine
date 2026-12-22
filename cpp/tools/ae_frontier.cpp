@@ -1,0 +1,263 @@
+// Thin CLI for the weighted-frontier / row-geometry front end (M5 line F).
+//
+// Consumes the raw AIG plus the frozen candidate-stage artefacts (splice and
+// repair summaries, the affine banks from the in-process extractor) and
+// reconstructs the frontier evidence pack byte for byte:
+//
+//   weighted-frontiers.json, row-aliases.json, augmented.aig, compressors.json,
+//   affine.jsonl, affine-four.jsonl, affine-repair.jsonl, arithmetic-rows.json,
+//   input-spec.json and summary.json.
+//
+// The driver never changes the working directory, never calls exit() for control
+// flow and has no mutable global configuration (M5 P1.3).  The SAT-screened
+// record sets are the *inputs* (M5 P2.1 fixed upstream); the deterministic
+// geometry, weighted frontier, compressor trace and augmented reconstruction are
+// recomputed in C++.
+#include "affinity_engine/detail/aig.hpp"
+#include "affinity_engine/detail/affine.hpp"
+#include "affinity_engine/detail/frontier.hpp"
+#include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/json.hpp"
+#include "affinity_engine/detail/sha256.hpp"
+#include "affinity_engine/detail/spec.hpp"
+
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace ae = affinity_engine::detail;
+namespace aig = affinity_engine::detail::aig;
+namespace aff = affinity_engine::detail::affine;
+namespace fr = affinity_engine::detail::frontier;
+namespace sp = affinity_engine::detail::spec;
+
+namespace {
+
+struct Args {
+    std::string raw;
+    std::string input_spec;
+    std::string splice;
+    std::string repairs;
+    std::string recover;
+    std::string out;
+    long a_width = -1;
+    long b_width = -1;
+    long c_width = -1;
+    long product_bit = -1;
+    long output_index = 0;
+    std::string model = "auto";
+    long rule_budget = 7000;
+    std::string rank = "column";
+};
+
+[[noreturn]] void usage(const std::string& message) {
+    std::cerr << message << '\n'
+              << "usage: ae-frontier RAW.aig --out DIR --splice splice/summary.json\n"
+                 "                   [--input-spec spec.json | --a-width N --b-width N "
+                 "--product-bit N [--c-width N --output-index N]]\n"
+                 "                   [--repairs repairs/summary.json] [--recover affine-recover.jsonl]\n"
+                 "                   [--model auto|simple|radix2|radix4|radix8] "
+                 "[--rule-budget N] [--rank column|...] [--jobs 1] [--cpus 1]\n";
+    std::exit(2);
+}
+
+Args parse_args(int argc, char** argv) {
+    Args args;
+    std::vector<std::string> positional;
+    for (int i = 1; i < argc; ++i) {
+        const std::string flag = argv[i];
+        auto next = [&]() -> std::string {
+            if (i + 1 >= argc) usage("missing value for " + flag);
+            return argv[++i];
+        };
+        if (flag == "--input-spec") args.input_spec = next();
+        else if (flag == "--splice") args.splice = next();
+        else if (flag == "--repairs") args.repairs = next();
+        else if (flag == "--recover") args.recover = next();
+        else if (flag == "--out") args.out = next();
+        else if (flag == "--a-width") args.a_width = std::stol(next());
+        else if (flag == "--b-width") args.b_width = std::stol(next());
+        else if (flag == "--c-width") args.c_width = std::stol(next());
+        else if (flag == "--product-bit") args.product_bit = std::stol(next());
+        else if (flag == "--output-index") args.output_index = std::stol(next());
+        else if (flag == "--model") args.model = next();
+        else if (flag == "--rule-budget") args.rule_budget = std::stol(next());
+        else if (flag == "--rank") args.rank = next();
+        else if (flag == "--jobs" || flag == "--cpus") { (void)next(); }
+        else if (flag.starts_with("--")) usage("unknown flag " + flag);
+        else positional.push_back(flag);
+    }
+    if (positional.size() != 1) usage("expected exactly one RAW.aig path");
+    args.raw = positional[0];
+    if (args.out.empty() || args.splice.empty()) usage("--out and --splice are required");
+    return args;
+}
+
+aig::Aig graph_of(unsigned n, const std::vector<aig::Pair>& gates) {
+    aig::Aig g;
+    g.input_count = n;
+    g.outputs.clear();
+    g.ands = gates;
+    return g;
+}
+
+// Parse a ``{"row":[[lit,coef],...],"leaves":[...]}`` JSONL bank into relations.
+std::vector<aff::Relation> load_rule_file(const std::string& path) {
+    std::vector<aff::Relation> relations;
+    const std::string text = ae::read_file(path);
+    std::string line;
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        std::size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.empty()) continue;
+        const ae::Json object = ae::parse_json(line);
+        aff::Relation relation;
+        for (const ae::Json& pair : object.at("row").as_array())
+            relation.terms[static_cast<int>(pair.as_array()[0].as_int().get_si())] =
+                pair.as_array()[1].as_int();
+        for (const ae::Json& leaf : object.at("leaves").as_array())
+            relation.boundary.push_back(static_cast<aig::Lit>(leaf.as_int().get_si()));
+        relations.push_back(std::move(relation));
+    }
+    return relations;
+}
+
+sp::InputSpec resolve_spec(const Args& args, const ae::Json& splice, unsigned n) {
+    if (!args.input_spec.empty()) return sp::load_input_spec(ae::read_file(args.input_spec));
+    if (splice.has("spec")) return sp::input_spec_from_obj(splice.at("spec"));
+    if (args.a_width > 0 && args.b_width > 0 && args.product_bit >= 0) {
+        if (args.c_width > 0)
+            return sp::mac_unsigned(static_cast<unsigned>(args.a_width),
+                                    static_cast<unsigned>(args.b_width),
+                                    static_cast<unsigned>(args.c_width),
+                                    static_cast<unsigned>(args.product_bit),
+                                    static_cast<unsigned>(args.output_index));
+        return sp::legacy_unsigned(static_cast<unsigned>(args.a_width),
+                                   static_cast<unsigned>(args.b_width),
+                                   static_cast<unsigned>(args.product_bit),
+                                   static_cast<unsigned>(args.output_index));
+    }
+    throw std::runtime_error("pass --input-spec or the width flags (or a splice with a spec)");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const Args args = parse_args(argc, argv);
+        const std::string raw_bytes = ae::read_file(args.raw);
+        const aig::Aig raw = aig::Aig::parse(raw_bytes);
+        const unsigned n = raw.input_count;
+        const ae::Json splice = ae::parse_json(ae::read_file(args.splice), true);
+        const std::string raw_sha = ae::sha256_hex(raw_bytes);
+        if (splice.has("original_sha256") &&
+            splice.at("original_sha256").as_string() != raw_sha)
+            throw std::runtime_error("the splice summary names a different raw AIG");
+
+        const sp::InputSpec spec = resolve_spec(args, splice, n);
+        spec.validate(n);
+        const std::string model =
+            args.model == "auto" && splice.has("model") ? splice.at("model").as_string() : args.model;
+        const bool swap = splice.has("swap_operands") && splice.at("swap_operands").as_bool();
+        const long width = static_cast<long>(spec.result_bit) + 1;
+        const long output_index = static_cast<long>(spec.output_index);
+
+        // 1. The frontier builder holds the raw gates plus their structural canon;
+        //    make_rows / apply_repairs append the reference literals through it.
+        aig::Builder b(n);
+        b.set_gates_with_canon(raw.ands);
+
+        // 2. The certified repairs, built on a separate raw+repair graph so the
+        //    repair bank is mined exactly as run_raw_frontier.py:186-191 does.
+        ae::Json repairs;
+        bool have_repairs = false;
+        std::vector<aig::Pair> repair_gates;
+        if (!args.repairs.empty()) {
+            repairs = ae::parse_json(ae::read_file(args.repairs), true);
+            have_repairs = true;
+            aig::Builder rb(n);
+            rb.set_gates_with_canon(raw.ands);
+            fr::apply_repairs(rb, repairs);
+            repair_gates = rb.gates();
+        }
+
+        // 3. Rule banks: compressor_relations(raw) then compressor_relations(raw+repair),
+        //    then the optional recovered bank (simple model).
+        std::vector<aff::Relation> banks = aff::compressor_relations(raw);
+        const std::size_t base_bank = banks.size();
+        if (have_repairs) {
+            const auto repair_relations = aff::compressor_relations(graph_of(n, repair_gates));
+            banks.insert(banks.end(), repair_relations.begin(), repair_relations.end());
+        }
+        const std::size_t repair_bank = banks.size();
+        if (!args.recover.empty()) {
+            const auto recovered = load_rule_file(args.recover);
+            banks.insert(banks.end(), recovered.begin(), recovered.end());
+        }
+        long recovered_count = static_cast<long>(banks.size()) - static_cast<long>(repair_bank);
+
+        // 4. Peel (produces the compressor trace) and the frontier reconstruction.
+        const ae::Json* repairs_ptr = have_repairs ? &repairs : nullptr;
+        fr::FrontierRecords ft = fr::frontier_tokens(b, splice, repairs_ptr, spec, model, width);
+        const fr::PeelResult peel =
+            fr::run_peel(b, splice, repairs_ptr, spec, model, width, banks, args.rule_budget, args.rank);
+
+        ae::Json model_coverage = ae::Json::object({});
+        if (splice.has("model_coverage")) model_coverage = splice.at("model_coverage");
+        const fr::FrontierBuild build =
+            fr::make_frontier(b, ft, peel, spec, width, output_index, raw.outputs, model_coverage,
+                              raw_sha, model, swap, [&] {
+                                  std::vector<long> rows;
+                                  if (splice.has("math_sign_rows"))
+                                      for (const ae::Json& v : splice.at("math_sign_rows").as_array())
+                                          rows.push_back(v.as_int().get_si());
+                                  return rows;
+                              }(), recovered_count);
+
+        // 5. Affine aggregates: the base banks on the raw graph, and the augmented
+        //    additions (run_search.py:129-143 / run_hybrid.py:94-107).
+        const aig::Aig augmented = graph_of(n, build.augmented_gates);
+        std::vector<aff::Relation> affine = aff::compressor_relations(raw);
+        const auto aug_base = aff::compressor_relations(augmented);
+        affine.insert(affine.end(), aug_base.begin(), aug_base.end());
+        std::vector<aff::Relation> affine_four = aff::four_input_relations(raw);
+        const auto aug_four = aff::four_input_relations(augmented);
+        affine_four.insert(affine_four.end(), aug_four.begin(), aug_four.end());
+        std::vector<aff::Relation> affine_repair;
+        if (have_repairs) affine_repair = aff::compressor_relations(graph_of(n, repair_gates));
+        (void)base_bank;
+
+        // 6. Write the evidence pack.
+        const std::filesystem::path out = args.out;
+        std::filesystem::create_directories(out);
+        ae::write_file(out / "input-spec.json", spec.canonical_json() + "\n");
+        ae::write_file(out / "weighted-frontiers.json", fr::pretty_dump(build.weighted, true) + "\n");
+        ae::write_file(out / "row-aliases.json", fr::pretty_dump(build.row_aliases, true) + "\n");
+        ae::write_file(out / "augmented.aig", build.augmented);
+        ae::write_file(out / "compressors.json", fr::pretty_dump(fr::compressors_document(peel), false) + "\n");
+        ae::write_file(out / "summary.json", fr::pretty_dump(build.summary, true) + "\n");
+        ae::write_file(out / "affine.jsonl", fr::affine_jsonl(affine));
+        ae::write_file(out / "affine-four.jsonl", fr::affine_jsonl(affine_four));
+        ae::write_file(out / "affine-repair.jsonl", fr::affine_jsonl(affine_repair));
+        const ae::Json rows_json = fr::arithmetic_rows(
+            build.augmented_gates, n, spec, swap, [&] {
+                std::vector<long> rows;
+                if (splice.has("math_sign_rows"))
+                    for (const ae::Json& v : splice.at("math_sign_rows").as_array())
+                        rows.push_back(v.as_int().get_si());
+                return rows;
+            }(), model, ae::parse_json(ae::read_file(out / "row-aliases.json")));
+        ae::write_file(out / "arithmetic-rows.json", fr::compact_dump(rows_json));
+
+        std::cout << fr::pretty_dump(build.summary, true) << '\n';
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "ae-frontier: " << error.what() << '\n';
+        return 3;
+    }
+}

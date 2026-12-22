@@ -4,6 +4,9 @@ target_link_libraries(affinity-golden-diff PRIVATE affinity_engine)
 add_executable(affinity-search-golden search_golden.cpp)
 target_link_libraries(affinity-search-golden PRIVATE affinity_engine)
 
+add_executable(affinity-frontier-golden frontier_golden.cpp)
+target_link_libraries(affinity-frontier-golden PRIVATE affinity_engine)
+
 add_executable(affinity-workspace-test workspace_test.cpp)
 target_link_libraries(affinity-workspace-test PRIVATE affinity_engine)
 
@@ -25,6 +28,8 @@ add_test(NAME golden_diff
          COMMAND affinity-golden-diff diff ${AE_GOLDEN_DIR}/python_cpp_diff.json)
 add_test(NAME golden_search
          COMMAND affinity-search-golden ${AE_GOLDEN_DIR}/search_edge.json)
+add_test(NAME golden_frontier
+         COMMAND affinity-frontier-golden ${AE_GOLDEN_DIR}/frontier.json)
 
 add_test(NAME workspace_p5_1
          COMMAND affinity-workspace-test)
