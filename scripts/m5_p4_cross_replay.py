@@ -88,6 +88,11 @@ def lean_path():
 
 def run_reference(case, work):
     run_dir = work / 'reference'
+    # A completed reference may be pre-seeded (for example the audited bridge run
+    # produced for the AE_BRIDGE_RUN gate); reuse it rather than spending the
+    # single-core budget re-running the identical pipeline.
+    if (run_dir / 'lean-audit' / 'index.json').is_file() and (run_dir / 'proof-source').exists():
+        return run_dir.resolve(), True, 'reused completed reference'
     env = {**os.environ, 'AFFINITY_ENGINE_CPUS': '1'}
     proc = subprocess.run([sys.executable, str(REPO / 'search' / 'run_with_lean.py'),
                            str(REPO / case['aig']), *case['args'], '--out', str(run_dir),
@@ -175,13 +180,20 @@ def cpp_generate(case, run_dir, work):
     ms = summary.get('math_sign_rows', [])
     pdirs = list(Path(*prefix.split('.')).parts) if prefix else []
     rows_ref = reference / 'rows' / Path(*pdirs) if pdirs else reference / 'rows'
-    rows_out = out / 'rows' / Path(*pdirs) if pdirs else out / 'rows'
+    # The rows root is always unprefixed; ``row-aliases`` applies the prefix
+    # itself (``emit_row_aliases.py`` writes under ``mp.prefixed_dir(out, P)``),
+    # while ``booth-math`` / ``math-join`` write directly into the already
+    # prefixed directory.  prepare_lean.py passes ``out/'rows'`` to the former
+    # and ``mp.prefixed_dir(out/'rows', P)`` to the latter; mirror that exactly.
+    rows_root = out / 'rows'
+    rows_out = rows_root / Path(*pdirs) if pdirs else rows_root
+    rows_root.mkdir(parents=True, exist_ok=True)
     rows_out.mkdir(parents=True, exist_ok=True)
-    rows_manifest = reference / 'arithmetic-rows.json'
+    rows_manifest = base / 'arithmetic-rows.json'
     aug = evidence / 'frontier' / 'augmented.aig'
     specfile = rows_ref / 'input-spec.json'
     cad = shutil.which('cadical') or 'cadical'
-    subprocess.run([str(ae), 'row-aliases', str(rows_manifest), str(aug), str(rows_out), cad,
+    subprocess.run([str(ae), 'row-aliases', str(rows_manifest), str(aug), str(rows_root), cad,
                     '--base-module', 'FreshRawInput', '--base-field', 'F', *pre],
                    check=True, capture_output=True)
     bm = [str(ae), 'booth-math', str(aug), str(rows_manifest), str(rows_out),
@@ -320,9 +332,11 @@ def main():
             print(f'{name}: DEFERRED ({case["blocked_by"]})')
             continue
         work = a.out / name
-        if work.exists():
+        # Keep a pre-seeded reference (see run_reference); only clear a work dir
+        # that was not explicitly prepared.
+        if work.exists() and not (work / 'reference').is_dir():
             shutil.rmtree(work)
-        work.mkdir(parents=True)
+        work.mkdir(parents=True, exist_ok=True)
         run_dir, ok, err = run_reference(case, work)
         entry['python_search_and_generation'] = bool(ok)
         if ok:

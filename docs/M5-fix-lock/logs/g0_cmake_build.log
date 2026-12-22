@@ -1,0 +1,83 @@
+### cmake configure
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/phil/orca/workspaces/affinity_engine/m5-fix-lock/build
+configure exit=0
+### cmake --build build -j1
+[  2%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/aig.cpp.o
+[  5%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/affine.cpp.o
+[  7%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/bitvec.cpp.o
+[ 10%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/emit.cpp.o
+[ 13%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/emit_math.cpp.o
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp: In function ‘void affinity_engine::detail::emit::emit_row_aliases(const std::filesystem::__cxx11::path&, const std::filesystem::__cxx11::path&, const std::filesystem::__cxx11::path&, const std::string&, const std::string&, const std::string&, const std::string&)’:
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp:217:54: warning: narrowing conversion of ‘root’ from ‘affinity_engine::detail::emit::Lit’ {aka ‘long long int’} to ‘unsigned int’ [-Wnarrowing]
+  217 |         write_file(f / "graph.hex", hexstr(b.encode({root})));
+      |                                                      ^~~~
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp:217:54: warning: narrowing conversion of ‘root’ from ‘affinity_engine::detail::emit::Lit’ {aka ‘long long int’} to ‘unsigned int’ [-Wnarrowing]
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp: In function ‘std::vector<std::pair<long long int, std::vector<long long int> > > affinity_engine::detail::emit::make_rows(affinity_engine::detail::aig::Builder&, const affinity_engine::detail::spec::InputSpec&, bool, const std::vector<long int>&, const std::string&)’:
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp:2078:49: warning: narrowing conversion of ‘x.std::vector<long long int>::operator[](((std::vector<long long int>::size_type)i))’ from ‘__gnu_cxx::__alloc_traits<std::allocator<long long int>, long long int>::value_type’ {aka ‘long long int’} to ‘unsigned int’ [-Wnarrowing]
+ 2078 |         for (long i = 0; i < W; ++i) z.push_back({x[i], x2[i]});
+      |                                      ~~~~~~~~~~~^~~~~~~~~~~~~~~
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/emit_math.cpp:2078:49: warning: narrowing conversion of ‘x2.std::vector<long long int>::operator[](((std::vector<long long int>::size_type)i))’ from ‘__gnu_cxx::__alloc_traits<std::allocator<long long int>, long long int>::value_type’ {aka ‘long long int’} to ‘unsigned int’ [-Wnarrowing]
+[ 15%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/engine.cpp.o
+[ 18%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/io.cpp.o
+[ 21%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/json.cpp.o
+[ 23%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search.cpp.o
+[ 26%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search_edges.cpp.o
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/search_edges.cpp: In function ‘std::string affinity_engine::detail::search::run_solver(const SolverConfig&, const std::filesystem::__cxx11::path&, int, int, long long int)’:
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/search_edges.cpp:116:20: warning: ignoring return value of ‘int system(const char*)’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+  116 |         std::system(("zstd -q --rm " + proof.string()).c_str());
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/cpp/src/search_edges.cpp:127:16: warning: ignoring return value of ‘int system(const char*)’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+  127 |     std::system(("zstd -q --rm " + proof.string()).c_str());
+      |     ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 28%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/run.cpp.o
+[ 31%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/sha256.cpp.o
+[ 34%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/spec.cpp.o
+[ 36%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/workspace.cpp.o
+[ 39%] Linking CXX static library libaffinity_engine.a
+[ 39%] Built target affinity_engine
+[ 42%] Building CXX object cpp/CMakeFiles/affinity-extract.dir/__/search/affine_extract.cpp.o
+[ 44%] Linking CXX executable affinity-extract
+[ 44%] Built target affinity-extract
+[ 47%] Building CXX object cpp/CMakeFiles/affinity-minimal-consumer.dir/examples/minimal_consumer.cpp.o
+[ 50%] Linking CXX executable affinity-minimal-consumer
+[ 50%] Built target affinity-minimal-consumer
+[ 52%] Building CXX object cpp/CMakeFiles/affinity-engine-consumer.dir/examples/engine_consumer.cpp.o
+[ 55%] Linking CXX executable affinity-engine-consumer
+[ 55%] Built target affinity-engine-consumer
+[ 57%] Building CXX object cpp/CMakeFiles/ae-carry.dir/tools/ae_carry.cpp.o
+[ 60%] Linking CXX executable ae-carry
+[ 60%] Built target ae-carry
+[ 63%] Building CXX object cpp/CMakeFiles/ae-emit.dir/tools/ae_emit.cpp.o
+[ 65%] Linking CXX executable ae-emit
+[ 65%] Built target ae-emit
+[ 68%] Building CXX object cpp/tests/CMakeFiles/affinity-golden-diff.dir/golden_diff.cpp.o
+[ 71%] Linking CXX executable affinity-golden-diff
+[ 71%] Built target affinity-golden-diff
+[ 73%] Building CXX object cpp/tests/CMakeFiles/affinity-search-golden.dir/search_golden.cpp.o
+[ 76%] Linking CXX executable affinity-search-golden
+[ 76%] Built target affinity-search-golden
+[ 78%] Building CXX object cpp/tests/CMakeFiles/affinity-workspace-test.dir/workspace_test.cpp.o
+[ 81%] Linking CXX executable affinity-workspace-test
+[ 81%] Built target affinity-workspace-test
+[ 84%] Building CXX object cpp/tests/CMakeFiles/affinity-engine-contract-test.dir/engine_contract_test.cpp.o
+[ 86%] Linking CXX executable affinity-engine-contract-test
+[ 86%] Built target affinity-engine-contract-test
+[ 89%] Building CXX object cpp/tests/CMakeFiles/affinity-g3-consumer-test.dir/g3_consumer_test.cpp.o
+[ 92%] Linking CXX executable affinity-g3-consumer-test
+[ 92%] Built target affinity-g3-consumer-test
+[ 94%] Building CXX object audit/CMakeFiles/ae-audit.dir/src/audit.cpp.o
+[ 97%] Building CXX object audit/CMakeFiles/ae-audit.dir/src/support.cpp.o
+[100%] Linking CXX executable ae-audit
+[100%] Built target ae-audit
+build exit=0

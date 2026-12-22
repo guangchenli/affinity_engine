@@ -1,0 +1,230 @@
+compiling lean-foundation/OriginalAIG.lean
+lean-foundation/OriginalAIG.lean:23:12: warning: This simp argument is unused:
+  odd
+
+Hint: Omit it from the simp argument list.
+  simp [o̵d̵d̵,̵ ̵zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+compiling lean-foundation/BoothArithmetic.lean
+'AffinityEngine.BoothArithmetic.decodeS' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.BoothArithmetic.productColumnsS' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.BoothArithmetic.wordS_extend' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.BoothArithmetic.word_extend' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/CertifiedLRAT.lean
+compiling lean-foundation/IntervalBridge.lean
+'AffinityEngine.IntervalBridge.correctUnit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.IntervalBridge.quotient' depends on axioms: [propext, Quot.sound]
+compiling lean-foundation/Tseitin.lean
+compiling lean-foundation/OrTree.lean
+compiling lean-foundation/FreeCutTruth.lean
+compiling lean-foundation/WeightedTraceGeneric.lean
+lean-foundation/WeightedTraceGeneric.lean:42:28: warning: This simp argument is unused:
+  Nat.add_assoc
+
+Hint: Omit it from the simp argument list.
+  simp [̵t̵o̵t̵a̵l̵,̵i̵h̵[̲t̲o̲t̲a̲l̲,̲ ̲i̲h̲ u h̵t̵,̵N̵a̵t̵.̵a̵d̵d̵_̵a̵s̵s̵o̵c̵,̵N̵a̵t̵.̵a̵d̵d̵_̵l̵e̵f̵t̵_̵c̵o̵m̵m̵]̵h̲t̲,̲ ̲N̲a̲t̲.̲a̲d̲d̲_̲l̲e̲f̲t̲_̲c̲o̲m̲m̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+'AffinityEngine.WeightedTraceGeneric.total_mapIdx_digit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.WeightedTraceGeneric.replaySound' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/LinearTrace.lean
+lean-foundation/LinearTrace.lean:47:12: warning: This simp argument is unused:
+  List.filter_cons
+
+Hint: Omit it from the simp argument list.
+  simp [̵L̵i̵s̵t̵.̵f̵i̵l̵t̵e̵r̵_̵c̵o̵n̵s̵,̵e̵v̵a̵l̵,̵i̵h̵,̵h̵]̵[̲e̲v̲a̲l̲,̲ ̲i̲h̲,̲ ̲h̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/LinearTrace.lean:48:12: warning: This simp argument is unused:
+  List.filter_cons
+
+Hint: Omit it from the simp argument list.
+  simp [̵L̵i̵s̵t̵.̵f̵i̵l̵t̵e̵r̵_̵c̵o̵n̵s̵,̵e̵v̵a̵l̵,̵i̵h̵,̵h̵]̵[̲e̲v̲a̲l̲,̲ ̲i̲h̲,̲ ̲h̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/LinearTrace.lean:153:57: warning: This simp argument is unused:
+  castMul
+
+Hint: Omit it from the simp argument list.
+  simp [̵t̵e̵r̵m̵L̵i̵n̵e̵a̵r̵,̵e̵v̵a̵l̵,̵v̵a̵l̵u̵a̵t̵i̵o̵n̵,̵w̵e̵i̵g̵h̵t̵A̵t̵,̵z̵,̵o̵,̵o̵d̵d̵,̵c̵a̵s̵t̵M̵u̵l̵]̵[̲t̲e̲r̲m̲L̲i̲n̲e̲a̲r̲,̲ ̲e̲v̲a̲l̲,̲ ̲v̲a̲l̲u̲a̲t̲i̲o̲n̲,̲ ̲w̲e̲i̲g̲h̲t̲A̲t̲,̲ ̲z̲,̲ ̲o̲,̲ ̲o̲d̲d̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+'AffinityEngine.LinearTrace.sound' depends on axioms: [propext, Quot.sound]
+'AffinityEngine.LinearTrace.bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/LinearBinding.lean
+'AffinityEngine.LinearBinding.sameTotal' depends on axioms: [propext, Quot.sound]
+'AffinityEngine.LinearBinding.signedCoefficients' depends on axioms: [propext, Quot.sound]
+compiling lean-foundation/ModularWeights.lean
+'AffinityEngine.ModularWeights.totalMod' depends on axioms: [propext, Quot.sound]
+'AffinityEngine.ModularWeights.mod' depends on axioms: [propext, Quot.sound]
+compiling lean-foundation/CarryArithmetic.lean
+compiling lean-foundation/FreshBoothBase.lean
+lean-foundation/FreshBoothBase.lean:93:61: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [choose,a̵,̵ ̲b]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:94:10: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵e̵]̵[̲b̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:96:61: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [̵c̵h̵o̵o̵s̵e̵,̵a̵,̵b̵,̵c̵]̵[̲c̲h̲o̲o̲s̲e̲,̲ ̲b̲,̲ ̲c̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:96:63: warning: This simp argument is unused:
+  b
+
+Hint: Omit it from the simp argument list.
+  simp [̵c̵h̵o̵o̵s̵e̵,̵a̵,̵b̵,̵c̵]̵[̲c̲h̲o̲o̲s̲e̲,̲ ̲a̲,̲ ̲c̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:97:10: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵c̵,̵e̵]̵[̲b̲,̲ ̲c̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:97:12: warning: This simp argument is unused:
+  b
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵c̵,̵e̵]̵[̲a̲,̲ ̲c̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:99:61: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [̵c̵h̵o̵o̵s̵e̵,̵a̵,̵b̵,̵c̵,̵d̵]̵[̲c̲h̲o̲o̲s̲e̲,̲ ̲b̲,̲ ̲c̲,̲ ̲d̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:99:63: warning: This simp argument is unused:
+  b
+
+Hint: Omit it from the simp argument list.
+  simp [̵c̵h̵o̵o̵s̵e̵,̵a̵,̵b̵,̵c̵,̵d̵]̵[̲c̲h̲o̲o̲s̲e̲,̲ ̲a̲,̲ ̲c̲,̲ ̲d̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:99:65: warning: This simp argument is unused:
+  c
+
+Hint: Omit it from the simp argument list.
+  simp [̵c̵h̵o̵o̵s̵e̵,̵a̵,̵b̵,̵c̵,̵d̵]̵[̲c̲h̲o̲o̲s̲e̲,̲ ̲a̲,̲ ̲b̲,̲ ̲d̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:100:10: warning: This simp argument is unused:
+  a
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵c̵,̵d̵,̵e̵]̵[̲b̲,̲ ̲c̲,̲ ̲d̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:100:12: warning: This simp argument is unused:
+  b
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵c̵,̵d̵,̵e̵]̵[̲a̲,̲ ̲c̲,̲ ̲d̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:100:14: warning: This simp argument is unused:
+  c
+
+Hint: Omit it from the simp argument list.
+  simp [̵a̵,̵b̵,̵c̵,̵d̵,̵e̵]̵[̲a̲,̲ ̲b̲,̲ ̲d̲,̲ ̲e̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/FreshBoothBase.lean:130:38: warning: 'ring' tactic does nothing
+
+Note: This linter can be disabled with `set_option linter.unusedTactic false`
+lean-foundation/FreshBoothBase.lean:130:38: warning: this tactic is never executed
+
+Note: This linter can be disabled with `set_option linter.unreachableTactic false`
+compiling lean-foundation/FiniteMux.lean
+lean-foundation/FiniteMux.lean:54:35: warning: This simp argument is unused:
+  A
+
+Hint: Omit it from the simp argument list.
+  simp [A,̵A̵ig.denote_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+compiling lean-foundation/AffineFrontier.lean
+lean-foundation/AffineFrontier.lean:59:35: warning: This simp argument is unused:
+  A
+
+Hint: Omit it from the simp argument list.
+  simp [A,̵ ̵A̵ig.denote_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+'AffinityEngine.AffineFrontier.replaySound' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/FiniteThreshold.lean
+lean-foundation/FiniteThreshold.lean:53:35: warning: This simp argument is unused:
+  A
+
+Hint: Omit it from the simp argument list.
+  simp [A,̵A̵ig.denote_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+compiling lean-foundation/PairCheck.lean
+'AffinityEngine.PairCheck.pairSound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.PairCheck.leafFalse' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/ListAlias.lean
+compiling lean-foundation/AffineCertificate.lean
+lean-foundation/AffineCertificate.lean:55:35: warning: This simp argument is unused:
+  A
+
+Hint: Omit it from the simp argument list.
+  simp [A,̵A̵ig.denote_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/AffineCertificate.lean:248:24: warning: This simp argument is unused:
+  List.getD_cons_zero
+
+Hint: Omit it from the simp argument list.
+  simp [L̵i̵s̵t̵.̵g̵e̵t̵D̵_̵c̵o̵n̵s̵_̵z̵e̵r̵o̵,̵ ̵hval, hpnd]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/AffineCertificate.lean:332:35: warning: This simp argument is unused:
+  A
+
+Hint: Omit it from the simp argument list.
+  simp [A,̵A̵ig.denote_zero]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+compiling lean-foundation/SearchArithmetic.lean
+lean-foundation/SearchArithmetic.lean:22:12: warning: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+'AffinityEngine.SearchArithmetic.quotientAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.SearchArithmetic.bridge' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.SearchArithmetic.correction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'AffinityEngine.SearchArithmetic.exactFromCorrection' depends on axioms: [propext, Quot.sound]
+lean-foundation/SearchArithmetic.lean:172:12: warning: This simp argument is unused:
+  L
+
+Hint: Omit it from the simp argument list.
+  simp [̵L̵,̵U̵,̵E̵]̵[̲U̲,̲ ̲E̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+lean-foundation/SearchArithmetic.lean:172:14: warning: This simp argument is unused:
+  U
+
+Hint: Omit it from the simp argument list.
+  simp [̵L̵,̵U̵,̵E̵]̵[̲L̲,̲ ̲E̲]̲
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+compiling lean-foundation/TseitinLast.lean
+'AffinityEngine.Tseitin.parsedUnsat_root_false_last' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiling lean-foundation/WordAggregation.lean
+'AffinityEngine.WordAggregation.mod_pow_eq_wordOfBits' depends on axioms: [propext, Classical.choice, Quot.sound]
+lean foundation built

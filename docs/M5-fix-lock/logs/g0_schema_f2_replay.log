@@ -1,0 +1,229 @@
+test_arbitrary_precision_coefficients (test_affine_rewrite.AffineLinearGoldenTest.test_arbitrary_precision_coefficients) ... ok
+test_frozen_pairs (test_affine_rewrite.AffineLinearGoldenTest.test_frozen_pairs) ... ok
+test_matches_cpp_add_literal (test_affine_rewrite.AffineLinearGoldenTest.test_matches_cpp_add_literal) ... ok
+test_rule_bank_is_linearised_and_deduplicated (test_affine_rewrite.RewriterBankTest.test_rule_bank_is_linearised_and_deduplicated) ... ok
+test_constants_hanging_inputs_and_non_contiguous_outputs (test_aiger_cnf.AigerRoundtripGoldenTest.test_constants_hanging_inputs_and_non_contiguous_outputs) ... ok
+test_frozen_cases_roundtrip (test_aiger_cnf.AigerRoundtripGoldenTest.test_frozen_cases_roundtrip) ... ok
+test_invalid_header_is_rejected (test_aiger_cnf.AigerRoundtripGoldenTest.test_invalid_header_is_rejected) ... ok
+test_root_and_variable_mapping (test_aiger_cnf.CnfMappingGoldenTest.test_root_and_variable_mapping) ... ok
+test_variable_count_is_independent_of_header (test_aiger_cnf.CnfMappingGoldenTest.test_variable_count_is_independent_of_header) ... ok
+test_assumed_spec_and_status (test_artifacts.ProducerValidatorReplayTest.test_assumed_spec_and_status) ... ok
+test_certified_lean_audit_replay (test_artifacts.ProducerValidatorReplayTest.test_certified_lean_audit_replay) ... ok
+test_certified_signed_mac_replay (test_artifacts.ProducerValidatorReplayTest.test_certified_signed_mac_replay) ... ok
+test_terminal_receipt_reconstructs_root_relation (test_artifacts.ProducerValidatorReplayTest.test_terminal_receipt_reconstructs_root_relation) ... ok
+test_unsigned_search_artifacts (test_artifacts.ProducerValidatorReplayTest.test_unsigned_search_artifacts) ... ok
+test_word_report_and_underlying_specs (test_artifacts.ProducerValidatorReplayTest.test_word_report_and_underlying_specs) ... ok
+test_fixtures_validate_and_are_distinct (test_contract.GoldenSpecTest.test_fixtures_validate_and_are_distinct) ... ok
+test_frozen_legacy_bytes_and_hashes (test_contract.GoldenSpecTest.test_frozen_legacy_bytes_and_hashes) ... ok
+test_legacy_identity_without_spec_is_accepted_once_raw_matches (test_contract.IdentitySemanticsTest.test_legacy_identity_without_spec_is_accepted_once_raw_matches) ... ok
+test_status_rejects_mismatched_spec_hash (test_contract.IdentitySemanticsTest.test_status_rejects_mismatched_spec_hash) ... ok
+test_status_rejects_none_cert_with_audit (test_contract.IdentitySemanticsTest.test_status_rejects_none_cert_with_audit) ... ok
+test_status_semantics_accepts_a_consistent_record (test_contract.IdentitySemanticsTest.test_status_semantics_accepts_a_consistent_record) ... ok
+test_assumed_spec_rejects_contradictory_picks (test_contract.LoaderContractTest.test_assumed_spec_rejects_contradictory_picks) ... ok
+test_assumed_spec_rejects_non_primary_input_pick (test_contract.LoaderContractTest.test_assumed_spec_rejects_non_primary_input_pick) ... ok
+test_canonical_bytes_are_stable (test_contract.LoaderContractTest.test_canonical_bytes_are_stable) ... ok
+test_duplicate_json_keys_are_rejected (test_contract.LoaderContractTest.test_duplicate_json_keys_are_rejected) ... ok
+test_unknown_field_is_rejected (test_contract.LoaderContractTest.test_unknown_field_is_rejected) ... ok
+test_unknown_version_is_rejected (test_contract.LoaderContractTest.test_unknown_version_is_rejected) ... ok
+test_word_spec_full_word_rejects_duplicate_bit (test_contract.LoaderContractTest.test_word_spec_full_word_rejects_duplicate_bit) ... ok
+test_word_spec_requires_canonical_order (test_contract.LoaderContractTest.test_word_spec_requires_canonical_order) ... ok
+test_signed_mac_input_specs_validate (test_contract.M4CorpusContractTest.test_signed_mac_input_specs_validate) ... ok
+test_signed_word_specs_validate (test_contract.M4CorpusContractTest.test_signed_word_specs_validate) ... ok
+test_empty_prefix_reproduces_legacy_names (test_contract.ModuleNamingTest.test_empty_prefix_reproduces_legacy_names) ... ok
+test_prefixed_names (test_contract.ModuleNamingTest.test_prefixed_names) ... ok
+test_boolean_contract_version_is_rejected (test_contract.SchemaSetTest.test_boolean_contract_version_is_rejected) ... ok
+test_contract_index_is_coherent (test_contract.SchemaSetTest.test_contract_index_is_coherent) ... ok
+test_every_schema_is_a_draft_2020_12_document (test_contract.SchemaSetTest.test_every_schema_is_a_draft_2020_12_document) ... ok
+test_spec_versions_are_declared_separately_from_contract_version (test_contract.SchemaSetTest.test_spec_versions_are_declared_separately_from_contract_version) ... ok
+test_unknown_contract_version_is_rejected (test_contract.SchemaSetTest.test_unknown_contract_version_is_rejected) ... ok
+test_positive (test_cpp_audit.AuditTest.test_positive) ... ok
+test_rejects_identity_mismatch (test_cpp_audit.AuditTest.test_rejects_identity_mismatch) ... ok
+test_rejects_sorry (test_cpp_audit.AuditTest.test_rejects_sorry) ... ok
+test_rejects_weakened_proposition (test_cpp_audit.AuditTest.test_rejects_weakened_proposition) ... ok
+test_compiles_and_normalized_axioms_approved (test_cpp_emit.BoothMathAuditTest.test_compiles_and_normalized_axioms_approved) ... ok
+test_modules_match_reference (test_cpp_emit.BoothMathAuditTest.test_modules_match_reference) ... ok
+test_mutated_product_is_rejected (test_cpp_emit.BoothMathAuditTest.test_mutated_product_is_rejected) ... ok
+test_modules_match_reference (test_cpp_emit.CofactorTransferAuditTest.test_modules_match_reference) ... ok
+test_top_compiles_and_axioms_approved (test_cpp_emit.CofactorTransferAuditTest.test_top_compiles_and_axioms_approved) ... ok
+test_whole_tree_matches_reference (test_cpp_emit.CofactorTransferAuditTest.test_whole_tree_matches_reference) ... ok
+test_direct_chain_modules_match_reference (test_cpp_emit.EdgeBoundAuditTest.test_direct_chain_modules_match_reference) ... /tmp/tmpar1o4fp6/cpp-edges/Run_tmpar1o4fp6_run_search_terminal_candidate_0.lean
+/tmp/tmpar1o4fp6/cpp-edges/FreshRawInput.lean
+/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedEdge_tmpar1o4fp6_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedEdge_tmpar1o4fp6_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedEdge_tmpar1o4fp6_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edges/CheckedEdge_tmpar1o4fp6_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmpar1o4fp6/cpp-edges/RawTerminal.lean
+/tmp/tmpar1o4fp6/cpp-edges/WeightedChain.lean
+ok
+test_edge_bound_chain_compiles_and_audits (test_cpp_emit.EdgeBoundAuditTest.test_edge_bound_chain_compiles_and_audits) ... /tmp/tmpar1o4fp6/cpp-edge-audit/Run_tmpar1o4fp6_run_search_terminal_candidate_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/FreshRawInput.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedEdge_tmpar1o4fp6_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedEdge_tmpar1o4fp6_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedEdge_tmpar1o4fp6_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-audit/CheckedEdge_tmpar1o4fp6_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/RawTerminal.lean
+/tmp/tmpar1o4fp6/cpp-edge-audit/WeightedChain.lean
+ok
+test_mutated_bound_is_rejected (test_cpp_emit.EdgeBoundAuditTest.test_mutated_bound_is_rejected) ... /tmp/tmpar1o4fp6/cpp-edge-mutate/Run_tmpar1o4fp6_run_search_terminal_candidate_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/FreshRawInput.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedEdge_tmpar1o4fp6_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedEdge_tmpar1o4fp6_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedEdge_tmpar1o4fp6_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedBound_tmpar1o4fp6_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmpar1o4fp6/cpp-edge-mutate/CheckedEdge_tmpar1o4fp6_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/RawTerminal.lean
+/tmp/tmpar1o4fp6/cpp-edge-mutate/WeightedChain.lean
+ok
+test_emitted_bridge_compiles_against_reference (test_cpp_emit.GuardBridgeAuditTest.test_emitted_bridge_compiles_against_reference) ... skipped 'set AE_BRIDGE_RUN to a completed bridge run'
+test_guard_modules_match_reference (test_cpp_emit.GuardBridgeAuditTest.test_guard_modules_match_reference) ... skipped 'set AE_BRIDGE_RUN to a completed bridge run'
+test_cpp_generated_chain_compiles_and_audits (test_cpp_emit.PipelineAuditTest.test_cpp_generated_chain_compiles_and_audits) ... /tmp/tmpahpub5xc/cpp-audit/Run_tmpahpub5xc_run_search_terminal_candidate_0.lean
+/tmp/tmpahpub5xc/cpp-audit/FreshRawInput.lean
+/tmp/tmpahpub5xc/cpp-audit/RawTerminal.lean
+/tmp/tmpahpub5xc/cpp-audit/WeightedChain.lean
+ok
+test_cpp_modules_match_reference (test_cpp_emit.PipelineAuditTest.test_cpp_modules_match_reference) ... /tmp/tmpahpub5xc/cpp-out/Run_tmpahpub5xc_run_search_terminal_candidate_0.lean
+/tmp/tmpahpub5xc/cpp-out/FreshRawInput.lean
+/tmp/tmpahpub5xc/cpp-out/RawTerminal.lean
+/tmp/tmpahpub5xc/cpp-out/WeightedChain.lean
+ok
+test_mutated_frontier_is_rejected (test_cpp_emit.PipelineAuditTest.test_mutated_frontier_is_rejected) ... /tmp/tmpahpub5xc/cpp-mutate/Run_tmpahpub5xc_run_search_terminal_candidate_0.lean
+/tmp/tmpahpub5xc/cpp-mutate/FreshRawInput.lean
+/tmp/tmpahpub5xc/cpp-mutate/RawTerminal.lean
+/tmp/tmpahpub5xc/cpp-mutate/WeightedChain.lean
+ok
+test_tree_compiles_and_end2end_axioms_approved (test_cpp_emit.PrepareLeanAuditTest.test_tree_compiles_and_end2end_axioms_approved) ... ok
+test_tree_matches_reference (test_cpp_emit.PrepareLeanAuditTest.test_tree_matches_reference) ... ok
+test_read_route_accepts_a_chain (test_cpp_emit.RouteRecoveryTest.test_read_route_accepts_a_chain) ... ok
+test_read_route_rejects_a_broken_chain (test_cpp_emit.RouteRecoveryTest.test_read_route_rejects_a_broken_chain) ... ok
+test_leaf_name_matches_reference (test_cpp_emit.ScreenDifferentialTest.test_leaf_name_matches_reference) ... ok
+test_tampered_hint_rejected_by_both (test_cpp_emit.ScreenDifferentialTest.test_tampered_hint_rejected_by_both) ... ok
+test_truncated_proof_rejected_by_both (test_cpp_emit.ScreenDifferentialTest.test_truncated_proof_rejected_by_both) ... ok
+test_valid_proof_accepted_by_both (test_cpp_emit.ScreenDifferentialTest.test_valid_proof_accepted_by_both) ... ok
+test_emitted_leaf_axioms_are_approved (test_cpp_emit.ScreenedLratAuditTest.test_emitted_leaf_axioms_are_approved) ... ok
+test_emitted_leaf_is_identical_to_reference (test_cpp_emit.ScreenedLratAuditTest.test_emitted_leaf_is_identical_to_reference) ... ok
+test_wrong_root_is_rejected_by_the_kernel (test_cpp_emit.ScreenedLratAuditTest.test_wrong_root_is_rejected_by_the_kernel) ... ok
+test_prove_and_reference (test_cpp_engine_p5.EngineEndToEndTest.test_prove_and_reference) ... ok
+test_repeated_search_is_rejected (test_cpp_engine_p5.EngineFaultMatrixTest.test_repeated_search_is_rejected) ... ok
+test_timeout_leaves_no_success_marker (test_cpp_engine_p5.EngineFaultMatrixTest.test_timeout_leaves_no_success_marker) ... ok
+test_affine_golden (test_cpp_golden.CppGoldenDiffTest.test_affine_golden) ... ok
+test_aiger_golden (test_cpp_golden.CppGoldenDiffTest.test_aiger_golden) ... ok
+test_python_cpp_diff (test_cpp_golden.CppGoldenDiffTest.test_python_cpp_diff) ... ok
+test_spec_golden (test_cpp_golden.CppGoldenDiffTest.test_spec_golden) ... ok
+test_oracle_is_current (test_cpp_search_golden.CppSearchGoldenTest.test_oracle_is_current) ... ok
+test_search_golden (test_cpp_search_golden.CppSearchGoldenTest.test_search_golden) ... ok
+test_conjunction_manifest_binds_the_aggregate_theorem (test_f2_bindings.AggregateAuditTheoremBindingTest.test_conjunction_manifest_binds_the_aggregate_theorem) ... ok
+test_out_of_order_picks_rejected (test_f2_bindings.AssumedSpecOrderTest.test_out_of_order_picks_rejected) ... ok
+test_audited_index_requires_theorem_and_axiom_record (test_f2_bindings.AuditIndexBindingTest.test_audited_index_requires_theorem_and_axiom_record) ... ok
+test_consistent_index_is_accepted (test_f2_bindings.AuditIndexBindingTest.test_consistent_index_is_accepted) ... ok
+test_empty_native_provenance_map_with_a_stub_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_empty_native_provenance_map_with_a_stub_is_rejected) ... ok
+test_missing_policy_record_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_missing_policy_record_is_rejected) ... ok
+test_native_decide_stub_and_sorryax (test_f2_bindings.AuditIndexBindingTest.test_native_decide_stub_and_sorryax) ... ok
+test_native_provenance_fail_verdict_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_native_provenance_fail_verdict_is_rejected) ... ok
+test_native_provenance_requirement_cannot_be_flipped_with_approved_hash (test_f2_bindings.AuditIndexBindingTest.test_native_provenance_requirement_cannot_be_flipped_with_approved_hash) ... ok
+test_padded_native_provenance_key_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_padded_native_provenance_key_is_rejected) ... ok
+test_padded_native_stub_name_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_padded_native_stub_name_is_rejected) ... ok
+test_policy_boundary_field_mismatch_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_policy_boundary_field_mismatch_is_rejected) ... ok
+test_policy_version_bool_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_policy_version_bool_is_rejected) ... ok
+test_provenance_requirement_integer_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_provenance_requirement_integer_is_rejected) ... ok
+test_reject_all_other_false_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_reject_all_other_false_is_rejected) ... ok
+test_replaced_policy_sha256_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_replaced_policy_sha256_is_rejected) ... ok
+test_theorem_bound_to_manifest (test_f2_bindings.AuditIndexBindingTest.test_theorem_bound_to_manifest) ... ok
+test_unapproved_axiom_is_rejected (test_f2_bindings.AuditIndexBindingTest.test_unapproved_axiom_is_rejected) ... ok
+test_all_spec_fields_removed_does_not_select_legacy (test_f2_bindings.ConditionalResumeIdentityTest.test_all_spec_fields_removed_does_not_select_legacy) ... ok
+test_embedded_signedness_flip_with_retained_hash_is_refused (test_f2_bindings.ConditionalResumeIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_refused) ... ok
+test_genuine_certified_conditional_resume_is_audited (test_f2_bindings.ConditionalResumeIdentityTest.test_genuine_certified_conditional_resume_is_audited) ... FAIL
+test_genuine_cofactor_identity_passes_the_gate (test_f2_bindings.ConditionalResumeIdentityTest.test_genuine_cofactor_identity_passes_the_gate) ... ok
+test_identity_fields_removed_with_embedded_spec_is_refused (test_f2_bindings.ConditionalResumeIdentityTest.test_identity_fields_removed_with_embedded_spec_is_refused) ... ok
+test_raw_sha256_removed_does_not_fall_back_to_sha256 (test_f2_bindings.ConditionalResumeIdentityTest.test_raw_sha256_removed_does_not_fall_back_to_sha256) ... ok
+test_zeroed_cofactor_identity_is_refused (test_f2_bindings.ConditionalResumeIdentityTest.test_zeroed_cofactor_identity_is_refused) ... ok
+test_legacy_unknown_spec_version_is_rejected (test_f2_bindings.FrontierLegacyBindingTest.test_legacy_unknown_spec_version_is_rejected) ... ok
+test_hand_written_axiom_fails_the_audit (test_f2_bindings.LeanAxiomPolicyTest.test_hand_written_axiom_fails_the_audit) ... ok
+test_native_decide_stub_is_approved_and_recorded (test_f2_bindings.LeanAxiomPolicyTest.test_native_decide_stub_is_approved_and_recorded) ... ok
+test_consistent_manifest_is_accepted (test_f2_bindings.ManifestBindingTest.test_consistent_manifest_is_accepted) ... ok
+test_partial_identity_is_rejected (test_f2_bindings.ManifestBindingTest.test_partial_identity_is_rejected) ... ok
+test_sibling_status_cross_check (test_f2_bindings.ManifestBindingTest.test_sibling_status_cross_check) ... ok
+test_spec_hash_is_recomputed (test_f2_bindings.ManifestBindingTest.test_spec_hash_is_recomputed) ... ok
+test_standalone_zero_identity_is_rejected (test_f2_bindings.ManifestBindingTest.test_standalone_zero_identity_is_rejected) ... ok
+test_theorem_must_match_entry_namespace (test_f2_bindings.ManifestBindingTest.test_theorem_must_match_entry_namespace) ... ok
+test_unknown_spec_version_is_rejected (test_f2_bindings.ManifestBindingTest.test_unknown_spec_version_is_rejected) ... ok
+test_embedded_spec_must_agree_with_referenced (test_f2_bindings.ManifestIdentityRequiredTest.test_embedded_spec_must_agree_with_referenced) ... ok
+test_identity_cannot_be_deleted_field_by_field_or_wholly (test_f2_bindings.ManifestIdentityRequiredTest.test_identity_cannot_be_deleted_field_by_field_or_wholly) ... ok
+test_embedded_bool_spec_version_is_rejected (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_bool_spec_version_is_rejected) ... ok
+test_embedded_float_spec_version_is_rejected (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_float_spec_version_is_rejected) ... ok
+test_embedded_signedness_flip_with_retained_hash_is_rejected (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_rejected) ... ok
+test_embedded_string_signedness_is_rejected (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_string_signedness_is_rejected) ... ok
+test_genuine_embedded_spec_is_accepted (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_genuine_embedded_spec_is_accepted) ... ok
+test_identity_fields_removed_with_embedded_spec_is_rejected (test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_identity_fields_removed_with_embedded_spec_is_rejected) ... ok
+test_complete_requires_every_geometry_row (test_f2_bindings.RowAliasesGeometryTest.test_complete_requires_every_geometry_row) ... ok
+test_empty_row_set_with_required_rows_is_rejected (test_f2_bindings.RowAliasesGeometryTest.test_empty_row_set_with_required_rows_is_rejected) ... ok
+test_literal_reference_sign_is_accepted (test_f2_bindings.RowAliasesGeometryTest.test_literal_reference_sign_is_accepted) ... ok
+test_low_bit_one_row_sparse_subset_is_accepted (test_f2_bindings.RowAliasesGeometryTest.test_low_bit_one_row_sparse_subset_is_accepted) ... ok
+test_out_of_geometry_row_is_rejected_for_every_model (test_f2_bindings.RowAliasesGeometryTest.test_out_of_geometry_row_is_rejected_for_every_model) ... ok
+test_out_of_graph_sign_literal_is_rejected (test_f2_bindings.RowAliasesGeometryTest.test_out_of_graph_sign_literal_is_rejected) ... ok
+test_sparse_subset_missing_a_required_row_is_rejected (test_f2_bindings.RowAliasesGeometryTest.test_sparse_subset_missing_a_required_row_is_rejected) ... ok
+test_sparse_subset_with_all_required_rows_is_accepted (test_f2_bindings.RowAliasesGeometryTest.test_sparse_subset_with_all_required_rows_is_accepted) ... ok
+test_unsorted_or_duplicate_rows_are_rejected (test_f2_bindings.RowAliasesGeometryTest.test_unsorted_or_duplicate_rows_are_rejected) ... ok
+test_consistent_status_is_accepted (test_f2_bindings.StatusBindingTest.test_consistent_status_is_accepted) ... ok
+test_incomplete_identity_is_rejected (test_f2_bindings.StatusBindingTest.test_incomplete_identity_is_rejected) ... ok
+test_minimal_audit_example_is_rejected (test_f2_bindings.StatusBindingTest.test_minimal_audit_example_is_rejected) ... ok
+test_scenario_b_assumption_hash_is_recomputed (test_f2_bindings.StatusBindingTest.test_scenario_b_assumption_hash_is_recomputed) ... ok
+test_scenario_b_cofactor_must_be_assumption_derived (test_f2_bindings.StatusBindingTest.test_scenario_b_cofactor_must_be_assumption_derived) ... ok
+test_scenario_b_cofactor_spec_version_bool_is_rejected (test_f2_bindings.StatusBindingTest.test_scenario_b_cofactor_spec_version_bool_is_rejected) ... ok
+test_status_output_index_must_match_the_spec (test_f2_bindings.StatusBindingTest.test_status_output_index_must_match_the_spec) ... ok
+test_unknown_spec_version_is_rejected (test_f2_bindings.StatusBindingTest.test_unknown_spec_version_is_rejected) ... ok
+test_embedded_unsigned_hiding_behind_signed_reference_is_rejected (test_f2_bindings.StatusEmbeddedSpecTest.test_embedded_unsigned_hiding_behind_signed_reference_is_rejected) ... ok
+test_matching_embedded_spec_is_accepted (test_f2_bindings.StatusEmbeddedSpecTest.test_matching_embedded_spec_is_accepted) ... ok
+test_assumption_hash_tamper_rejected (test_f2_bindings.TransferBindingTest.test_assumption_hash_tamper_rejected) ... ok
+test_consistent_transfer_is_accepted (test_f2_bindings.TransferBindingTest.test_consistent_transfer_is_accepted) ... ok
+test_good_lits_must_match_assumption (test_f2_bindings.TransferBindingTest.test_good_lits_must_match_assumption) ... ok
+test_unknown_spec_version_rejected (test_f2_bindings.TransferBindingTest.test_unknown_spec_version_rejected) ... ok
+test_forged_chain_is_rejected (test_f2_bindings.TransferGoodChainTest.test_forged_chain_is_rejected) ... ok
+test_graph_output_must_be_the_claimed_root (test_f2_bindings.TransferGoodChainTest.test_graph_output_must_be_the_claimed_root) ... ok
+test_producer_reversed_chain_is_accepted (test_f2_bindings.TransferGoodChainTest.test_producer_reversed_chain_is_accepted) ... ok
+test_aggregate_accepts_consistent (test_f2_bindings.WordMappingTest.test_aggregate_accepts_consistent) ... ok
+test_aggregate_embedded_spec_must_match (test_f2_bindings.WordMappingTest.test_aggregate_embedded_spec_must_match) ... ok
+test_aggregate_output_index_and_theorem_rejected (test_f2_bindings.WordMappingTest.test_aggregate_output_index_and_theorem_rejected) ... ok
+test_aggregate_per_bit_identity_is_required (test_f2_bindings.WordMappingTest.test_aggregate_per_bit_identity_is_required) ... ok
+test_duplicate_bit_rejected (test_f2_bindings.WordMappingTest.test_duplicate_bit_rejected) ... ok
+test_report_accepts_bijection (test_f2_bindings.WordMappingTest.test_report_accepts_bijection) ... ok
+test_unknown_word_version (test_f2_bindings.WordMappingTest.test_unknown_word_version) ... ok
+test_divergent_items_actually_diverge (test_python_cpp_diff.PythonCppDiffTest.test_divergent_items_actually_diverge) ... ok
+test_every_diff_has_a_topics_and_note (test_python_cpp_diff.PythonCppDiffTest.test_every_diff_has_a_topics_and_note) ... ok
+test_must_agree_items_pin_equality (test_python_cpp_diff.PythonCppDiffTest.test_must_agree_items_pin_equality) ... ok
+test_python_expectations_are_frozen (test_python_cpp_diff.PythonCppDiffTest.test_python_expectations_are_frozen) ... ok
+test_proof_for_satisfiable_instance_is_rejected (test_rup_lrat.RupLratTest.test_proof_for_satisfiable_instance_is_rejected) ... ok
+test_tampered_hint_is_rejected (test_rup_lrat.RupLratTest.test_tampered_hint_is_rejected) ... ok
+test_truncated_proof_is_rejected (test_rup_lrat.RupLratTest.test_truncated_proof_is_rejected) ... ok
+test_valid_unsat_proof_is_accepted (test_rup_lrat.RupLratTest.test_valid_unsat_proof_is_accepted) ... ok
+
+======================================================================
+FAIL: test_genuine_certified_conditional_resume_is_audited (test_f2_bindings.ConditionalResumeIdentityTest.test_genuine_certified_conditional_resume_is_audited)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/phil/orca/workspaces/affinity_engine/m5-fix-lock/tests/schema/test_f2_bindings.py", line 910, in test_genuine_certified_conditional_resume_is_audited
+    self.assertEqual(resumed.returncode, 0, resumed.stdout[-2000:] + resumed.stderr[-2000:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0 : usage: run_with_lean.py [-h] [--solver SOLVER]
+                        [--affine-extractor AFFINE_EXTRACTOR] [--lean LEAN]
+                        [--lean-path LEAN_PATH] --out OUT [--a-width A_WIDTH]
+                        [--b-width B_WIDTH] [--c-width C_WIDTH]
+                        [--input-spec INPUT_SPEC] [--fixed OP:BIT=VAL]
+                        [--assume OP:BIT=VAL] [--signed-a] [--signed-b]
+                        [--signed-c] [--layout {keep,compact}]
+                        [--product-bit N] [--output-index OUTPUT_INDEX]
+                        [--jobs JOBS] [--cpus CPUS]
+                        [--solver-seconds SOLVER_SECONDS]
+                        [--conflicts CONFLICTS]
+                        [--refine-attempts REFINE_ATTEMPTS]
+                        [--recovery-rounds RECOVERY_ROUNDS]
+                        [--model {auto,radix8,radix4,radix2,simple}]
+                        [--lean-seconds LEAN_SECONDS]
+                        [--lean-memory-mib LEAN_MEMORY_MIB] [--resume-lean]
+                        [--no-cert] [--module-prefix P]
+                        raw
+run_with_lean.py: error: build the bundled toolchain first: (cd /home/phil/orca/workspaces/affinity_engine/m5-fix-lock/toolchain && lake build), or set PAC_SAT_LEAN_DIR
+
+
+----------------------------------------------------------------------
+Ran 160 tests in 1095.167s
+
+FAILED (failures=1, skipped=2)

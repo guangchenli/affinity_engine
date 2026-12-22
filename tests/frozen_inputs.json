@@ -904,8 +904,8 @@
     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
   },
   "source": {
-    "branch": "guangchenli/m5-p6",
-    "source_sha": "39ba356e965922ee274a31634dfdd309afd6a123"
+    "branch": "guangchenli/m5-fix-lock",
+    "source_sha": "95630f2936b95ffda2d2cd3e139675d0c3fc0f11"
   },
   "toolchain": {
     "cadical": {
