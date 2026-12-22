@@ -33,6 +33,15 @@ struct CarrySearchInputs {
     long long conflicts{5000000};
     int max_window{13};
     int beam{16};
+    int jobs{1};  // cap on predecessor options per target (carry_edges --jobs)
+    bool allow_relaxed_window{false};
+    // Endpoint refinement (carry_refine.py) and the recovery rounds that follow
+    // a stalled terminal check (carry_recovery.py).
+    bool refine{false};
+    int refine_attempts{5};
+    int refine_samples{65536};
+    bool prefer_short_chain{false};
+    std::vector<int> exclude_cuts{};  // target cuts deferred to refine/terminal
     bool no_cert{false};
 };
 

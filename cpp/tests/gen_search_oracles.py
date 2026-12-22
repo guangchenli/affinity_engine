@@ -16,7 +16,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'search'))
 
-from carry_edges import Carry, Rewriter, bounds, delta, lin_offset, linear  # noqa: E402
+from carry_edges import (  # noqa: E402
+    Carry, Rewriter, bounds, carry_groups, delta, lin_offset, linear)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'search'))
+from carry_refine import cubes, implied, substitute  # noqa: E402
+from carry_edges import conjunction_leaves  # noqa: E402
+from carry_samples import sampled  # noqa: E402
+from carry_recovery import probe_cuts, relax_exact_candidates  # noqa: E402
 
 
 def row_to_pairs(row):
@@ -217,6 +224,97 @@ def main():
                   'p': q['p'], 'q': q['q'], 'orig_po': q['orig_po'], 'cof_po': q['cof_po'],
                   'good_lits': q['good_lits'], 'good_chain': [list(c) for c in q['good_chain']]},
     }
+
+    # ---- carry_refine: conjunction_leaves / implied / substitute -----------
+    from aigio import Builder  # noqa: E402
+    b = Builder(4)
+    g01 = b.land(2, 4)
+    g12 = b.land(4, 6)
+    g23 = b.lor(6, g01)         # a propagated carry-ish signal
+    top = b.land(g12, g23)
+    gates = [list(pair) for pair in b.gates]
+    cut_leaves = []
+    for literal in (top, top ^ 1, g23, g23 ^ 1):
+        for limit in (2, 8, 200):
+            cut_leaves.append({
+                'n': 4, 'gates': gates, 'literal': literal, 'limit': limit,
+                'leaves': list(conjunction_leaves(4, [tuple(x) for x in gates], literal, limit)),
+            })
+    implied_cases = []
+    for literal in (top, g23, g01):
+        values, reasons, conflict = implied([tuple(x) for x in gates], 4, literal)
+        implied_cases.append({
+            'n': 4, 'gates': gates, 'literal': literal,
+            'values': {str(k): int(v) for k, v in sorted(values.items())},
+            'trail': [int(v) for v, _ in reasons], 'conflict': bool(conflict),
+        })
+    substitute_cases = []
+    for known in ({g01 // 2: 0}, {g01 // 2: 1, g23 // 2: 1}, {}, {g12 // 2: 0, g01 // 2: 1}):
+        a = {g01: 2, g23: -3, 6: 1, -1: 5}
+        new, uses = substitute(a, known)
+        substitute_cases.append({
+            'row': sorted((int(k), int(v)) for k, v in a.items()),
+            'known': {str(k): int(v) for k, v in known.items()},
+            'result': sorted((int(k), int(v)) for k, v in new.items()),
+            'uses': [[int(l), int(v)] for l, v in uses],
+        })
+
+    # ---- carry_refine: cubes (fixed signatures, decoupled from the RNG) ----
+    sample_builder = Builder(3)
+    n0 = sample_builder.land(2, 4)
+    n1 = sample_builder.land(4, 6)
+    n2 = sample_builder.land(n0, 6)
+    n3 = sample_builder.lor(n1, n2)
+    sgates = [list(pair) for pair in sample_builder.gates]
+    size = 64
+    signatures, mask, *_ = sampled(3, [tuple(x) for x in sgates], [], 0, size)
+    sig_hex = [int(s).to_bytes((size + 7) // 8, 'little').hex() for s in signatures]
+    full = (1 << size) - 1
+    wanted = int(signatures[7])           # node 7 is one; its own signature separates it
+    wrong = full ^ wanted                 # node 7 is zero
+    nodes = [4, 5, 6, 7]  # the gate nodes actually present (n=3, 4 gates)
+    cube_cases = [{
+        'n': 3, 'gates': sgates, 'size': size, 'mask': int(mask).to_bytes((size + 7) // 8, 'little').hex(),
+        'signatures': sig_hex,
+        'wanted': wanted.to_bytes((size + 7) // 8, 'little').hex(),
+        'wrong': wrong.to_bytes((size + 7) // 8, 'little').hex(),
+        'nodes': nodes, 'beam': 8,
+        'expected': [list(q) for q in cubes(signatures, (1 << size) - 1, 3,
+                                            [tuple(x) for x in sgates], wanted, wrong, nodes, 8)],
+    }]
+
+    doc['cut_leaves'] = cut_leaves
+    doc['implied'] = implied_cases
+    doc['substitute'] = substitute_cases
+    doc['cubes'] = cube_cases
+
+    # ---- carry_recovery: probe_cuts / relax_exact_candidates ---------------
+    probe = []
+    for cuts, target, probed in [([10, 14], 63, set()), ([10], 12, set()),
+                                 ([29], 63, {40, 48}), ([29, 36], 63, {12})]:
+        probe.append({
+            'states': cuts, 'target': target, 'probed': sorted(probed),
+            'expected': probe_cuts([{'cut': k} for k in cuts], target, set(probed)),
+        })
+    doc['probe_cuts'] = probe
+
+    relax_builder = Builder(3)
+    relax_shallow = relax_builder.land(2, 4)
+    relax_deep = relax_builder.land(relax_shallow, 6)
+    relax_gates = [list(pair) for pair in relax_builder.gates]
+    import tempfile
+    relax_cases = []
+    with tempfile.TemporaryDirectory() as folder:
+        relax_raw = Path(folder) / 'relax_input.aig'
+        relax_raw.write_bytes(relax_builder.encode([relax_deep]))
+        for coefficient in (-1, 1):
+            exact = [dict(cut=24, offset=3, terms=[[relax_shallow, -1], [relax_deep, coefficient]])]
+            states = [dict(cut=8)]
+            relax_cases.append({
+                'n': 3, 'gates': relax_gates, 'exact': exact, 'states': [8],
+                'expected': relax_exact_candidates(relax_raw, exact, states),
+            })
+    doc['relax'] = relax_cases
 
     out.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
     print(f'wrote {out}')

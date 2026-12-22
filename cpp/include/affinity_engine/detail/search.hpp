@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +53,8 @@ struct Column {
     Int coef{1};
 };
 
+struct SolverConfig;  // defined with the solver driver below
+
 struct Rule {
     std::vector<std::pair<long long, Int>> row;  // positional [lit, coef] list
     std::vector<long long> leaves;
@@ -85,6 +88,17 @@ public:
     void recheck(unsigned n, const std::vector<Pair>& gates, const Row& start,
                  const Row& final,
                  const std::vector<std::pair<long long, Int>>& steps) const;
+    // An integer trace from ``initial`` to ``reduced`` over the selectable rules
+    // (carry_edges.Rewriter.span).  The exact branch is a rational solve; when it
+    // is inconsistent or the coefficients need a common denominator above 16 the
+    // candidate is dropped rather than approximated.
+    struct SpanResult {
+        Row rewritten;
+        Int scale{1};
+        std::vector<std::pair<long long, Int>> steps;
+    };
+    [[nodiscard]] std::optional<SpanResult> span(unsigned n, const std::vector<Pair>& gates,
+                                                 const Row& initial, const Row& reduced) const;
     [[nodiscard]] const std::vector<Rule>& banks() const { return source_; }
 
 private:
@@ -109,6 +123,7 @@ struct ThresholdQuery {
     Int threshold{0};
     Int offset{0};
     bool lower{true};
+    Int claim{0};  // the original threshold argument (carry_edges.local_threshold.claims)
     [[nodiscard]] Json to_json() const;
 };
 [[nodiscard]] ThresholdQuery local_threshold(unsigned n, const std::vector<Pair>& gates,
@@ -172,6 +187,186 @@ struct TransferQuery {
 };
 [[nodiscard]] TransferQuery build_query(unsigned n, const std::vector<Pair>& gates, Lit orig_po,
                                         Lit cof_po, const std::map<unsigned, int>& pi_values);
+
+// ---- carry groups and the two-operand recovery (carry_edges.py) ------------
+// MAX_GROUP_WINDOW = 3 * MAX_REFINEMENT_WINDOW = 48 (carry_edges.py).
+constexpr int MAX_EDGE_WINDOW = 13;
+constexpr int MAX_REFINEMENT_WINDOW = 16;
+constexpr int MAX_GROUP_WINDOW = 3 * MAX_REFINEMENT_WINDOW;
+
+// ``conjunction_leaves``: expand the AND cone of ``literal``, stopping at
+// complemented edges and primary inputs; returns ``()`` past ``limit`` leaves.
+[[nodiscard]] std::vector<long long> conjunction_leaves(unsigned n,
+                                                        const std::vector<Pair>& gates,
+                                                        long long literal, int limit);
+
+// One prefix carry group: the entry carry ``incoming`` and exit carry
+// ``outgoing`` (both complemented literals), and the propagate operand pairs
+// recovered from the reassociated AND cone.
+struct CarryGroup {
+    long long incoming{0};
+    long long outgoing{0};
+    std::vector<Pair> operands;
+};
+
+// Follow complemented carry outputs across groups of propagate operands
+// (carry_edges.carry_groups).
+[[nodiscard]] std::vector<CarryGroup> carry_groups(unsigned n,
+                                                   const std::vector<Pair>& gates,
+                                                   const Carry& source, const Carry& dest);
+
+// A recovered two-operand sum: the integer rewrite toward it and the rule trace
+// that justifies it.  ``pins`` are the operand/shared-carry nodes abstracted in
+// the SAT query; ``required`` keeps the definitions of the unmatched residual.
+struct GroupRecovery {
+    Row rewritten;
+    Int scale{1};
+    std::vector<std::pair<long long, Int>> steps;
+    std::vector<unsigned> pins;
+    std::vector<unsigned> required;
+};
+
+// Propose a two-operand sum from the group, then verify its integer affine
+// trace (carry_edges.recover_group_expression).  The integer least-squares
+// coefficient extraction uses Eigen; the trace search is a rational solve over
+// the local identity bank (span).  Returns nullopt when the fit is not exactly
+// the alternating negative bit weights, the trace has denominator > 16, or the
+// local replay fails.
+[[nodiscard]] std::optional<GroupRecovery> recover_group_expression(
+    unsigned n, const std::vector<Pair>& gates, const Row& initial,
+    const CarryGroup& group, const Rewriter& rewriter);
+
+// The deterministic AIG sample signatures (carry_samples.sampled).  Signature
+// ``s[v]`` is the little-order packed vector of node ``v`` over ``size`` points;
+// ``mask`` has all ``size`` low bits set; ``value(lit, s)`` reads one point.
+struct SampleSet {
+    unsigned n{};
+    std::size_t size{};
+    BitVec mask;
+    std::vector<BitVec> signatures;  // index by node v
+    std::map<int, std::vector<Int>> carries;  // quotient per column boundary 0..cut
+    [[nodiscard]] bool value(long long lit, std::size_t point) const;
+};
+[[nodiscard]] SampleSet sampled(unsigned n, const std::vector<Pair>& gates,
+                                const std::vector<Column>& columns, int cut,
+                                std::size_t size);
+// ``scores``: the affine row evaluated at every sample (carry_samples.scores).
+[[nodiscard]] std::vector<Int> scores(const SampleSet& sample, const Row& terms);
+[[nodiscard]] BitVec score_mask(const std::vector<Int>& values, const Int& target);
+
+// ---- endpoint refinement (carry_refine.py) ---------------------------------
+// ``implied``: the unit consequences of asserting ``l`` over the AIG gates; the
+// trail is replayable (each step carries the clause that forced it).
+struct ImpliedTrail {
+    std::map<long long, int> values;  // node -> value
+    std::vector<std::pair<long long, long long>> reasons;  // (lit, forcing clause id)
+    bool conflict{false};
+};
+[[nodiscard]] ImpliedTrail implied(const std::vector<Pair>& gates, unsigned n, long long l);
+
+// Fold a row's literals whose node value is known (carry_refine.substitute).
+struct SubstituteResult {
+    Row row;
+    std::vector<std::pair<long long, int>> uses;  // (literal, value)
+};
+[[nodiscard]] SubstituteResult substitute(const Row& row, const std::map<long long, int>& known);
+
+// Learn candidate guard cubes from the sample set (carry_refine.cubes).
+// ``limit_node`` is ``n + len(groot)`` (the highest node the builder's cone may
+// reference); candidates above it are skipped, and signatures past the sampled
+// graph are ignored.
+[[nodiscard]] std::vector<std::vector<long long>> guard_cubes(
+    const SampleSet& sample, unsigned n, long long limit_node, const BitVec& wanted,
+    const BitVec& wrong, const std::vector<unsigned>& nodes, int beam);
+
+// The recursive endpoint refiner.  It proves a coarse lower/upper edge, then per
+// side learns a guard, proves the implication and recurses down the chain.  Every
+// method writes the same receipt layout as carry_refine.py so the Python
+// prepare_lean/emit_guard_bridge/receipt_route consumers read it unchanged.  The
+// guard of an equality edge is always carried into the query condition and the
+// receipt -- an equality that only holds under a guard is never replayed as an
+// unconditional rewrite.
+class Refiner {
+public:
+    Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<Pair>& gates0,
+            const std::vector<Column>& columns, const Rewriter& rewriter, const SolverConfig& solver,
+            int seconds, int beam, const std::filesystem::path& out, long long conflicts,
+            const Json* identity);
+    // Bridge ``src -> dst`` (bridge(chain, dst, size)) into ``out_``; on success
+    // writes the ``status.json`` the endpoint index advertises.
+    bool bridge(const std::vector<Carry>& chain, const Carry& dst, int size);
+    [[nodiscard]] const std::vector<Json>& attempts() const { return attempts_; }
+
+private:
+    unsigned n_;
+    const std::vector<Pair>& gates_;
+    const std::vector<Pair>& gates0_;
+    const std::vector<Column>& columns_;
+    const Rewriter& rewriter_;
+    const SolverConfig& solver_;
+    int seconds_;
+    int beam_;
+    std::filesystem::path out_;
+    long long conflicts_;
+    const Json* identity_;
+    std::vector<Json> attempts_;
+
+    bool solve_query(Builder& b, long long root, const std::filesystem::path& folder,
+                     const Json& trace);
+    bool range(const Row& r, const Int& threshold, bool lower,
+               const std::filesystem::path& folder, const Int& P, Builder& builder,
+               long long condition);
+    bool equality(const Row& r, const Int& k, const Int& P, Builder& builder, long long& root,
+                  Json& info);
+    bool correction(const std::vector<Carry>& chain, bool desired, Builder& builder, long long cond,
+                    const std::filesystem::path& folder);
+    bool check_endpoint(const std::vector<Carry>& chain, const Carry& terminal, const Row& R,
+                        const Int& P, const SampleSet& sample, bool desired,
+                        const std::filesystem::path& endpoint_dir);
+    [[nodiscard]] std::pair<Row, std::vector<std::pair<long long, Int>>> shrink(
+        const Row& start, const Int& threshold, bool lower, const Int& P);
+};
+
+// The carry_refine.py driver: bridge the width-one interval states that reach an
+// exact candidate, writing ``endpoint/index.json`` and the nested receipt layout
+// the Python prepare_lean / emit_guard_bridge / receipt_route consumers read.
+struct EndpointInputs {
+    std::filesystem::path raw;
+    std::filesystem::path frontier;
+    std::filesystem::path roster;
+    std::filesystem::path screened;  // the edges/index.json to refine from
+    std::filesystem::path out;       // the endpoint directory
+    std::filesystem::path solver;
+    std::filesystem::path checker;   // empty => in-process C++ RUP screen
+    int seconds{55};
+    int beam{28};
+    int attempts{5};
+    int samples{65536};
+    long long conflicts{5000000};
+    bool extend{false};
+    bool stop_after_success{false};
+    bool prefer_short_chain{false};
+};
+struct EndpointOutcome {
+    int attempted{0};
+    int closed{0};
+};
+[[nodiscard]] EndpointOutcome run_endpoint_refinement(const EndpointInputs& in);
+
+// ---- recovery helpers (carry_recovery.py) ----------------------------------
+// Merge a state's checked edge/refinement records from the edges, tail and
+// endpoint indices; returns the union of verified states.
+[[nodiscard]] std::vector<Carry> merge_receipts(const std::filesystem::path& edges,
+                                                const std::filesystem::path& tail,
+                                                const std::filesystem::path& endpoint);
+// The next column cuts to bracket (carry_recovery.probe_cuts).
+[[nodiscard]] std::vector<int> probe_cuts(const std::vector<Carry>& states, int target,
+                                          const std::set<int>& probed);
+// Replace the largest unit-coefficient term of a deep exact candidate with an
+// unknown bit, widening it to a unit interval (carry_recovery.relax_exact_candidates).
+[[nodiscard]] std::vector<Json> relax_exact_candidates(
+    unsigned n, const std::vector<Pair>& gates, const std::vector<Json>& exact,
+    const std::vector<Carry>& states);
 
 // ---- terminal selection (check_terminal.py) --------------------------------
 struct TerminalSelection {

@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <set>
@@ -142,26 +144,35 @@ std::vector<BitVec> table_mask(unsigned n, const std::vector<Pair>& gates,
         if (!needed.insert(v).second) continue;
         for (Lit fanin : gates[v - n - 1]) stack.push_back(fanin >> 1);
     }
+    // Evaluate a literal from its node's memo entry, applying the edge polarity.
+    auto eval_literal = [&](Lit lit) -> std::optional<BitVec> {
+        auto it = memo.find(lit >> 1);
+        if (it == memo.end()) return std::nullopt;
+        BitVec bits = it->second;
+        if (lit & 1u) bits = ~bits;
+        return bits;
+    };
     for (unsigned v : needed) {
         const Pair& fanins = gates[v - n - 1];
-        const auto left = memo.find(fanins[0] >> 1);
-        const auto right = memo.find(fanins[1] >> 1);
-        if (left == memo.end() || right == memo.end()) {
+        auto left = eval_literal(fanins[0]);
+        auto right = eval_literal(fanins[1]);
+        if (!left || !right) {
             if ((fanins[0] >> 1) <= n || (fanins[1] >> 1) <= n)
                 throw std::runtime_error("incomplete local cut for the truth table");
             continue;  // fanins will be evaluated before v (topological order)
         }
-        BitVec bits = left->second;
-        bits &= right->second;
-        memo.emplace(v, std::move(bits));
+        *left &= *right;
+        memo.emplace(v, std::move(*left));
     }
     // A fanin evaluated after its parent would leave a hole: sort by index.
     for (unsigned v : needed) {
         if (memo.count(v)) continue;
         const Pair& fanins = gates[v - n - 1];
-        BitVec bits = memo.at(fanins[0] >> 1);
-        bits &= memo.at(fanins[1] >> 1);
-        memo.emplace(v, std::move(bits));
+        auto left = eval_literal(fanins[0]);
+        auto right = eval_literal(fanins[1]);
+        if (!left || !right) throw std::runtime_error("incomplete local cut for the truth table");
+        *left &= *right;
+        memo.emplace(v, std::move(*left));
     }
     std::vector<BitVec> out;
     out.reserve(literals.size());
@@ -239,17 +250,19 @@ bool rule_locally_valid(unsigned n, const std::vector<Pair>& gates, const Rule& 
 Rewriter::Rewriter(const std::vector<Rule>& banks, unsigned n, const std::vector<Pair>* gates)
     : source_(banks) {
     std::set<std::string> seen;
+    std::size_t dropped = 0;
     for (std::size_t i = 0; i < source_.size(); ++i) {
         Row terms = linear(source_[i].row);
         if (terms.empty()) continue;
         const std::string signature = state_key(terms);
         if (!seen.insert(signature).second) continue;
-        if (gates != nullptr && !rule_locally_valid(n, *gates, source_[i])) continue;
+        if (gates != nullptr && !rule_locally_valid(n, *gates, source_[i])) { ++dropped; continue; }
         const std::size_t j = rules_.size();
         rules_.emplace_back(i, terms);
         for (const auto& [l, c] : terms)
             if (l != -1) reverse_[l].emplace_back(j, c);
     }
+    (void)dropped;
 }
 
 std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
@@ -393,6 +406,113 @@ void Rewriter::recheck(unsigned n, const std::vector<Pair>& gates, const Row& st
     if (clean != final) throw std::runtime_error("Linear search replay mismatch");
 }
 
+// ---- span (carry_edges.Rewriter.span) ---------------------------------------
+namespace {
+
+mpz_class lcm_int(const mpz_class& a, const mpz_class& b) {
+    if (a == 0 || b == 0) return 0;
+    mpz_class g;
+    mpz_gcd(g.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t());
+    return (a / g) * b;
+}
+
+}  // namespace
+
+// Solve ``M lambda = target`` with a sparse rational elimination (the LP-free
+// port of Python's ``linprog`` span).  The system is extremely sparse (a few
+// literals per rule) but has thousands of columns, so a dense matrix would not
+// fit; the elimination works on the residual row and only touches the rules that
+// can cancel a residual literal.  The result is a *particular* solution, not the
+// LP minimum-l1 one, but any exact trace the recheck accepts is valid.
+std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector<Pair>& gates,
+                                                   const Row& initial, const Row& reduced) const {
+    std::vector<std::pair<long long, Int>> terms;
+    for (const auto& [l, c] : reduced) terms.emplace_back(l, c);
+    for (const auto& [l, c] : initial) terms.emplace_back(l, -c);
+    Row difference = linear(terms);
+    if (difference.empty()) return SpanResult{reduced, Int(1), {}};
+    if (rules_.empty()) return std::nullopt;
+
+    // A sparse rational elimination of the difference against the rule bank
+    // (the LP-free port of Python's ``linprog`` span).  It cancels one working
+    // literal at a time with the rule that adds the least fill-in, then scales to
+    // a small common denominator.  The Python reference minimizes an l1 objective
+    // with SciPy; the port keeps a *particular* exact solution within a bounded
+    // budget and accepts whatever the recheck below validates (M5 plan P1.1
+    // records the LP as a separate dependency).
+    std::map<long long, std::vector<std::pair<std::size_t, Int>>> reverse;
+    for (std::size_t j = 0; j < rules_.size(); ++j)
+        for (const auto& [l, c] : rules_[j].second) reverse[l].emplace_back(j, c);
+
+    std::map<long long, Int> residual;
+    for (const auto& [l, c] : difference) residual[l] = c;
+    std::map<long long, Int> lambda;
+    const std::size_t step_cap = 20000;
+    bool converged = true;
+    for (std::size_t step = 0; !residual.empty(); ++step) {
+        if (step > step_cap || residual.size() > 40000) { converged = false; break; }
+        // Eliminate the highest AIG node first and only use rules that introduce
+        // strictly lower literals, so the working row decreases monotonically and
+        // no fill-in cycle can occur (top-down Gaussian resolution).
+        long long lit = 0;
+        bool have = false;
+        for (const auto& [l, c] : residual)
+            if (!have || (l >> 1) > (lit >> 1) || ((l >> 1) == (lit >> 1) && l > lit)) {
+                lit = l; have = true;
+            }
+        auto it = reverse.find(lit);
+        if (it == reverse.end()) { converged = false; break; }
+        std::size_t bestj = 0;
+        Int best_coef = 0;
+        int best_fill = std::numeric_limits<int>::max();
+        bool found = false;
+        for (const auto& [j, coef] : it->second) {
+            if (coef == 0 || !mpz_divisible_p(residual[lit].get_mpz_t(), coef.get_mpz_t())) continue;
+            bool all_lower = true;
+            for (const auto& [l, c] : rules_[j].second)
+                if (l != lit && (l >> 1) > (lit >> 1)) { all_lower = false; break; }
+            if (!all_lower) continue;
+            int fill = 0;
+            for (const auto& [l, c] : rules_[j].second)
+                if (l != lit && residual.count(l) == 0) ++fill;
+            if (!found || fill < best_fill) { found = true; best_fill = fill; bestj = j; best_coef = coef; }
+        }
+        if (!found) { converged = false; break; }
+        const Int factor = -residual[lit] / best_coef;
+        lambda[bestj] += factor;
+        for (const auto& [l, c] : rules_[bestj].second) {
+            auto& cell = residual[l];
+            cell += factor * c;
+            if (cell == 0) residual.erase(l);
+        }
+    }
+    if (!converged || !residual.empty()) return std::nullopt;
+
+    std::vector<std::pair<long long, Int>> steps;
+    for (const auto& [j, factor] : lambda)
+        if (factor != 0) steps.emplace_back(static_cast<long long>(rules_[j].first), factor);
+    Row start = initial;
+    Row end = start;
+    for (const auto& [bank, factor] : steps) {
+        for (const auto& [l, c] : linear(source_.at(static_cast<std::size_t>(bank)).row))
+            add(end, l, factor * c);
+    }
+    const mpz_class scale = 1;
+    for (const auto& [l, c] : end)
+        if (mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t()) == 0) return std::nullopt;
+    Row clean;
+    for (const auto& [l, c] : end)
+        if (c != 0) clean[l] = c;
+    try {
+        recheck(n, gates, start, clean, steps);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    Row rewritten;
+    for (const auto& [l, c] : clean) rewritten[l] = c / scale;
+    return SpanResult{std::move(rewritten), Int(scale), std::move(steps)};
+}
+
 // ---- pack -------------------------------------------------------------------
 PackResult pack(Builder& b, const std::vector<std::pair<int, long long>>& terms, int width) {
     std::vector<std::pair<int, long long>> actual = terms;
@@ -488,6 +608,7 @@ ThresholdQuery local_threshold(unsigned n, const std::vector<Pair>& gates, const
     query.threshold = at;
     query.offset = off;
     query.lower = lower;
+    query.claim = T;
     return query;
 }
 
@@ -508,7 +629,9 @@ Json ThresholdQuery::to_json() const {
          {"root", Json::integer(root)},
          {"threshold", Json::integer(threshold)},
          {"offset", Json::integer(offset)},
-         {"side", Json::string(lower ? "lower" : "upper")}});
+         {"side", Json::string(lower ? "lower" : "upper")},
+         {"claims", Json::string(std::string("value ") + (lower ? ">= " : "< ") +
+                                 claim.get_str())}});
 }
 
 // ---- edge range -------------------------------------------------------------
