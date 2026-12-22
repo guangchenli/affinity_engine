@@ -1,0 +1,1007 @@
+test_carry_index_without_qualification_rejected (differential.test_contract_faults.SearchArtifactFaults.test_carry_index_without_qualification_rejected) ... ok
+test_frontier_summary_identity_tamper (differential.test_contract_faults.SearchArtifactFaults.test_frontier_summary_identity_tamper) ... ok
+test_input_spec_width_mismatch_rejected (differential.test_contract_faults.SearchArtifactFaults.test_input_spec_width_mismatch_rejected) ... ok
+test_row_aliases_renumbering_rejected (differential.test_contract_faults.SearchArtifactFaults.test_row_aliases_renumbering_rejected) ... ok
+test_status_cert_mode_inconsistency_rejected (differential.test_contract_faults.SearchArtifactFaults.test_status_cert_mode_inconsistency_rejected) ... ok
+test_terminal_receipt_bit_mapping_and_root (differential.test_contract_faults.SearchArtifactFaults.test_terminal_receipt_bit_mapping_and_root) ... ok
+test_weighted_frontier_bad_column_rejected (differential.test_contract_faults.SearchArtifactFaults.test_weighted_frontier_bad_column_rejected) ... ok
+test_addend_pi_move_changes_identity (differential.test_contract_faults.SemanticFaultMatrixTest.test_addend_pi_move_changes_identity) ... ok
+test_assumption_and_cofactor_hash_tamper (differential.test_contract_faults.SemanticFaultMatrixTest.test_assumption_and_cofactor_hash_tamper) ... ok
+test_fixed_bit_flip_changes_identity (differential.test_contract_faults.SemanticFaultMatrixTest.test_fixed_bit_flip_changes_identity) ... ok
+test_prefix_mixing_is_distinguishable (differential.test_contract_faults.SemanticFaultMatrixTest.test_prefix_mixing_is_distinguishable) ... ok
+test_resume_spec_mixing_is_rejected (differential.test_contract_faults.SemanticFaultMatrixTest.test_resume_spec_mixing_is_rejected) ... ok
+test_wrong_signedness_changes_identity (differential.test_contract_faults.SemanticFaultMatrixTest.test_wrong_signedness_changes_identity) ... ok
+test_build_manifest_and_audit_index (differential.test_contract_faults.SyntheticFaults.test_build_manifest_and_audit_index) ... ok
+test_edge_receipt_direction (differential.test_contract_faults.SyntheticFaults.test_edge_receipt_direction) ... ok
+test_transfer_receipt_root_relation (differential.test_contract_faults.SyntheticFaults.test_transfer_receipt_root_relation) ... ok
+test_word_aggregate_manifest_identity (differential.test_contract_faults.SyntheticFaults.test_word_aggregate_manifest_identity) ... ok
+test_arbitrary_precision_coefficients (schema.test_affine_rewrite.AffineLinearGoldenTest.test_arbitrary_precision_coefficients) ... ok
+test_frozen_pairs (schema.test_affine_rewrite.AffineLinearGoldenTest.test_frozen_pairs) ... ok
+test_matches_cpp_add_literal (schema.test_affine_rewrite.AffineLinearGoldenTest.test_matches_cpp_add_literal) ... ok
+test_rule_bank_is_linearised_and_deduplicated (schema.test_affine_rewrite.RewriterBankTest.test_rule_bank_is_linearised_and_deduplicated) ... ok
+test_constants_hanging_inputs_and_non_contiguous_outputs (schema.test_aiger_cnf.AigerRoundtripGoldenTest.test_constants_hanging_inputs_and_non_contiguous_outputs) ... ok
+test_frozen_cases_roundtrip (schema.test_aiger_cnf.AigerRoundtripGoldenTest.test_frozen_cases_roundtrip) ... ok
+test_invalid_header_is_rejected (schema.test_aiger_cnf.AigerRoundtripGoldenTest.test_invalid_header_is_rejected) ... ok
+test_root_and_variable_mapping (schema.test_aiger_cnf.CnfMappingGoldenTest.test_root_and_variable_mapping) ... ok
+test_variable_count_is_independent_of_header (schema.test_aiger_cnf.CnfMappingGoldenTest.test_variable_count_is_independent_of_header) ... ok
+test_assumed_spec_and_status (schema.test_artifacts.ProducerValidatorReplayTest.test_assumed_spec_and_status) ... ok
+test_certified_lean_audit_replay (schema.test_artifacts.ProducerValidatorReplayTest.test_certified_lean_audit_replay) ... skipped 'set AE_F2_REPLAY=1 for the Lean replay'
+test_certified_signed_mac_replay (schema.test_artifacts.ProducerValidatorReplayTest.test_certified_signed_mac_replay) ... skipped 'set AE_F2_REPLAY=1 for the Lean replay'
+test_terminal_receipt_reconstructs_root_relation (schema.test_artifacts.ProducerValidatorReplayTest.test_terminal_receipt_reconstructs_root_relation) ... ok
+test_unsigned_search_artifacts (schema.test_artifacts.ProducerValidatorReplayTest.test_unsigned_search_artifacts) ... ok
+test_word_report_and_underlying_specs (schema.test_artifacts.ProducerValidatorReplayTest.test_word_report_and_underlying_specs) ... ok
+test_fixtures_validate_and_are_distinct (schema.test_contract.GoldenSpecTest.test_fixtures_validate_and_are_distinct) ... ok
+test_frozen_legacy_bytes_and_hashes (schema.test_contract.GoldenSpecTest.test_frozen_legacy_bytes_and_hashes) ... ok
+test_legacy_identity_without_spec_is_accepted_once_raw_matches (schema.test_contract.IdentitySemanticsTest.test_legacy_identity_without_spec_is_accepted_once_raw_matches) ... ok
+test_status_rejects_mismatched_spec_hash (schema.test_contract.IdentitySemanticsTest.test_status_rejects_mismatched_spec_hash) ... ok
+test_status_rejects_none_cert_with_audit (schema.test_contract.IdentitySemanticsTest.test_status_rejects_none_cert_with_audit) ... ok
+test_status_semantics_accepts_a_consistent_record (schema.test_contract.IdentitySemanticsTest.test_status_semantics_accepts_a_consistent_record) ... ok
+test_assumed_spec_rejects_contradictory_picks (schema.test_contract.LoaderContractTest.test_assumed_spec_rejects_contradictory_picks) ... ok
+test_assumed_spec_rejects_non_primary_input_pick (schema.test_contract.LoaderContractTest.test_assumed_spec_rejects_non_primary_input_pick) ... ok
+test_canonical_bytes_are_stable (schema.test_contract.LoaderContractTest.test_canonical_bytes_are_stable) ... ok
+test_duplicate_json_keys_are_rejected (schema.test_contract.LoaderContractTest.test_duplicate_json_keys_are_rejected) ... ok
+test_unknown_field_is_rejected (schema.test_contract.LoaderContractTest.test_unknown_field_is_rejected) ... ok
+test_unknown_version_is_rejected (schema.test_contract.LoaderContractTest.test_unknown_version_is_rejected) ... ok
+test_word_spec_full_word_rejects_duplicate_bit (schema.test_contract.LoaderContractTest.test_word_spec_full_word_rejects_duplicate_bit) ... ok
+test_word_spec_requires_canonical_order (schema.test_contract.LoaderContractTest.test_word_spec_requires_canonical_order) ... ok
+test_signed_mac_input_specs_validate (schema.test_contract.M4CorpusContractTest.test_signed_mac_input_specs_validate) ... ok
+test_signed_word_specs_validate (schema.test_contract.M4CorpusContractTest.test_signed_word_specs_validate) ... ok
+test_empty_prefix_reproduces_legacy_names (schema.test_contract.ModuleNamingTest.test_empty_prefix_reproduces_legacy_names) ... ok
+test_prefixed_names (schema.test_contract.ModuleNamingTest.test_prefixed_names) ... ok
+test_boolean_contract_version_is_rejected (schema.test_contract.SchemaSetTest.test_boolean_contract_version_is_rejected) ... ok
+test_contract_index_is_coherent (schema.test_contract.SchemaSetTest.test_contract_index_is_coherent) ... ok
+test_every_schema_is_a_draft_2020_12_document (schema.test_contract.SchemaSetTest.test_every_schema_is_a_draft_2020_12_document) ... ok
+test_spec_versions_are_declared_separately_from_contract_version (schema.test_contract.SchemaSetTest.test_spec_versions_are_declared_separately_from_contract_version) ... ok
+test_unknown_contract_version_is_rejected (schema.test_contract.SchemaSetTest.test_unknown_contract_version_is_rejected) ... ok
+test_accepts_raw_matching_spec (schema.test_cpp_audit.AuditTest.test_accepts_raw_matching_spec) ... ok
+test_accepts_signed_raw_matching_spec (schema.test_cpp_audit.AuditTest.test_accepts_signed_raw_matching_spec) ... ok
+test_binds_each_compiled_source_hash (schema.test_cpp_audit.AuditTest.test_binds_each_compiled_source_hash) ... ok
+test_genuine_native_decide_is_audited (schema.test_cpp_audit.AuditTest.test_genuine_native_decide_is_audited) ... ok
+test_genuine_private_native_decide_is_audited (schema.test_cpp_audit.AuditTest.test_genuine_private_native_decide_is_audited) ... ok
+test_positive (schema.test_cpp_audit.AuditTest.test_positive) ... ok
+test_rejects_dagger_axiom_collision (schema.test_cpp_audit.AuditTest.test_rejects_dagger_axiom_collision) ... ok
+test_rejects_duplicate_entry_module (schema.test_cpp_audit.AuditTest.test_rejects_duplicate_entry_module) ... ok
+test_rejects_handwritten_native_stub (schema.test_cpp_audit.AuditTest.test_rejects_handwritten_native_stub) ... ok
+test_rejects_identity_mismatch (schema.test_cpp_audit.AuditTest.test_rejects_identity_mismatch) ... ok
+test_rejects_manifest_output_index_mismatch (schema.test_cpp_audit.AuditTest.test_rejects_manifest_output_index_mismatch) ... ok
+test_rejects_missing_operand_widths_in_manifest (schema.test_cpp_audit.AuditTest.test_rejects_missing_operand_widths_in_manifest) ... ok
+test_rejects_nonconforming_native_stub (schema.test_cpp_audit.AuditTest.test_rejects_nonconforming_native_stub) ... ok
+test_rejects_policy_with_changed_default (schema.test_cpp_audit.AuditTest.test_rejects_policy_with_changed_default) ... ok
+test_rejects_private_public_collision (schema.test_cpp_audit.AuditTest.test_rejects_private_public_collision) ... ok
+test_rejects_replaced_policy (schema.test_cpp_audit.AuditTest.test_rejects_replaced_policy) ... ok
+test_rejects_same_verdict_collision (schema.test_cpp_audit.AuditTest.test_rejects_same_verdict_collision) ... ok
+test_rejects_semantically_different_raw_circuit (schema.test_cpp_audit.AuditTest.test_rejects_semantically_different_raw_circuit) ... ok
+test_rejects_shadowed_entry_theorem (schema.test_cpp_audit.AuditTest.test_rejects_shadowed_entry_theorem) ... ok
+test_rejects_sorry (schema.test_cpp_audit.AuditTest.test_rejects_sorry) ... ok
+test_rejects_spec_manifest_bit_mismatch (schema.test_cpp_audit.AuditTest.test_rejects_spec_manifest_bit_mismatch) ... ok
+test_rejects_swapped_zero_raw_circuit (schema.test_cpp_audit.AuditTest.test_rejects_swapped_zero_raw_circuit) ... ok
+test_rejects_unsigned_circuit_for_signed_spec (schema.test_cpp_audit.AuditTest.test_rejects_unsigned_circuit_for_signed_spec) ... ok
+test_rejects_weakened_proposition (schema.test_cpp_audit.AuditTest.test_rejects_weakened_proposition) ... ok
+test_rejects_widened_core_axioms (schema.test_cpp_audit.AuditTest.test_rejects_widened_core_axioms) ... ok
+test_candidates_golden (schema.test_cpp_candidates_golden.CppCandidatesGoldenTest.test_candidates_golden) ... ok
+test_oracle_is_current (schema.test_cpp_candidates_golden.CppCandidatesGoldenTest.test_oracle_is_current) ... ok
+test_compiles_and_normalized_axioms_approved (schema.test_cpp_emit.BoothMathAuditTest.test_compiles_and_normalized_axioms_approved) ... ok
+test_modules_match_reference (schema.test_cpp_emit.BoothMathAuditTest.test_modules_match_reference) ... ok
+test_mutated_product_is_rejected (schema.test_cpp_emit.BoothMathAuditTest.test_mutated_product_is_rejected) ... ok
+test_modules_match_reference (schema.test_cpp_emit.CofactorTransferAuditTest.test_modules_match_reference) ... ok
+test_top_compiles_and_axioms_approved (schema.test_cpp_emit.CofactorTransferAuditTest.test_top_compiles_and_axioms_approved) ... ok
+test_whole_tree_matches_reference (schema.test_cpp_emit.CofactorTransferAuditTest.test_whole_tree_matches_reference) ... ok
+test_direct_chain_modules_match_reference (schema.test_cpp_emit.EdgeBoundAuditTest.test_direct_chain_modules_match_reference) ... /tmp/tmp2b3czysr/cpp-edges/Run_tmp2b3czysr_run_search_terminal_candidate_0.lean
+/tmp/tmp2b3czysr/cpp-edges/FreshRawInput.lean
+/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedEdge_tmp2b3czysr_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedEdge_tmp2b3czysr_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedEdge_tmp2b3czysr_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmp2b3czysr/cpp-edges/CheckedEdge_tmp2b3czysr_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmp2b3czysr/cpp-edges/RawTerminal.lean
+/tmp/tmp2b3czysr/cpp-edges/WeightedChain.lean
+ok
+test_edge_bound_chain_compiles_and_audits (schema.test_cpp_emit.EdgeBoundAuditTest.test_edge_bound_chain_compiles_and_audits) ... /tmp/tmp2b3czysr/cpp-edge-audit/Run_tmp2b3czysr_run_search_terminal_candidate_0.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/FreshRawInput.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedEdge_tmp2b3czysr_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedEdge_tmp2b3czysr_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedEdge_tmp2b3czysr_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-audit/CheckedEdge_tmp2b3czysr_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/RawTerminal.lean
+/tmp/tmp2b3czysr/cpp-edge-audit/WeightedChain.lean
+ok
+test_mutated_bound_is_rejected (schema.test_cpp_emit.EdgeBoundAuditTest.test_mutated_bound_is_rejected) ... /tmp/tmp2b3czysr/cpp-edge-mutate/Run_tmp2b3czysr_run_search_terminal_candidate_0.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/FreshRawInput.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut1_0_via0_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedEdge_tmp2b3czysr_run_search_edges_cut1_0_via0_0.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut2_1_via1_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedEdge_tmp2b3czysr_run_search_edges_cut2_1_via1_0.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut3_2_via2_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedEdge_tmp2b3czysr_run_search_edges_cut3_2_via2_0.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_lower.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedBound_tmp2b3czysr_run_search_edges_cut4_4_via3_0_upper.lean	/tmp/tmp2b3czysr/cpp-edge-mutate/CheckedEdge_tmp2b3czysr_run_search_edges_cut4_4_via3_0.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/RawTerminal.lean
+/tmp/tmp2b3czysr/cpp-edge-mutate/WeightedChain.lean
+ok
+test_emitted_bridge_compiles_against_reference (schema.test_cpp_emit.GuardBridgeAuditTest.test_emitted_bridge_compiles_against_reference) ... skipped 'set AE_BRIDGE_RUN to a completed bridge run'
+test_guard_modules_match_reference (schema.test_cpp_emit.GuardBridgeAuditTest.test_guard_modules_match_reference) ... skipped 'set AE_BRIDGE_RUN to a completed bridge run'
+test_cpp_generated_chain_compiles_and_audits (schema.test_cpp_emit.PipelineAuditTest.test_cpp_generated_chain_compiles_and_audits) ... /tmp/tmpt15mcnkg/cpp-audit/Run_tmpt15mcnkg_run_search_terminal_candidate_0.lean
+/tmp/tmpt15mcnkg/cpp-audit/FreshRawInput.lean
+/tmp/tmpt15mcnkg/cpp-audit/RawTerminal.lean
+/tmp/tmpt15mcnkg/cpp-audit/WeightedChain.lean
+ok
+test_cpp_modules_match_reference (schema.test_cpp_emit.PipelineAuditTest.test_cpp_modules_match_reference) ... /tmp/tmpt15mcnkg/cpp-out/Run_tmpt15mcnkg_run_search_terminal_candidate_0.lean
+/tmp/tmpt15mcnkg/cpp-out/FreshRawInput.lean
+/tmp/tmpt15mcnkg/cpp-out/RawTerminal.lean
+/tmp/tmpt15mcnkg/cpp-out/WeightedChain.lean
+ok
+test_mutated_frontier_is_rejected (schema.test_cpp_emit.PipelineAuditTest.test_mutated_frontier_is_rejected) ... /tmp/tmpt15mcnkg/cpp-mutate/Run_tmpt15mcnkg_run_search_terminal_candidate_0.lean
+/tmp/tmpt15mcnkg/cpp-mutate/FreshRawInput.lean
+/tmp/tmpt15mcnkg/cpp-mutate/RawTerminal.lean
+/tmp/tmpt15mcnkg/cpp-mutate/WeightedChain.lean
+ok
+test_tree_compiles_and_end2end_axioms_approved (schema.test_cpp_emit.PrepareLeanAuditTest.test_tree_compiles_and_end2end_axioms_approved) ... ok
+test_tree_matches_reference (schema.test_cpp_emit.PrepareLeanAuditTest.test_tree_matches_reference) ... ok
+test_read_route_accepts_a_chain (schema.test_cpp_emit.RouteRecoveryTest.test_read_route_accepts_a_chain) ... ok
+test_read_route_rejects_a_broken_chain (schema.test_cpp_emit.RouteRecoveryTest.test_read_route_rejects_a_broken_chain) ... ok
+test_leaf_name_matches_reference (schema.test_cpp_emit.ScreenDifferentialTest.test_leaf_name_matches_reference) ... ok
+test_screen_rejects_unrepresentable_literal_negation (schema.test_cpp_emit.ScreenDifferentialTest.test_screen_rejects_unrepresentable_literal_negation) ... ok
+test_tampered_hint_rejected_by_both (schema.test_cpp_emit.ScreenDifferentialTest.test_tampered_hint_rejected_by_both) ... ok
+test_truncated_proof_rejected_by_both (schema.test_cpp_emit.ScreenDifferentialTest.test_truncated_proof_rejected_by_both) ... ok
+test_valid_proof_accepted_by_both (schema.test_cpp_emit.ScreenDifferentialTest.test_valid_proof_accepted_by_both) ... ok
+test_emitted_leaf_axioms_are_approved (schema.test_cpp_emit.ScreenedLratAuditTest.test_emitted_leaf_axioms_are_approved) ... ok
+test_emitted_leaf_is_identical_to_reference (schema.test_cpp_emit.ScreenedLratAuditTest.test_emitted_leaf_is_identical_to_reference) ... ok
+test_wrong_root_is_rejected_by_the_kernel (schema.test_cpp_emit.ScreenedLratAuditTest.test_wrong_root_is_rejected_by_the_kernel) ... ok
+test_prove_and_reference (schema.test_cpp_engine_p5.EngineEndToEndTest.test_prove_and_reference) ... ok
+test_repeated_search_is_rejected (schema.test_cpp_engine_p5.EngineFaultMatrixTest.test_repeated_search_is_rejected) ... ok
+test_timeout_leaves_no_success_marker (schema.test_cpp_engine_p5.EngineFaultMatrixTest.test_timeout_leaves_no_success_marker) ... ok
+test_frontier_golden (schema.test_cpp_frontier_golden.CppFrontierGoldenTest.test_frontier_golden) ... ok
+test_oracle_is_current (schema.test_cpp_frontier_golden.CppFrontierGoldenTest.test_oracle_is_current) ... ok
+test_per_file_differential (schema.test_cpp_frontier_golden.FrontierDifferentialTest.test_per_file_differential) ... {
+  "physical_slots": 1,
+  "repaired_slots": 0,
+  "compressor_steps": 0,
+  "total_before": 1,
+  "total_after": 2,
+  "original_output_literal": 6,
+  "reference_output_literal": 6,
+  "independent_simulations": 900,
+  "original_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+  "output_index": 0,
+  "input_widths": [
+    1,
+    1
+  ],
+  "product_bit": 0,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.064,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 1,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 2,
+    "result_bit": 0,
+    "output_index": 0,
+    "a": {
+      "width": 1,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        }
+      ]
+    },
+    "b": {
+      "width": 1,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    }
+  },
+  "raw_sha256": "e80d6420bea09e36b01cce640c605156a732af5eb63eccc97993669a0f77d06b",
+  "spec_sha256": "df8a684cc36699dce3353334ac058eead436c5b813c833fc13989e1ee07bebc3",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 9,
+  "repaired_slots": 3,
+  "compressor_steps": 6,
+  "total_before": 5,
+  "total_after": 5,
+  "original_output_literal": 103,
+  "reference_output_literal": 103,
+  "independent_simulations": 900,
+  "original_sha256": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b",
+  "output_index": 5,
+  "input_widths": [
+    4,
+    3
+  ],
+  "product_bit": 5,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.114,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 0.75
+  },
+  "peel_applications": 6,
+  "peel_slots": 12,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 7,
+    "result_bit": 5,
+    "output_index": 5,
+    "a": {
+      "width": 4,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "const",
+          "value": 0
+        },
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        },
+        {
+          "kind": "pi",
+          "index": 2
+        }
+      ]
+    },
+    "b": {
+      "width": 3,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 3
+        },
+        {
+          "kind": "pi",
+          "index": 4
+        },
+        {
+          "kind": "pi",
+          "index": 5
+        }
+      ]
+    }
+  },
+  "raw_sha256": "1dda8b14f2dee5ce0c138c18d31c1fe349302db22cb00b324662ee6fb9937b9b",
+  "spec_sha256": "9063032fc8c82064658bc7e5192c62421a3e6057cac02d2bb029f55074bb3fb7",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 6,
+  "repaired_slots": 0,
+  "compressor_steps": 0,
+  "total_before": 10,
+  "total_after": 10,
+  "original_output_literal": 26,
+  "reference_output_literal": 242,
+  "independent_simulations": 900,
+  "original_sha256": "4b5d9bcfd65b8349509aa6afdd8c307ebab85a5c0f8aab968c5e9bd2a1d7f1d4",
+  "output_index": 0,
+  "input_widths": [
+    2,
+    3
+  ],
+  "c_width": 4,
+  "product_bit": 5,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.064,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "radix8": 0.2857142857142857,
+    "radix4": 0.375,
+    "radix2": 0.2727272727272727,
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 6,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 6,
+    "result_bit": 5,
+    "output_index": 0,
+    "a": {
+      "width": 2,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    },
+    "b": {
+      "width": 3,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 2
+        },
+        {
+          "kind": "pi",
+          "index": 3
+        },
+        {
+          "kind": "pi",
+          "index": 4
+        }
+      ]
+    },
+    "c": {
+      "width": 4,
+      "signed": false,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 5
+        },
+        {
+          "kind": "pi",
+          "index": 6
+        },
+        {
+          "kind": "pi",
+          "index": 7
+        },
+        {
+          "kind": "pi",
+          "index": 8
+        }
+      ]
+    }
+  },
+  "raw_sha256": "4b5d9bcfd65b8349509aa6afdd8c307ebab85a5c0f8aab968c5e9bd2a1d7f1d4",
+  "spec_sha256": "77e4f4a5835801405bc70c71572853b4e7d4db8634da1addd4183f51cf924265",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+{
+  "physical_slots": 8,
+  "repaired_slots": 1,
+  "compressor_steps": 0,
+  "total_before": 19,
+  "total_after": 18,
+  "original_output_literal": 229,
+  "reference_output_literal": 405,
+  "independent_simulations": 900,
+  "original_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+  "output_index": 0,
+  "input_widths": [
+    2,
+    2
+  ],
+  "c_width": 2,
+  "product_bit": 4,
+  "stage_wall_seconds": {
+    "signatures": 0.064,
+    "splice": 0.114,
+    "repair": 0.064,
+    "compressors": 0.064
+  },
+  "swap_operands": false,
+  "math_sign_rows": [],
+  "model": "simple",
+  "model_coverage": {
+    "simple": 1.0
+  },
+  "peel_applications": 0,
+  "peel_slots": 9,
+  "peel_recovered_identities": 0,
+  "spec": {
+    "spec_version": 1,
+    "semantics": "mod",
+    "result_width": 5,
+    "result_bit": 4,
+    "output_index": 0,
+    "a": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 0
+        },
+        {
+          "kind": "pi",
+          "index": 1
+        }
+      ]
+    },
+    "b": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 2
+        },
+        {
+          "kind": "pi",
+          "index": 3
+        }
+      ]
+    },
+    "c": {
+      "width": 2,
+      "signed": true,
+      "bits": [
+        {
+          "kind": "pi",
+          "index": 4
+        },
+        {
+          "kind": "pi",
+          "index": 5
+        }
+      ]
+    }
+  },
+  "raw_sha256": "d47dde424fd9233da502570af4e69c47ee00e544fbf2c9e17a45b9acc061b231",
+  "spec_sha256": "620d91c0c048d30ecd5958f0a44091b30af593472bee75254d0e84b6571dc038",
+  "spec_version": 1,
+  "status": "frontier_rebuilt_not_end_to_end_proved",
+  "python": "3.14.4"
+}
+ok
+test_affine_golden (schema.test_cpp_golden.CppGoldenDiffTest.test_affine_golden) ... ok
+test_aiger_golden (schema.test_cpp_golden.CppGoldenDiffTest.test_aiger_golden) ... ok
+test_python_cpp_diff (schema.test_cpp_golden.CppGoldenDiffTest.test_python_cpp_diff) ... ok
+test_spec_golden (schema.test_cpp_golden.CppGoldenDiffTest.test_spec_golden) ... ok
+test_driver_audits_the_generated_proof (schema.test_cpp_run.RunWithLeanAuditTest.test_driver_audits_the_generated_proof) ... ok
+test_resume_with_a_different_request_is_refused (schema.test_cpp_run.RunWithLeanAuditTest.test_resume_with_a_different_request_is_refused) ... ok
+test_aggregate_matches_the_reference_emitter (schema.test_cpp_run.RunWordDriverTest.test_aggregate_matches_the_reference_emitter) ... ok
+test_word_driver_audits_every_bit_and_the_aggregate (schema.test_cpp_run.RunWordDriverTest.test_word_driver_audits_every_bit_and_the_aggregate) ... ok
+test_aggregate_compiles_and_axioms_approved (schema.test_cpp_run.WordAggregateAuditTest.test_aggregate_compiles_and_axioms_approved) ... ok
+test_altered_circuit_is_refused_by_the_kernel (schema.test_cpp_run.WordAggregateAuditTest.test_altered_circuit_is_refused_by_the_kernel) ... ok
+test_missing_evidence_is_refused (schema.test_cpp_run.WordAggregateAuditTest.test_missing_evidence_is_refused) ... ok
+test_modules_match_reference (schema.test_cpp_run.WordAggregateAuditTest.test_modules_match_reference) ... ok
+test_oracle_is_current (schema.test_cpp_search_golden.CppSearchGoldenTest.test_oracle_is_current) ... ok
+test_search_golden (schema.test_cpp_search_golden.CppSearchGoldenTest.test_search_golden) ... ok
+test_conjunction_manifest_binds_the_aggregate_theorem (schema.test_f2_bindings.AggregateAuditTheoremBindingTest.test_conjunction_manifest_binds_the_aggregate_theorem) ... ok
+test_out_of_order_picks_rejected (schema.test_f2_bindings.AssumedSpecOrderTest.test_out_of_order_picks_rejected) ... ok
+test_audited_index_requires_theorem_and_axiom_record (schema.test_f2_bindings.AuditIndexBindingTest.test_audited_index_requires_theorem_and_axiom_record) ... ok
+test_consistent_index_is_accepted (schema.test_f2_bindings.AuditIndexBindingTest.test_consistent_index_is_accepted) ... ok
+test_empty_native_provenance_map_with_a_stub_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_empty_native_provenance_map_with_a_stub_is_rejected) ... ok
+test_missing_policy_record_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_missing_policy_record_is_rejected) ... ok
+test_native_decide_stub_and_sorryax (schema.test_f2_bindings.AuditIndexBindingTest.test_native_decide_stub_and_sorryax) ... ok
+test_native_provenance_fail_verdict_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_native_provenance_fail_verdict_is_rejected) ... ok
+test_native_provenance_requirement_cannot_be_flipped_with_approved_hash (schema.test_f2_bindings.AuditIndexBindingTest.test_native_provenance_requirement_cannot_be_flipped_with_approved_hash) ... ok
+test_padded_native_provenance_key_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_padded_native_provenance_key_is_rejected) ... ok
+test_padded_native_stub_name_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_padded_native_stub_name_is_rejected) ... ok
+test_policy_boundary_field_mismatch_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_policy_boundary_field_mismatch_is_rejected) ... ok
+test_policy_version_bool_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_policy_version_bool_is_rejected) ... ok
+test_provenance_requirement_integer_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_provenance_requirement_integer_is_rejected) ... ok
+test_reject_all_other_false_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_reject_all_other_false_is_rejected) ... ok
+test_replaced_policy_sha256_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_replaced_policy_sha256_is_rejected) ... ok
+test_theorem_bound_to_manifest (schema.test_f2_bindings.AuditIndexBindingTest.test_theorem_bound_to_manifest) ... ok
+test_unapproved_axiom_is_rejected (schema.test_f2_bindings.AuditIndexBindingTest.test_unapproved_axiom_is_rejected) ... ok
+test_all_spec_fields_removed_does_not_select_legacy (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_all_spec_fields_removed_does_not_select_legacy) ... ok
+test_embedded_signedness_flip_with_retained_hash_is_refused (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_refused) ... ok
+test_genuine_certified_conditional_resume_is_audited (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_genuine_certified_conditional_resume_is_audited) ... skipped 'set AE_F2_REPLAY=1 for the certified conditional-resume replay'
+test_genuine_cofactor_identity_passes_the_gate (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_genuine_cofactor_identity_passes_the_gate) ... ok
+test_identity_fields_removed_with_embedded_spec_is_refused (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_identity_fields_removed_with_embedded_spec_is_refused) ... ok
+test_raw_sha256_removed_does_not_fall_back_to_sha256 (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_raw_sha256_removed_does_not_fall_back_to_sha256) ... ok
+test_zeroed_cofactor_identity_is_refused (schema.test_f2_bindings.ConditionalResumeIdentityTest.test_zeroed_cofactor_identity_is_refused) ... ok
+test_legacy_unknown_spec_version_is_rejected (schema.test_f2_bindings.FrontierLegacyBindingTest.test_legacy_unknown_spec_version_is_rejected) ... ok
+test_hand_written_axiom_fails_the_audit (schema.test_f2_bindings.LeanAxiomPolicyTest.test_hand_written_axiom_fails_the_audit) ... ok
+test_native_decide_stub_is_approved_and_recorded (schema.test_f2_bindings.LeanAxiomPolicyTest.test_native_decide_stub_is_approved_and_recorded) ... ok
+test_consistent_manifest_is_accepted (schema.test_f2_bindings.ManifestBindingTest.test_consistent_manifest_is_accepted) ... ok
+test_partial_identity_is_rejected (schema.test_f2_bindings.ManifestBindingTest.test_partial_identity_is_rejected) ... ok
+test_sibling_status_cross_check (schema.test_f2_bindings.ManifestBindingTest.test_sibling_status_cross_check) ... ok
+test_spec_hash_is_recomputed (schema.test_f2_bindings.ManifestBindingTest.test_spec_hash_is_recomputed) ... ok
+test_standalone_zero_identity_is_rejected (schema.test_f2_bindings.ManifestBindingTest.test_standalone_zero_identity_is_rejected) ... ok
+test_theorem_must_match_entry_namespace (schema.test_f2_bindings.ManifestBindingTest.test_theorem_must_match_entry_namespace) ... ok
+test_unknown_spec_version_is_rejected (schema.test_f2_bindings.ManifestBindingTest.test_unknown_spec_version_is_rejected) ... ok
+test_embedded_spec_must_agree_with_referenced (schema.test_f2_bindings.ManifestIdentityRequiredTest.test_embedded_spec_must_agree_with_referenced) ... ok
+test_identity_cannot_be_deleted_field_by_field_or_wholly (schema.test_f2_bindings.ManifestIdentityRequiredTest.test_identity_cannot_be_deleted_field_by_field_or_wholly) ... ok
+test_embedded_bool_spec_version_is_rejected (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_bool_spec_version_is_rejected) ... ok
+test_embedded_float_spec_version_is_rejected (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_float_spec_version_is_rejected) ... ok
+test_embedded_signedness_flip_with_retained_hash_is_rejected (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_signedness_flip_with_retained_hash_is_rejected) ... ok
+test_embedded_string_signedness_is_rejected (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_embedded_string_signedness_is_rejected) ... ok
+test_genuine_embedded_spec_is_accepted (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_genuine_embedded_spec_is_accepted) ... ok
+test_identity_fields_removed_with_embedded_spec_is_rejected (schema.test_f2_bindings.ResumeEmbeddedSpecIdentityTest.test_identity_fields_removed_with_embedded_spec_is_rejected) ... ok
+test_complete_requires_every_geometry_row (schema.test_f2_bindings.RowAliasesGeometryTest.test_complete_requires_every_geometry_row) ... ok
+test_empty_row_set_with_required_rows_is_rejected (schema.test_f2_bindings.RowAliasesGeometryTest.test_empty_row_set_with_required_rows_is_rejected) ... ok
+test_literal_reference_sign_is_accepted (schema.test_f2_bindings.RowAliasesGeometryTest.test_literal_reference_sign_is_accepted) ... ok
+test_low_bit_one_row_sparse_subset_is_accepted (schema.test_f2_bindings.RowAliasesGeometryTest.test_low_bit_one_row_sparse_subset_is_accepted) ... ok
+test_out_of_geometry_row_is_rejected_for_every_model (schema.test_f2_bindings.RowAliasesGeometryTest.test_out_of_geometry_row_is_rejected_for_every_model) ... ok
+test_out_of_graph_sign_literal_is_rejected (schema.test_f2_bindings.RowAliasesGeometryTest.test_out_of_graph_sign_literal_is_rejected) ... ok
+test_sparse_subset_missing_a_required_row_is_rejected (schema.test_f2_bindings.RowAliasesGeometryTest.test_sparse_subset_missing_a_required_row_is_rejected) ... ok
+test_sparse_subset_with_all_required_rows_is_accepted (schema.test_f2_bindings.RowAliasesGeometryTest.test_sparse_subset_with_all_required_rows_is_accepted) ... ok
+test_unsorted_or_duplicate_rows_are_rejected (schema.test_f2_bindings.RowAliasesGeometryTest.test_unsorted_or_duplicate_rows_are_rejected) ... ok
+test_consistent_status_is_accepted (schema.test_f2_bindings.StatusBindingTest.test_consistent_status_is_accepted) ... ok
+test_incomplete_identity_is_rejected (schema.test_f2_bindings.StatusBindingTest.test_incomplete_identity_is_rejected) ... ok
+test_minimal_audit_example_is_rejected (schema.test_f2_bindings.StatusBindingTest.test_minimal_audit_example_is_rejected) ... ok
+test_scenario_b_assumption_hash_is_recomputed (schema.test_f2_bindings.StatusBindingTest.test_scenario_b_assumption_hash_is_recomputed) ... ok
+test_scenario_b_cofactor_must_be_assumption_derived (schema.test_f2_bindings.StatusBindingTest.test_scenario_b_cofactor_must_be_assumption_derived) ... ok
+test_scenario_b_cofactor_spec_version_bool_is_rejected (schema.test_f2_bindings.StatusBindingTest.test_scenario_b_cofactor_spec_version_bool_is_rejected) ... ok
+test_status_output_index_must_match_the_spec (schema.test_f2_bindings.StatusBindingTest.test_status_output_index_must_match_the_spec) ... ok
+test_unknown_spec_version_is_rejected (schema.test_f2_bindings.StatusBindingTest.test_unknown_spec_version_is_rejected) ... ok
+test_embedded_unsigned_hiding_behind_signed_reference_is_rejected (schema.test_f2_bindings.StatusEmbeddedSpecTest.test_embedded_unsigned_hiding_behind_signed_reference_is_rejected) ... ok
+test_matching_embedded_spec_is_accepted (schema.test_f2_bindings.StatusEmbeddedSpecTest.test_matching_embedded_spec_is_accepted) ... ok
+test_assumption_hash_tamper_rejected (schema.test_f2_bindings.TransferBindingTest.test_assumption_hash_tamper_rejected) ... ok
+test_consistent_transfer_is_accepted (schema.test_f2_bindings.TransferBindingTest.test_consistent_transfer_is_accepted) ... ok
+test_good_lits_must_match_assumption (schema.test_f2_bindings.TransferBindingTest.test_good_lits_must_match_assumption) ... ok
+test_unknown_spec_version_rejected (schema.test_f2_bindings.TransferBindingTest.test_unknown_spec_version_rejected) ... ok
+test_forged_chain_is_rejected (schema.test_f2_bindings.TransferGoodChainTest.test_forged_chain_is_rejected) ... ok
+test_graph_output_must_be_the_claimed_root (schema.test_f2_bindings.TransferGoodChainTest.test_graph_output_must_be_the_claimed_root) ... ok
+test_producer_reversed_chain_is_accepted (schema.test_f2_bindings.TransferGoodChainTest.test_producer_reversed_chain_is_accepted) ... ok
+test_aggregate_accepts_consistent (schema.test_f2_bindings.WordMappingTest.test_aggregate_accepts_consistent) ... ok
+test_aggregate_embedded_spec_must_match (schema.test_f2_bindings.WordMappingTest.test_aggregate_embedded_spec_must_match) ... ok
+test_aggregate_output_index_and_theorem_rejected (schema.test_f2_bindings.WordMappingTest.test_aggregate_output_index_and_theorem_rejected) ... ok
+test_aggregate_per_bit_identity_is_required (schema.test_f2_bindings.WordMappingTest.test_aggregate_per_bit_identity_is_required) ... ok
+test_duplicate_bit_rejected (schema.test_f2_bindings.WordMappingTest.test_duplicate_bit_rejected) ... ok
+test_report_accepts_bijection (schema.test_f2_bindings.WordMappingTest.test_report_accepts_bijection) ... ok
+test_unknown_word_version (schema.test_f2_bindings.WordMappingTest.test_unknown_word_version) ... ok
+test_canonical_spec_sha_matches_recorded_identity (schema.test_m5i_chain.M5iFixtureTest.test_canonical_spec_sha_matches_recorded_identity) ... ok
+test_cases_have_the_three_records (schema.test_m5i_chain.M5iFixtureTest.test_cases_have_the_three_records) ... ok
+test_chain_drivers_present (schema.test_m5i_chain.M5iFixtureTest.test_chain_drivers_present) ... ok
+test_splice_and_repairs_parse (schema.test_m5i_chain.M5iFixtureTest.test_splice_and_repairs_parse) ... ok
+test_divergent_items_actually_diverge (schema.test_python_cpp_diff.PythonCppDiffTest.test_divergent_items_actually_diverge) ... ok
+test_every_diff_has_a_topics_and_note (schema.test_python_cpp_diff.PythonCppDiffTest.test_every_diff_has_a_topics_and_note) ... ok
+test_must_agree_items_pin_equality (schema.test_python_cpp_diff.PythonCppDiffTest.test_must_agree_items_pin_equality) ... ok
+test_python_expectations_are_frozen (schema.test_python_cpp_diff.PythonCppDiffTest.test_python_expectations_are_frozen) ... ok
+test_proof_for_satisfiable_instance_is_rejected (schema.test_rup_lrat.RupLratTest.test_proof_for_satisfiable_instance_is_rejected) ... ok
+test_tampered_hint_is_rejected (schema.test_rup_lrat.RupLratTest.test_tampered_hint_is_rejected) ... ok
+test_truncated_proof_is_rejected (schema.test_rup_lrat.RupLratTest.test_truncated_proof_is_rejected) ... ok
+test_valid_unsat_proof_is_accepted (schema.test_rup_lrat.RupLratTest.test_valid_unsat_proof_is_accepted) ... ok
+test_constant_output_only (test_aigio.AigioRoundtripTest.test_constant_output_only) ... ok
+test_constants_and_inverted_edges_simplify (test_aigio.AigioRoundtripTest.test_constants_and_inverted_edges_simplify) ... ok
+test_encode_read_roundtrip_with_constants_and_inversion (test_aigio.AigioRoundtripTest.test_encode_read_roundtrip_with_constants_and_inversion) ... ok
+test_cut_cnf_retains_residual_gate_definitions (test_arithmetic.SearchArithmeticTests.test_cut_cnf_retains_residual_gate_definitions) ... ok
+test_modular_affine_normalization (test_arithmetic.SearchArithmeticTests.test_modular_affine_normalization) ... ok
+test_recovers_operands_across_two_carry_groups (test_arithmetic.SearchArithmeticTests.test_recovers_operands_across_two_carry_groups) ... ok
+test_rup_screen_requires_derivation (test_arithmetic.SearchArithmeticTests.test_rup_screen_requires_derivation) ... ok
+test_signed_carry_window (test_arithmetic.SearchArithmeticTests.test_signed_carry_window) ... ok
+test_solver_does_not_retry_an_unrelated_error (test_arithmetic.SearchArithmeticTests.test_solver_does_not_retry_an_unrelated_error) ... ok
+test_solver_retries_when_lrat_reaches_file_limit (test_arithmetic.SearchArithmeticTests.test_solver_retries_when_lrat_reaches_file_limit) ... /tmp/tmp7ym2npke: LRAT reached 64 MiB; retrying with 512 MiB
+ok
+test_solver_timeout_removes_partial_proof (test_arithmetic.SearchArithmeticTests.test_solver_timeout_removes_partial_proof) ... ok
+test_unit_guard (test_arithmetic.SearchArithmeticTests.test_unit_guard) ... ok
+test_narrow_inputs_keep_edge_cases (test_carry_sampling.CarrySamplingTest.test_narrow_inputs_keep_edge_cases) ... ok
+test_returns_exactly_dim (test_carry_sampling.CarrySamplingTest.test_returns_exactly_dim) ... ok
+test_special_vector_count (test_carry_sampling.CarrySamplingTest.test_special_vector_count) ... ok
+test_wide_inputs_stay_random (test_carry_sampling.CarrySamplingTest.test_wide_inputs_stay_random) ... ok
+test_assume_run_closes_on_the_cofactor (test_cofactor.AssumedCliTest.test_assume_run_closes_on_the_cofactor) ... ok
+test_fixed_and_assume_is_rejected_at_parse_time (test_cofactor.AssumedCliTest.test_fixed_and_assume_is_rejected_at_parse_time) ... ok
+test_manifest_carries_dual_hash_and_cofactor_identity (test_cofactor.AssumedCliTest.test_manifest_carries_dual_hash_and_cofactor_identity) ... ok
+test_signed_assume_does_not_prove_an_unsigned_netlist (test_cofactor.AssumedCliTest.test_signed_assume_does_not_prove_an_unsigned_netlist) ... ok
+test_wrong_assumption_is_unclosed (test_cofactor.AssumedCliTest.test_wrong_assumption_is_unclosed) ... ok
+test_assumption_hash_binds_picks_and_hashes (test_cofactor.AssumedSpecTest.test_assumption_hash_binds_picks_and_hashes) ... ok
+test_canonical_roundtrip_is_stable (test_cofactor.AssumedSpecTest.test_canonical_roundtrip_is_stable) ... ok
+test_strict_loader_rejects_duplicate_keys (test_cofactor.AssumedSpecTest.test_strict_loader_rejects_duplicate_keys) ... ok
+test_strict_loader_rejects_unknown_fields (test_cofactor.AssumedSpecTest.test_strict_loader_rejects_unknown_fields) ... ok
+test_cofactor_equals_raw_with_picks_forced (test_cofactor.CofactorSemanticsTest.test_cofactor_equals_raw_with_picks_forced) ... ok
+test_cofactor_folds_inverted_tied_input (test_cofactor.CofactorSemanticsTest.test_cofactor_folds_inverted_tied_input) ... ok
+test_flipping_a_picked_tie_changes_nothing_in_cofactor (test_cofactor.CofactorSemanticsTest.test_flipping_a_picked_tie_changes_nothing_in_cofactor) ... ok
+test_picked_inputs_are_dangling_in_the_cofactor (test_cofactor.CofactorSemanticsTest.test_picked_inputs_are_dangling_in_the_cofactor) ... ok
+test_prefix_is_preserved (test_cofactor.CofactorSemanticsTest.test_prefix_is_preserved) ... ok
+test_conflicting_picks_rejected (test_cofactor.ForcedPiValuesTest.test_conflicting_picks_rejected) ... ok
+test_constant_bit_cannot_be_assumed (test_cofactor.ForcedPiValuesTest.test_constant_bit_cannot_be_assumed) ... ok
+test_forced_values_map_operand_bits_to_pis (test_cofactor.ForcedPiValuesTest.test_forced_values_map_operand_bits_to_pis) ... ok
+test_out_of_range_bit_rejected (test_cofactor.ForcedPiValuesTest.test_out_of_range_bit_rejected) ... ok
+test_unknown_operand_rejected (test_cofactor.ForcedPiValuesTest.test_unknown_operand_rejected) ... ok
+test_conditional_theorem_audits_under_good (test_conditional_end_to_end.ConditionalEndToEndTest.test_conditional_theorem_audits_under_good) ... ok
+test_mac_conditional_theorem_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_mac_conditional_theorem_audits) ... ok
+test_mac_wrong_assumption_is_rejected (test_conditional_end_to_end.ConditionalEndToEndTest.test_mac_wrong_assumption_is_rejected) ... ok
+test_prefixed_conditional_theorem_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_prefixed_conditional_theorem_audits) ... ok
+test_resume_rejects_mixed_assumption (test_conditional_end_to_end.ConditionalEndToEndTest.test_resume_rejects_mixed_assumption) ... ok
+test_signed_assume_does_not_prove_an_unsigned_netlist (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_assume_does_not_prove_an_unsigned_netlist) ... ok
+test_signed_conditional_swap_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_conditional_swap_audits) ... skipped 'set AE_SIGNED_ASSUME=1 for the signed conditional audits'
+test_signed_mac_assuming_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_mac_assuming_audits) ... skipped 'set AE_SIGNED_ASSUME=1 for the signed conditional audits'
+test_signed_mac_c_bit_assuming_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_mac_c_bit_assuming_audits) ... skipped 'set AE_SIGNED_ASSUME=1 for the signed conditional audits'
+test_signed_mult_assuming_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_mult_assuming_audits) ... skipped 'set AE_SIGNED_ASSUME=1 for the signed conditional audits'
+test_signed_sign_bit_assuming_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_sign_bit_assuming_audits) ... skipped 'set AE_SIGNED_ASSUME=1 for the signed conditional audits'
+test_signed_wrong_assumption_is_rejected (test_conditional_end_to_end.ConditionalEndToEndTest.test_signed_wrong_assumption_is_rejected) ... ok
+test_two_assumption_theorem_audits (test_conditional_end_to_end.ConditionalEndToEndTest.test_two_assumption_theorem_audits) ... ok
+test_wrong_assumption_good_is_satisfiable_and_refuted (test_conditional_end_to_end.ConditionalEndToEndTest.test_wrong_assumption_good_is_satisfiable_and_refuted) ... ok
+test_wrong_assumption_is_rejected (test_conditional_end_to_end.ConditionalEndToEndTest.test_wrong_assumption_is_rejected) ... ok
+test_conditionality_is_necessary (test_conditional_end_to_end.ConditionalTransferTest.test_conditionality_is_necessary) ... ok
+test_transfer_query_discharges_for_two_assumptions (test_conditional_end_to_end.ConditionalTransferTest.test_transfer_query_discharges_for_two_assumptions) ... ok
+test_transfer_query_discharges_when_consistent (test_conditional_end_to_end.ConditionalTransferTest.test_transfer_query_discharges_when_consistent) ... ok
+test_transfer_query_refutes_a_mismatched_assumption (test_conditional_end_to_end.ConditionalTransferTest.test_transfer_query_refutes_a_mismatched_assumption) ... ok
+test_contradictory_fixed_is_rejected (test_constant_cli.FixedCliTest.test_contradictory_fixed_is_rejected) ... ok
+test_fixed_input_spec_run_closes (test_constant_cli.FixedCliTest.test_fixed_input_spec_run_closes) ... ok
+test_fixed_requires_widths (test_constant_cli.FixedCliTest.test_fixed_requires_widths) ... ok
+test_input_spec_and_widths_conflict (test_constant_cli.FixedCliTest.test_input_spec_and_widths_conflict) ... ok
+test_resume_rejects_spec_mismatch (test_constant_cli.FixedCliTest.test_resume_rejects_spec_mismatch) ... ok
+test_wrong_fixed_spec_is_unprovable (test_constant_cli.FixedCliTest.test_wrong_fixed_spec_is_unprovable) ... ok
+test_compact_layout_renumbers_free_pis (test_constant_spec.FixedUnsignedTest.test_compact_layout_renumbers_free_pis) ... ok
+test_keep_layout_preserves_pi_numbering (test_constant_spec.FixedUnsignedTest.test_keep_layout_preserves_pi_numbering) ... ok
+test_keep_matches_apply_fixed_bits_on_contiguous (test_constant_spec.FixedUnsignedTest.test_keep_matches_apply_fixed_bits_on_contiguous) ... ok
+test_layouts_and_fixed_values_change_identity (test_constant_spec.FixedUnsignedTest.test_layouts_and_fixed_values_change_identity) ... ok
+test_rejections (test_constant_spec.FixedUnsignedTest.test_rejections) ... ok
+test_result_width_and_addend (test_constant_spec.FixedUnsignedTest.test_result_width_and_addend) ... ok
+test_duplicate_key_rejected (test_constant_spec.LoadInputSpecTest.test_duplicate_key_rejected) ... ok
+test_missing_field_rejected (test_constant_spec.LoadInputSpecTest.test_missing_field_rejected) ... ok
+test_non_strict_ignores_unknown (test_constant_spec.LoadInputSpecTest.test_non_strict_ignores_unknown) ... ok
+test_roundtrip (test_constant_spec.LoadInputSpecTest.test_roundtrip) ... ok
+test_strict_rejects_unknown_fields (test_constant_spec.LoadInputSpecTest.test_strict_rejects_unknown_fields) ... ok
+test_pi_and_const (test_constant_spec.OperandLiteralsTest.test_pi_and_const) ... ok
+test_parses_valid (test_constant_spec.ParseFixedAssignmentTest.test_parses_valid) ... ok
+test_rejects_malformed (test_constant_spec.ParseFixedAssignmentTest.test_rejects_malformed) ... ok
+test_rejects_pi_overflow (test_constant_spec.SampleBatchTest.test_rejects_pi_overflow) ... ok
+test_three_outputs_hold_fixed_bits (test_constant_spec.SampleBatchTest.test_three_outputs_hold_fixed_bits) ... ok
+test_unreferenced_pi_is_covered (test_constant_spec.SampleBatchTest.test_unreferenced_pi_is_covered) ... ok
+test_vectors_match_pack_for_fully_referenced (test_constant_spec.SampleBatchTest.test_vectors_match_pack_for_fully_referenced) ... ok
+test_zero_pi_is_allowed (test_constant_spec.SampleBatchTest.test_zero_pi_is_allowed) ... ok
+test_all_constant_spec (test_constant_spec.ZeroPiParityVectorTest.test_all_constant_spec) ... ok
+test_identity_tamper_is_rejected (test_differential_faults.ArtifactContractTest.test_identity_tamper_is_rejected) ... ok
+test_legacy_spec_validates_and_hashes (test_differential_faults.ArtifactContractTest.test_legacy_spec_validates_and_hashes) ... ok
+test_status_schema_rejects_unknown_cert_mode (test_differential_faults.ArtifactContractTest.test_status_schema_rejects_unknown_cert_mode) ... ok
+test_tampered_result_bit_is_rejected (test_differential_faults.CertificateTamperTest.test_tampered_result_bit_is_rejected) ... ok
+test_untampered_certificate_audits (test_differential_faults.CertificateTamperTest.test_untampered_certificate_audits) ... ok
+test_resume_after_single_bit_flip_is_rejected (test_differential_faults.SourceBitFlipResumeTest.test_resume_after_single_bit_flip_is_rejected) ... ok
+test_resume_of_unmodified_source_succeeds (test_differential_faults.SourceBitFlipResumeTest.test_resume_of_unmodified_source_succeeds) ... ok
+test_flip_changes_the_result_then_breaks_recertification (test_e_negative_augmented_literal.FlippedAugmentedLiteralTest.test_flip_changes_the_result_then_breaks_recertification) ... ok
+test_fixed_signed_case_is_admitted_and_ran (test_fixed_mac_certificate.FixedMacGuardTest.test_fixed_signed_case_is_admitted_and_ran) ... ok
+test_netlist_matches_inputspec_oracle (test_fixed_mac_certificate.FixedMacModelLayerTest.test_netlist_matches_inputspec_oracle) ... ok
+test_audit_driver_links_no_engine_symbols (test_g3_coexist.NamingLinkCoexistTest.test_audit_driver_links_no_engine_symbols) ... skipped 'set AE_G3_COEXIST=1 to run the naming/link coexistence check'
+test_two_libraries_coexist_in_both_include_orders (test_g3_coexist.NamingLinkCoexistTest.test_two_libraries_coexist_in_both_include_orders) ... skipped 'set AE_G3_COEXIST=1 to run the naming/link coexistence check'
+test_literals (test_input_spec.BitSourceTest.test_literals) ... ok
+test_layout_and_result_width (test_input_spec.MacSpecTest.test_layout_and_result_width) ... ok
+test_mac_identity_differs_from_two_operand (test_input_spec.MacSpecTest.test_mac_identity_differs_from_two_operand) ... ok
+test_mac_requires_positive_addend (test_input_spec.MacSpecTest.test_mac_requires_positive_addend) ... ok
+test_result_value_wraps_a_times_b_plus_c (test_input_spec.MacSpecTest.test_result_value_wraps_a_times_b_plus_c) ... ok
+test_result_width_is_max_of_product_and_addend (test_input_spec.MacSpecTest.test_result_width_is_max_of_product_and_addend) ... ok
+test_pack_operand_inputs (test_input_spec.ResultBitTest.test_pack_operand_inputs) ... ok
+test_sample_and_expected_agree (test_input_spec.ResultBitTest.test_sample_and_expected_agree) ... ok
+test_sample_assignments_cover_all_inputs_when_pi_count_given (test_input_spec.ResultBitTest.test_sample_assignments_cover_all_inputs_when_pi_count_given) ... ok
+test_signed_product_plus_const (test_input_spec.ResultBitTest.test_signed_product_plus_const) ... ok
+test_unsigned_product_bits (test_input_spec.ResultBitTest.test_unsigned_product_bits) ... ok
+test_different_logic_gives_different_hash (test_input_spec.SpecIdentityTest.test_different_logic_gives_different_hash) ... ok
+test_json_roundtrip_preserves_hash (test_input_spec.SpecIdentityTest.test_json_roundtrip_preserves_hash) ... ok
+test_legacy_hash_is_stable (test_input_spec.SpecIdentityTest.test_legacy_hash_is_stable) ... ok
+test_const_value_and_index_are_bounded (test_input_spec.ValidationTest.test_const_value_and_index_are_bounded) ... ok
+test_negative_output_index_is_rejected (test_input_spec.ValidationTest.test_negative_output_index_is_rejected) ... ok
+test_operand_width_is_bounded (test_input_spec.ValidationTest.test_operand_width_is_bounded) ... ok
+test_pack_rejects_inconsistent_operands (test_input_spec.ValidationTest.test_pack_rejects_inconsistent_operands) ... ok
+test_pi_count (test_input_spec.ValidationTest.test_pi_count) ... ok
+test_result_bit_bounds (test_input_spec.ValidationTest.test_result_bit_bounds) ... ok
+test_unknown_bit_source_kind_is_rejected (test_input_spec.ValidationTest.test_unknown_bit_source_kind_is_rejected) ... ok
+test_const_bits_are_never_sampled (test_input_spec.ValueTest.test_const_bits_are_never_sampled) ... ok
+test_operand_value_honors_signedness_and_constants (test_input_spec.ValueTest.test_operand_value_honors_signedness_and_constants) ... ok
+test_signed_value (test_input_spec.ValueTest.test_signed_value) ... ok
+test_representative_certificate_audits (test_m4_matrix.CertificateLayerTest.test_representative_certificate_audits) ... skipped 'set AE_M4_CERT=1 for the certified certificate layer'
+test_signed_product_4x4 (test_m4_matrix.CorpusModelLayerTest.test_signed_product_4x4) ... ok
+test_unsigned_mac_4x4 (test_m4_matrix.CorpusModelLayerTest.test_unsigned_mac_4x4) ... ok
+test_unsigned_mac_small (test_m4_matrix.CorpusModelLayerTest.test_unsigned_mac_small) ... ok
+test_addend_signed_flag_keeps_the_identity_distinct (test_m4_matrix.LayoutLayerTest.test_addend_signed_flag_keeps_the_identity_distinct) ... ok
+test_compact_layout_renumbers_only_free_inputs (test_m4_matrix.LayoutLayerTest.test_compact_layout_renumbers_only_free_inputs) ... ok
+test_fixed_bits_cannot_be_assumed (test_m4_matrix.LayoutLayerTest.test_fixed_bits_cannot_be_assumed) ... ok
+test_flipping_a_fixed_bit_changes_the_identity (test_m4_matrix.LayoutLayerTest.test_flipping_a_fixed_bit_changes_the_identity) ... ok
+test_tied_bits_are_constants_not_primary_inputs (test_m4_matrix.LayoutLayerTest.test_tied_bits_are_constants_not_primary_inputs) ... ok
+test_minneg_times_minneg (test_m4_matrix.SignedWideCounterexampleTest.test_minneg_times_minneg) ... ok
+test_minus_one_squared_wide (test_m4_matrix.SignedWideCounterexampleTest.test_minus_one_squared_wide) ... ok
+test_mixed_and_c_only_signed_are_distinct_values (test_m4_matrix.SignedWideCounterexampleTest.test_mixed_and_c_only_signed_are_distinct_values) ... ok
+test_counterexample_A_altered_aig_is_refused (test_m4_w10_bindings.AggregateCircuitBindingTest.test_counterexample_A_altered_aig_is_refused) ... skipped 'set AE_M4_W10_E2E=1 for the certified word replay'
+test_counterexample_B_dropped_evidence_is_refused (test_m4_w10_bindings.AggregateCircuitBindingTest.test_counterexample_B_dropped_evidence_is_refused) ... skipped 'set AE_M4_W10_E2E=1 for the certified word replay'
+test_positive_full_word_is_audited (test_m4_w10_bindings.AggregateCircuitBindingTest.test_positive_full_word_is_audited) ... skipped 'set AE_M4_W10_E2E=1 for the certified word replay'
+test_genuine_native_decide_is_audited (test_m4_w10_bindings.NativeProvenanceAuditTest.test_genuine_native_decide_is_audited) ... ok
+test_handwritten_ax_stub_without_parent_is_rejected (test_m4_w10_bindings.NativeProvenanceAuditTest.test_handwritten_ax_stub_without_parent_is_rejected) ... ok
+test_stub_whose_parent_does_not_use_it_is_rejected (test_m4_w10_bindings.NativeProvenanceAuditTest.test_stub_whose_parent_does_not_use_it_is_rejected) ... ok
+test_stub_with_axiom_parent_is_rejected (test_m4_w10_bindings.NativeProvenanceAuditTest.test_stub_with_axiom_parent_is_rejected) ... ok
+test_native_pattern_selects_only_ax_stubs (test_m4_w10_bindings.ProvenanceParsingTest.test_native_pattern_selects_only_ax_stubs) ... ok
+test_verdict_matches_private_prefixed_names (test_m4_w10_bindings.ProvenanceParsingTest.test_verdict_matches_private_prefixed_names) ... ok
+test_lean_seconds_is_forwarded_to_both_emitter_and_builder (test_m4_w12_fixes.AggregateTimeoutForwardingTest.test_lean_seconds_is_forwarded_to_both_emitter_and_builder) ... ok
+test_rebuild_requires_a_lean_executable (test_m4_w12_fixes.AggregateTimeoutForwardingTest.test_rebuild_requires_a_lean_executable) ... ok
+test_counterexample_A_fabricated_decide_false_is_rejected (test_m4_w12_fixes.NativeProvenanceExactTest.test_counterexample_A_fabricated_decide_false_is_rejected) ... ok
+test_counterexample_B_suffix_namespace_is_rejected (test_m4_w12_fixes.NativeProvenanceExactTest.test_counterexample_B_suffix_namespace_is_rejected) ... ok
+test_genuine_native_decide_is_audited (test_m4_w12_fixes.NativeProvenanceExactTest.test_genuine_native_decide_is_audited) ... ok
+test_exact_user_name_wins (test_m4_w12_fixes.ProvenanceKeyTest.test_exact_user_name_wins) ... ok
+test_private_prefix_is_folded_but_unrelated_suffix_is_not (test_m4_w12_fixes.ProvenanceKeyTest.test_private_prefix_is_folded_but_unrelated_suffix_is_not) ... ok
+test_genuine_full_word_is_audited (test_m4_w12_fixes.RelabelWithOriginalOleansTest.test_genuine_full_word_is_audited) ... skipped 'set AE_M4_W12_E2E=1 for the certified relabel replay'
+test_relabelled_sources_with_original_oleans_are_rejected (test_m4_w12_fixes.RelabelWithOriginalOleansTest.test_relabelled_sources_with_original_oleans_are_rejected) ... skipped 'set AE_M4_W12_E2E=1 for the certified relabel replay'
+test_resolved_path_content_is_verified (test_m4_w14_b3b1.BindResolvedSourceTest.test_resolved_path_content_is_verified) ... ok
+test_resolved_wrong_source_is_refused (test_m4_w14_b3b1.BindResolvedSourceTest.test_resolved_wrong_source_is_refused) ... ok
+test_shadowed_genuine_source_is_refused (test_m4_w14_b3b1.BindResolvedSourceTest.test_shadowed_genuine_source_is_refused) ... ok
+test_shadowed_module_fails_the_build (test_m4_w14_b3b1.BuilderDuplicateResolutionTest.test_shadowed_module_fails_the_build) ... ok
+test_build_plan_refuses_shadowed_module (test_m4_w14_b3b1.DuplicateResolutionTest.test_build_plan_refuses_shadowed_module) ... ok
+test_shadowing_duplicate_is_refused (test_m4_w14_b3b1.DuplicateResolutionTest.test_shadowing_duplicate_is_refused) ... ok
+test_unique_resolution_returns_the_source (test_m4_w14_b3b1.DuplicateResolutionTest.test_unique_resolution_returns_the_source) ... ok
+test_genuine_private_native_decide_is_audited (test_m4_w14_b3b1.NativeCollisionAuditTest.test_genuine_private_native_decide_is_audited) ... ok
+test_genuine_public_native_decide_is_audited (test_m4_w14_b3b1.NativeCollisionAuditTest.test_genuine_public_native_decide_is_audited) ... ok
+test_private_public_collision_is_rejected (test_m4_w14_b3b1.NativeCollisionAuditTest.test_private_public_collision_is_rejected) ... ok
+test_conflicting_full_name_records_are_marked (test_m4_w14_b3b1.ProvenanceCollisionParsingTest.test_conflicting_full_name_records_are_marked) ... ok
+test_folded_print_tokens_are_unparsable (test_m4_w14_b3b1.ProvenanceCollisionParsingTest.test_folded_print_tokens_are_unparsable) ... ok
+test_single_marked_token_is_still_parsed (test_m4_w14_b3b1.ProvenanceCollisionParsingTest.test_single_marked_token_is_still_parsed) ... ok
+test_unique_private_and_public_entries_still_resolve (test_m4_w14_b3b1.ProvenanceCollisionParsingTest.test_unique_private_and_public_entries_still_resolve) ... ok
+test_verdict_is_ambiguity_aware (test_m4_w14_b3b1.ProvenanceCollisionParsingTest.test_verdict_is_ambiguity_aware) ... ok
+test_matching_rebuild_source_passes (test_m4_w14_b3b1.RebuiltSourceHashTest.test_matching_rebuild_source_passes) ... ok
+test_mismatched_rebuild_source_is_refused (test_m4_w14_b3b1.RebuiltSourceHashTest.test_mismatched_rebuild_source_is_refused) ... ok
+test_duplicated_spec_root_is_refused (test_m4_w14_b3b1.ShadowingRootE2ETest.test_duplicated_spec_root_is_refused) ... skipped 'set AE_M4_W14_E2E=1 for the certified shadowing replay'
+test_genuine_full_word_is_audited (test_m4_w14_b3b1.ShadowingRootE2ETest.test_genuine_full_word_is_audited) ... skipped 'set AE_M4_W14_E2E=1 for the certified shadowing replay'
+test_core_axiom_binds_to_its_environment_name (test_m4_w16_fixes.AxiomIdentityBindingTest.test_core_axiom_binds_to_its_environment_name) ... ok
+test_displayed_name_with_two_identities_is_refused (test_m4_w16_fixes.AxiomIdentityBindingTest.test_displayed_name_with_two_identities_is_refused) ... ok
+test_environment_axiom_without_a_displayed_token_is_refused (test_m4_w16_fixes.AxiomIdentityBindingTest.test_environment_axiom_without_a_displayed_token_is_refused) ... ok
+test_folded_public_private_pair_binds_distinctly (test_m4_w16_fixes.AxiomIdentityBindingTest.test_folded_public_private_pair_binds_distinctly) ... ok
+test_literal_dagger_name_stays_its_own_identity (test_m4_w16_fixes.AxiomIdentityBindingTest.test_literal_dagger_name_stays_its_own_identity) ... ok
+test_no_axioms_binds_to_the_empty_set (test_m4_w16_fixes.AxiomIdentityBindingTest.test_no_axioms_binds_to_the_empty_set) ... ok
+test_private_annotation_binds_to_the_private_environment_name (test_m4_w16_fixes.AxiomIdentityBindingTest.test_private_annotation_binds_to_the_private_environment_name) ... ok
+test_unresolved_displayed_name_is_refused (test_m4_w16_fixes.AxiomIdentityBindingTest.test_unresolved_displayed_name_is_refused) ... ok
+test_verbatim_report_keeps_the_marker (test_m4_w16_fixes.AxiomIdentityBindingTest.test_verbatim_report_keeps_the_marker) ... ok
+test_bool_spec_version_is_refused (test_m4_w16_fixes.ConditionalResumeTypeE2ETest.test_bool_spec_version_is_refused) ... ok
+test_genuine_status_passes_the_gate (test_m4_w16_fixes.ConditionalResumeTypeE2ETest.test_genuine_status_passes_the_gate) ... ok
+test_identity_fields_removed_is_refused (test_m4_w16_fixes.ConditionalResumeTypeE2ETest.test_identity_fields_removed_is_refused) ... ok
+test_raw_sha256_removed_is_refused (test_m4_w16_fixes.ConditionalResumeTypeE2ETest.test_raw_sha256_removed_is_refused) ... ok
+test_explicit_dagger_axiom_collision_is_rejected (test_m4_w16_fixes.DaggerSuffixAuditE2ETest.test_explicit_dagger_axiom_collision_is_rejected) ... ok
+test_genuine_core_axiom_is_audited (test_m4_w16_fixes.DaggerSuffixAuditE2ETest.test_genuine_core_axiom_is_audited) ... ok
+test_genuine_private_native_decide_is_audited (test_m4_w16_fixes.DaggerSuffixAuditE2ETest.test_genuine_private_native_decide_is_audited) ... ok
+test_genuine_public_native_decide_is_audited (test_m4_w16_fixes.DaggerSuffixAuditE2ETest.test_genuine_public_native_decide_is_audited) ... ok
+test_public_private_native_collision_is_rejected (test_m4_w16_fixes.DaggerSuffixAuditE2ETest.test_public_private_native_collision_is_rejected) ... ok
+test_bool_spec_version_is_rejected (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_bool_spec_version_is_rejected) ... ok
+test_float_spec_version_is_rejected (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_float_spec_version_is_rejected) ... ok
+test_genuine_status_identity_is_accepted (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_genuine_status_identity_is_accepted) ... ok
+test_legacy_record_without_spec_identity_is_accepted (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_legacy_record_without_spec_identity_is_accepted) ... ok
+test_missing_identity_fields_are_rejected (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_missing_identity_fields_are_rejected) ... ok
+test_non_string_sha_fields_are_rejected (test_m4_w16_fixes.ResumeTypeStrictnessTest.test_non_string_sha_fields_are_rejected) ... ok
+test_auxiliary_of_an_expected_declaration_is_allowed (test_m4_w17_fixes.AggregateNamespaceGuardTest.test_auxiliary_of_an_expected_declaration_is_allowed) ... ok
+test_foreign_shadow_declaration_is_refused (test_m4_w17_fixes.AggregateNamespaceGuardTest.test_foreign_shadow_declaration_is_refused) ... ok
+test_genuine_declarations_compile (test_m4_w17_fixes.AggregateNamespaceGuardTest.test_genuine_declarations_compile) ... ok
+test_changed_circuit_without_shadow_is_refused (test_m4_w17_fixes.AggregateShadowingE2ETest.test_changed_circuit_without_shadow_is_refused) ... skipped 'set AE_M4_W17_E2E=1 (with cadical) for the certified B1 replay'
+test_genuine_word_is_audited (test_m4_w17_fixes.AggregateShadowingE2ETest.test_genuine_word_is_audited) ... skipped 'set AE_M4_W17_E2E=1 (with cadical) for the certified B1 replay'
+test_smuggled_namespace_shadow_is_refused (test_m4_w17_fixes.AggregateShadowingE2ETest.test_smuggled_namespace_shadow_is_refused) ... skipped 'set AE_M4_W17_E2E=1 (with cadical) for the certified B1 replay'
+test_directives_and_comments_are_left_verbatim (test_m4_w17_fixes.RootQualifyTest.test_directives_and_comments_are_left_verbatim) ... ok
+test_no_unrooted_request_source_survives (test_m4_w17_fixes.RootQualifyTest.test_no_unrooted_request_source_survives) ... ok
+test_output_word_reference_is_root_qualified (test_m4_w17_fixes.RootQualifyTest.test_output_word_reference_is_root_qualified) ... ok
+test_pacast_and_builtin_references_are_root_qualified (test_m4_w17_fixes.RootQualifyTest.test_pacast_and_builtin_references_are_root_qualified) ... ok
+test_per_bit_circuit_reference_is_root_qualified (test_m4_w17_fixes.RootQualifyTest.test_per_bit_circuit_reference_is_root_qualified) ... ok
+test_requested_circuit_is_root_qualified (test_m4_w17_fixes.RootQualifyTest.test_requested_circuit_is_root_qualified) ... ok
+test_dagger_named_axiom_is_rejected (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_dagger_named_axiom_is_rejected) ... ok
+test_fabricated_propext_in_type_is_rejected (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_fabricated_propext_in_type_is_rejected) ... ok
+test_genuine_core_axiom_is_audited (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_genuine_core_axiom_is_audited) ... ok
+test_genuine_private_native_decide_is_audited (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_genuine_private_native_decide_is_audited) ... ok
+test_genuine_public_native_decide_is_audited (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_genuine_public_native_decide_is_audited) ... ok
+test_incomplete_report_is_refused (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_incomplete_report_is_refused) ... ok
+test_no_axioms_is_audited_with_empty_set (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_no_axioms_is_audited_with_empty_set) ... ok
+test_spaced_axiom_with_report_like_type_is_rejected (test_m4_w17_fixes.StructuredAxiomAuditReplayTest.test_spaced_axiom_with_report_like_type_is_rejected) ... ok
+test_audit_type_absent_is_none (test_m4_w17_fixes.StructuredAxiomParseTest.test_audit_type_absent_is_none) ... ok
+test_audit_type_is_decoded (test_m4_w17_fixes.StructuredAxiomParseTest.test_audit_type_is_decoded) ... ok
+test_count_mismatch_is_refused (test_m4_w17_fixes.StructuredAxiomParseTest.test_count_mismatch_is_refused) ... ok
+test_genuine_core_axioms_bind (test_m4_w17_fixes.StructuredAxiomParseTest.test_genuine_core_axioms_bind) ... ok
+test_malformed_json_line_is_refused (test_m4_w17_fixes.StructuredAxiomParseTest.test_malformed_json_line_is_refused) ... ok
+test_missing_end_sentinel_is_refused (test_m4_w17_fixes.StructuredAxiomParseTest.test_missing_end_sentinel_is_refused) ... ok
+test_missing_string_fields_is_refused (test_m4_w17_fixes.StructuredAxiomParseTest.test_missing_string_fields_is_refused) ... ok
+test_whitespace_name_round_trips (test_m4_w17_fixes.StructuredAxiomParseTest.test_whitespace_name_round_trips) ... ok
+test_zero_axioms_requires_the_end_sentinel (test_m4_w17_fixes.StructuredAxiomParseTest.test_zero_axioms_requires_the_end_sentinel) ... ok
+test_aggregate_manifest_schema_forbids_the_audit_theorem_field (test_m4_w19_fixes.ConflictingTheoremFieldsTest.test_aggregate_manifest_schema_forbids_the_audit_theorem_field) ... ok
+test_build_manifest_schema_forbids_the_aggregate_theorem_field (test_m4_w19_fixes.ConflictingTheoremFieldsTest.test_build_manifest_schema_forbids_the_aggregate_theorem_field) ... ok
+test_conflicting_theorem_fields_defeat_the_index_binding (test_m4_w19_fixes.ConflictingTheoremFieldsTest.test_conflicting_theorem_fields_defeat_the_index_binding) ... ok
+test_genuine_aggregate_manifest_binds_its_aggregate_theorem (test_m4_w19_fixes.ConflictingTheoremFieldsTest.test_genuine_aggregate_manifest_binds_its_aggregate_theorem) ... ok
+test_genuine_build_manifest_binds_its_audit_theorem (test_m4_w19_fixes.ConflictingTheoremFieldsTest.test_genuine_build_manifest_binds_its_audit_theorem) ... ok
+test_embedded_spec_type_guard_refuses_an_explicit_null_addend (test_m4_w19_fixes.NoncanonicalNullAddendTest.test_embedded_spec_type_guard_refuses_an_explicit_null_addend) ... ok
+test_explicit_null_addend_is_refused_by_both_identity_gates (test_m4_w19_fixes.NoncanonicalNullAddendTest.test_explicit_null_addend_is_refused_by_both_identity_gates) ... ok
+test_from_obj_refuses_an_explicit_null_addend (test_m4_w19_fixes.NoncanonicalNullAddendTest.test_from_obj_refuses_an_explicit_null_addend) ... ok
+test_genuine_no_addend_record_is_accepted (test_m4_w19_fixes.NoncanonicalNullAddendTest.test_genuine_no_addend_record_is_accepted) ... ok
+test_schema_forbids_a_null_addend (test_m4_w19_fixes.NoncanonicalNullAddendTest.test_schema_forbids_a_null_addend) ... ok
+test_genuine_resume_passes_the_identity_gate (test_m4_w19_fixes.NullAddendProductionResumeTest.test_genuine_resume_passes_the_identity_gate) ... ok
+test_null_addend_is_refused_by_production_resume (test_m4_w19_fixes.NullAddendProductionResumeTest.test_null_addend_is_refused_by_production_resume) ... ok
+test_assumption_base_must_equal_the_outer_spec (test_m4_w19_fixes.ScenarioBAssumptionOuterBindingTest.test_assumption_base_must_equal_the_outer_spec) ... ok
+test_assumption_cofactor_hash_must_equal_the_outer_cofactor (test_m4_w19_fixes.ScenarioBAssumptionOuterBindingTest.test_assumption_cofactor_hash_must_equal_the_outer_cofactor) ... ok
+test_assumption_raw_hash_must_equal_the_outer_raw_identity (test_m4_w19_fixes.ScenarioBAssumptionOuterBindingTest.test_assumption_raw_hash_must_equal_the_outer_raw_identity) ... ok
+test_genuine_scenario_b_status_is_accepted (test_m4_w19_fixes.ScenarioBAssumptionOuterBindingTest.test_genuine_scenario_b_status_is_accepted) ... ok
+test_radix2_wide_mac_generates_shared_certificate (test_m4_w2_ast_shared.AstCapAuditTest.test_radix2_wide_mac_generates_shared_certificate) ... skipped 'set AE_M4_AST_AUDIT=1 to run the AST cap audit'
+test_repo_signed_mac_c2_relative_assumption_audits (test_m4_w2_ast_shared.AstCapAuditTest.test_repo_signed_mac_c2_relative_assumption_audits) ... skipped 'set AE_M4_AST_AUDIT=1 to run the AST cap audit'
+test_exponential_cone_is_shared_not_expanded (test_m4_w2_ast_shared.AstSharedEncodingTest.test_exponential_cone_is_shared_not_expanded) ... ok
+test_projected_length_is_exact_and_byte_stable_for_small_cones (test_m4_w2_ast_shared.AstSharedEncodingTest.test_projected_length_is_exact_and_byte_stable_for_small_cones) ... ok
+test_booth_non_monotone_correction_geometry_audits (test_m4_w2_row_geometry.SignedMacNonMonotoneAuditTest.test_booth_non_monotone_correction_geometry_audits) ... skipped 'set AE_M4_ROW_AUDIT=1 to run the signed MAC row audit'
+test_single_bit_signed_mac_audits (test_m4_w2_row_geometry.SignedMacNonMonotoneAuditTest.test_single_bit_signed_mac_audits) ... skipped 'set AE_M4_ROW_AUDIT=1 to run the signed MAC row audit'
+test_booth_signed_mac_correction_row_is_non_monotone (test_m4_w2_row_geometry.SignedMacRowGeometryTest.test_booth_signed_mac_correction_row_is_non_monotone) ... ok
+test_reconstruct_rows_fills_the_gap_in_order (test_m4_w2_row_geometry.SignedMacRowGeometryTest.test_reconstruct_rows_fills_the_gap_in_order) ... ok
+test_reconstruct_rows_rejects_duplicate_and_out_of_range_ids (test_m4_w2_row_geometry.SignedMacRowGeometryTest.test_reconstruct_rows_rejects_duplicate_and_out_of_range_ids) ... ok
+test_simple_signed_mac_aliases_are_not_a_prefix (test_m4_w2_row_geometry.SignedMacRowGeometryTest.test_simple_signed_mac_aliases_are_not_a_prefix) ... ok
+test_full_unsigned_sparse_word_bits_all_audit (test_m4_w5_terminal.TerminalCarryAuditTest.test_full_unsigned_sparse_word_bits_all_audit) ... skipped 'set AE_M4_W5_TERMINAL=1 to run the certified terminal audit'
+test_emitter_selects_digit_lemma_for_repeated_word (test_m4_w5_terminal.TerminalCarryEmittedProofTest.test_emitter_selects_digit_lemma_for_repeated_word) ... ok
+test_counterexample_a_radix2_wide_mac_audits (test_m4_w6_dag.DagCertifiedTest.test_counterexample_a_radix2_wide_mac_audits) ... skipped 'set AE_M4_W6_DAG=1 to run the dag certified replay'
+test_degenerate_full_word_aggregate_audits (test_m4_w6_dag.DagCertifiedTest.test_degenerate_full_word_aggregate_audits) ... skipped 'set AE_M4_W6_DAG=1 to run the dag certified replay'
+test_distinct_gate_nodes_appear_once (test_m4_w6_dag.DagConeShapeTest.test_distinct_gate_nodes_appear_once) ... ok
+test_projected_over_cap_cone_becomes_a_topo_dag (test_m4_w6_dag.DagConeShapeTest.test_projected_over_cap_cone_becomes_a_topo_dag) ... ok
+test_small_cone_still_uses_the_tree_path (test_m4_w6_dag.DagConeShapeTest.test_small_cone_still_uses_the_tree_path) ... ok
+test_complete_names_are_kept (test_m4_w7_bypasses.AxiomReportParsingTest.test_complete_names_are_kept) ... ok
+test_empty_axiom_body_is_unparsable (test_m4_w7_bypasses.AxiomReportParsingTest.test_empty_axiom_body_is_unparsable) ... ok
+test_hand_written_native_stub_is_rejected (test_m4_w7_bypasses.AxiomReportParsingTest.test_hand_written_native_stub_is_rejected) ... ok
+test_primed_name_is_not_truncated (test_m4_w7_bypasses.AxiomReportParsingTest.test_primed_name_is_not_truncated) ... ok
+test_printer_marker_is_stripped (test_m4_w7_bypasses.AxiomReportParsingTest.test_printer_marker_is_stripped) ... ok
+test_toolchain_native_stub_is_approved (test_m4_w7_bypasses.AxiomReportParsingTest.test_toolchain_native_stub_is_approved) ... ok
+test_unicode_name_is_not_dropped (test_m4_w7_bypasses.AxiomReportParsingTest.test_unicode_name_is_not_dropped) ... ok
+test_embedded_spec_floor_is_preserved (test_m4_w7_bypasses.LegacyReceiptTest.test_embedded_spec_floor_is_preserved) ... ok
+test_legacy_floor_reconstructs_unsigned (test_m4_w7_bypasses.LegacyReceiptTest.test_legacy_floor_reconstructs_unsigned) ... ok
+test_cli_rejects_signed_upgrade_of_legacy_receipt (test_m4_w7_bypasses.LegacyResumeRejectionTest.test_cli_rejects_signed_upgrade_of_legacy_receipt) ... ok
+test_helper_flags_signed_upgrade_of_legacy_receipt (test_m4_w7_bypasses.LegacyResumeRejectionTest.test_helper_flags_signed_upgrade_of_legacy_receipt) ... ok
+test_missing_search_summary_is_rejected (test_m4_w7_bypasses.MissingModelMetadataTest.test_missing_search_summary_is_rejected) ... ok
+test_fixed_and_assume_is_rejected_at_parse_time (test_m4_w7_bypasses.ParseTimeRejectionTest.test_fixed_and_assume_is_rejected_at_parse_time) ... ok
+test_env_override_is_ignored (test_m4_w7_bypasses.PolicyIdentityTest.test_env_override_is_ignored) ... ok
+test_replaced_policy_file_is_refused (test_m4_w7_bypasses.PolicyIdentityTest.test_replaced_policy_file_is_refused) ... ok
+test_repository_policy_sha_is_recorded (test_m4_w7_bypasses.PolicyIdentityTest.test_repository_policy_sha_is_recorded) ... ok
+test_run_raw_frontier_imports_shared_builder (test_m4_w9_radix8_compact.FrontendAliasSharedTest.test_run_raw_frontier_imports_shared_builder) ... ok
+test_fixed_compact_radix8_audits (test_m4_w9_radix8_compact.Radix8CompactAuditTest.test_fixed_compact_radix8_audits) ... skipped 'set AE_M4_W9_RADIX8=1 for the certified radix8 audit'
+test_fixed_compact_radix8_searches (test_m4_w9_radix8_compact.Radix8CompactSearchTest.test_fixed_compact_radix8_searches) ... ok
+test_correct_mapping_screens (test_mac_negative.MacNegativeTest.test_correct_mapping_screens) ... ok
+test_wrong_c_claim_produces_a_counterexample (test_mac_negative.MacNegativeTest.test_wrong_c_claim_produces_a_counterexample) ... ok
+test_wrong_output_mapping_produces_a_counterexample (test_mac_negative.MacNegativeTest.test_wrong_output_mapping_produces_a_counterexample) ... ok
+test_comparison_shortcut_requires_independent_pin_semantics (test_partial_products.PartialProductTest.test_comparison_shortcut_requires_independent_pin_semantics) ... ok
+test_math_join_supports_product_bits_above_63 (test_partial_products.PartialProductTest.test_math_join_supports_product_bits_above_63) ... ok
+test_math_join_supports_rectangular_operand_layouts (test_partial_products.PartialProductTest.test_math_join_supports_rectangular_operand_layouts) ... ok
+test_row_layout_is_exactly_the_legacy_stride_for_unsigned (test_partial_products.PartialProductTest.test_row_layout_is_exactly_the_legacy_stride_for_unsigned) ... ok
+test_simple_example_checker_uses_declared_widths (test_partial_products.PartialProductTest.test_simple_example_checker_uses_declared_widths) ... ok
+test_tied_positions_for_each_model_swap_and_math_sign (test_partial_products.PartialProductTest.test_tied_positions_for_each_model_swap_and_math_sign) ... ok
+test_unsigned_products_for_each_model_and_operand_order (test_partial_products.PartialProductTest.test_unsigned_products_for_each_model_and_operand_order) ... ok
+test_agrees_with_all_ones_sum (test_prefix_bound.PrefixBoundTest.test_agrees_with_all_ones_sum) ... ok
+test_bound_is_sound_on_random_frontiers (test_prefix_bound.PrefixBoundTest.test_bound_is_sound_on_random_frontiers) ... ok
+test_low_prefix_weight_is_provably_zero (test_prefix_bound.PrefixBoundTest.test_low_prefix_weight_is_provably_zero) ... ok
+test_weight_above_the_power_of_two_is_not_claimed (test_prefix_bound.PrefixBoundTest.test_weight_above_the_power_of_two_is_not_claimed) ... ok
+test_weight_at_the_power_of_two_is_not_claimed (test_prefix_bound.PrefixBoundTest.test_weight_at_the_power_of_two_is_not_claimed) ... ok
+test_names_match_for_nested_one_command_workspace (test_receipt_layout.ReceiptLayout.test_names_match_for_nested_one_command_workspace) ... ok
+test_missing_fields_read_as_zero (test_recover_compressors.PeelWeakTest.test_missing_fields_read_as_zero) ... ok
+test_threshold_is_slot_relative (test_recover_compressors.PeelWeakTest.test_threshold_is_slot_relative) ... ok
+test_products_are_and_gates_of_operand_bits (test_recover_compressors.RecoverCompressorsTest.test_products_are_and_gates_of_operand_bits) ... ok
+test_recovery_is_defined_for_the_simple_model_only (test_recover_compressors.RecoverCompressorsTest.test_recovery_is_defined_for_the_simple_model_only) ... ok
+test_recovery_returns_verified_full_adder_rows (test_recover_compressors.RecoverCompressorsTest.test_recovery_returns_verified_full_adder_rows) ... ok
+test_replay_applies_scaling_to_both_ends (test_rule_bank.RuleBankOrder.test_replay_applies_scaling_to_both_ends) ... ok
+test_replay_recovers_legacy_tail_order_but_rejects_bad_trace (test_rule_bank.RuleBankOrder.test_replay_recovers_legacy_tail_order_but_rejects_bad_trace) ... ok
+test_loads_only_the_two_aggregate_banks (test_rule_banks.RuleBanksTest.test_loads_only_the_two_aggregate_banks) ... ok
+test_signed_assume_search_only_is_admitted (test_signed_assumed_mac.SignedAssumedMacTest.test_signed_assume_search_only_is_admitted)
+Search/cofactor front end only -- this does not certify ``macAssuming``. ... ok
+test_signed_terms_represent_wordS_of_c (test_signed_mac.SignedAddendTermsTest.test_signed_terms_represent_wordS_of_c) ... ok
+test_unsigned_terms_are_the_plain_bits (test_signed_mac.SignedAddendTermsTest.test_unsigned_terms_are_the_plain_bits) ... ok
+test_signed_product_reference_is_unchanged (test_signed_mac.SignedAndUnsignedRegressionTest.test_signed_product_reference_is_unchanged) ... ok
+test_fixed_and_sparse_signed_mac_reference (test_signed_mac.SignedFixedReferenceTest.test_fixed_and_sparse_signed_mac_reference) ... ok
+test_fixed_signed_compact_matches_keep (test_signed_mac.SignedFixedReferenceTest.test_fixed_signed_compact_matches_keep) ... ok
+test_both_signed_wide_mac_audits (test_signed_mac.SignedMacAuditTest.test_both_signed_wide_mac_audits) ... skipped 'set AE_SIGNED_MAC_AUDIT=1 to run the signed MAC Lean audit'
+test_signed_sparse_mac_audits (test_signed_mac.SignedMacAuditTest.test_signed_sparse_mac_audits) ... skipped 'set AE_SIGNED_MAC_AUDIT=1 to run the signed MAC Lean audit'
+test_entry_point_admits_the_supported_case (test_signed_mac.SignedMacGuardTest.test_entry_point_admits_the_supported_case) ... ok
+test_cross_row_is_last_at_product_width (test_signed_mac.SignedMacLayoutTest.test_cross_row_is_last_at_product_width) ... ok
+test_row_kinds_align_with_geometry (test_signed_mac.SignedMacLayoutTest.test_row_kinds_align_with_geometry) ... ok
+test_signed_narrow_geometry_matches_m3 (test_signed_mac.SignedMacLayoutTest.test_signed_narrow_geometry_matches_m3) ... ok
+test_unsigned_geometry_is_unchanged_by_kinds (test_signed_mac.SignedMacLayoutTest.test_unsigned_geometry_is_unchanged_by_kinds) ... ok
+test_netlist_matches_inputspec_oracle (test_signed_mac.SignedMacModelLayerTest.test_netlist_matches_inputspec_oracle) ... ok
+test_c_only_signed_addend_all_output_bits (test_signed_mac.SignedMacReferenceTest.test_c_only_signed_addend_all_output_bits) ... ok
+test_minus_one_squared_narrow_has_no_cross_row (test_signed_mac.SignedMacReferenceTest.test_minus_one_squared_narrow_has_no_cross_row) ... ok
+test_minus_one_squared_wide_cross_bit (test_signed_mac.SignedMacReferenceTest.test_minus_one_squared_wide_cross_bit) ... ok
+test_missing_cross_term_is_a_real_wide_counterexample (test_signed_mac.SignedMacReferenceTest.test_missing_cross_term_is_a_real_wide_counterexample) ... ok
+test_missing_signed_c_negative_is_a_real_counterexample (test_signed_mac.SignedMacReferenceTest.test_missing_signed_c_negative_is_a_real_counterexample) ... ok
+test_signed_mac_all_models_signedness_and_swap (test_signed_mac.SignedMacReferenceTest.test_signed_mac_all_models_signedness_and_swap) ... ok
+test_signed_mac_synthetic_searches_close (test_signed_mac.SignedMacSyntheticTest.test_signed_mac_synthetic_searches_close) ... ok
+test_correct_signedness_screens (test_signed_negative.SignedNegativeTest.test_correct_signedness_screens) ... ok
+test_wrong_signedness_produces_a_counterexample (test_signed_negative.SignedNegativeTest.test_wrong_signedness_produces_a_counterexample) ... ok
+test_resume_rejects_a_signedness_mismatch (test_signed_negative.SignedResumeTest.test_resume_rejects_a_signedness_mismatch) ... ok
+test_bits_matches_explicit_twos_complement (test_signed_products.NegativeBitExtractionTest.test_bits_matches_explicit_twos_complement) ... ok
+test_lean_signed_operand_word_is_the_zero_extended_data_word (test_signed_products.SignedAdapterTest.test_lean_signed_operand_word_is_the_zero_extended_data_word) ... ok
+test_mac_signed_builds_a_wider_addend_spec (test_signed_products.SignedAdapterTest.test_mac_signed_builds_a_wider_addend_spec) ... ok
+test_signed_mult_reserves_a_full_product_width (test_signed_products.SignedAdapterTest.test_signed_mult_reserves_a_full_product_width) ... ok
+test_c_only_signed_is_detected_by_any_signed (test_signed_products.SignedGuardTest.test_c_only_signed_is_detected_by_any_signed) ... ok
+test_p2_capabilities_are_no_longer_rejected (test_signed_products.SignedGuardTest.test_p2_capabilities_are_no_longer_rejected) ... ok
+test_signed_booth_is_allowed (test_signed_products.SignedGuardTest.test_signed_booth_is_allowed) ... ok
+test_signed_simple_text_uses_wordS_productS_and_int_to_nat (test_signed_products.SignedLeanTextTest.test_signed_simple_text_uses_wordS_productS_and_int_to_nat) ... ok
+test_unsigned_simple_text_is_unchanged (test_signed_products.SignedLeanTextTest.test_unsigned_simple_text_is_unchanged) ... ok
+test_mixed_signedness_synthetic_netlists_close (test_signed_products.SignedMixedSyntheticTest.test_mixed_signedness_synthetic_netlists_close) ... ok
+test_signed_simple_appends_the_correction_rows (test_signed_products.SignedRowLayoutTest.test_signed_simple_appends_the_correction_rows) ... ok
+test_signed_swap_exchanges_the_correction_rows (test_signed_products.SignedRowLayoutTest.test_signed_swap_exchanges_the_correction_rows) ... ok
+test_unsigned_row_layout_is_exactly_the_legacy_stride (test_signed_products.SignedRowLayoutTest.test_unsigned_row_layout_is_exactly_the_legacy_stride) ... ok
+test_mixed_signedness_rectangular (test_signed_products.SignedSimpleReferenceTest.test_mixed_signedness_rectangular) ... ok
+test_one_bit_signed (test_signed_products.SignedSimpleReferenceTest.test_one_bit_signed) ... ok
+test_signed_booth_boundaries (test_signed_products.SignedSimpleReferenceTest.test_signed_booth_boundaries) ... ok
+test_signed_booth_products_all_models_swap_and_math_sign (test_signed_products.SignedSimpleReferenceTest.test_signed_booth_products_all_models_swap_and_math_sign) ... ok
+test_signed_simple_products_all_signedness_swap_and_math_sign (test_signed_products.SignedSimpleReferenceTest.test_signed_simple_products_all_signedness_swap_and_math_sign) ... ok
+test_signed_square_extremes (test_signed_products.SignedSimpleReferenceTest.test_signed_square_extremes) ... ok
+test_fresh_signed_c_is_honoured (test_signedness_flags.CliSignednessGuardTest.test_fresh_signed_c_is_honoured) ... ok
+test_input_spec_conflicting_signed_a_is_rejected (test_signedness_flags.CliSignednessGuardTest.test_input_spec_conflicting_signed_a_is_rejected) ... ok
+test_input_spec_conflicting_signed_c_is_rejected (test_signedness_flags.CliSignednessGuardTest.test_input_spec_conflicting_signed_c_is_rejected) ... ok
+test_matching_input_spec_still_runs (test_signedness_flags.CliSignednessGuardTest.test_matching_input_spec_still_runs) ... ok
+test_resume_with_signed_c_is_rejected (test_signedness_flags.CliSignednessGuardTest.test_resume_with_signed_c_is_rejected) ... ok
+test_absent_addend_is_unsigned (test_signedness_flags.FlagPredicateTest.test_absent_addend_is_unsigned) ... ok
+test_every_set_flag_must_match_the_whole_triple (test_signedness_flags.FlagPredicateTest.test_every_set_flag_must_match_the_whole_triple) ... ok
+test_signed_c_triple (test_signedness_flags.FlagPredicateTest.test_signed_c_triple) ... ok
+test_unsigned_triple (test_signedness_flags.FlagPredicateTest.test_unsigned_triple) ... ok
+test_identity_is_stable (test_spec_identity.IdentityDistinctionTest.test_identity_is_stable) ... ok
+test_same_raw_different_bit_is_a_different_identity (test_spec_identity.IdentityDistinctionTest.test_same_raw_different_bit_is_a_different_identity) ... ok
+test_same_raw_different_output_mapping_is_a_different_identity (test_spec_identity.IdentityDistinctionTest.test_same_raw_different_output_mapping_is_a_different_identity) ... ok
+test_same_raw_different_widths_is_a_different_identity (test_spec_identity.IdentityDistinctionTest.test_same_raw_different_widths_is_a_different_identity) ... ok
+test_signed_addend_and_signed_mac_change_the_identity (test_spec_identity.IdentityDistinctionTest.test_signed_addend_and_signed_mac_change_the_identity) ... ok
+test_signedness_changes_the_identity_and_blocks_resume (test_spec_identity.IdentityDistinctionTest.test_signedness_changes_the_identity_and_blocks_resume) ... ok
+test_signedness_fixed_bits_and_addend_change_identity (test_spec_identity.IdentityDistinctionTest.test_signedness_fixed_bits_and_addend_change_identity) ... ok
+test_direct_and_swapped_layouts (test_spec_identity.OperandRolesTest.test_direct_and_swapped_layouts) ... ok
+test_different_raw_is_rejected (test_spec_identity.ResumeRejectionTest.test_different_raw_is_rejected) ... ok
+test_different_spec_is_rejected (test_spec_identity.ResumeRejectionTest.test_different_spec_is_rejected) ... ok
+test_legacy_record_with_other_raw_is_rejected (test_spec_identity.ResumeRejectionTest.test_legacy_record_with_other_raw_is_rejected) ... ok
+test_legacy_record_without_spec_identity_is_accepted (test_spec_identity.ResumeRejectionTest.test_legacy_record_without_spec_identity_is_accepted) ... ok
+test_matching_identity_is_accepted (test_spec_identity.ResumeRejectionTest.test_matching_identity_is_accepted) ... ok
+test_partial_identity_is_not_treated_as_legacy (test_spec_identity.ResumeRejectionTest.test_partial_identity_is_not_treated_as_legacy) ... ok
+test_dropping_all_spec_fields_does_not_select_legacy (test_spec_identity.StatusIdentityStrictnessTest.test_dropping_all_spec_fields_does_not_select_legacy) ... ok
+test_dropping_raw_sha256_does_not_fall_back_to_sha256 (test_spec_identity.StatusIdentityStrictnessTest.test_dropping_raw_sha256_does_not_fall_back_to_sha256) ... ok
+test_genuine_status_identity_is_accepted (test_spec_identity.StatusIdentityStrictnessTest.test_genuine_status_identity_is_accepted) ... ok
+test_partial_identity_is_rejected (test_spec_identity.StatusIdentityStrictnessTest.test_partial_identity_is_rejected) ... ok
+test_complemented_cut_preserves_both_mismatch_branches (test_terminal_split.TerminalSplitTest.test_complemented_cut_preserves_both_mismatch_branches) ... ok
+test_recovery_keeps_screening_when_an_interval_reaches_the_output (test_terminal_split.TerminalSplitTest.test_recovery_keeps_screening_when_an_interval_reaches_the_output) ... ok
+test_relaxation_accounts_for_the_sign_of_the_removed_term (test_terminal_split.TerminalSplitTest.test_relaxation_accounts_for_the_sign_of_the_removed_term) ... ok
+test_unsigned_contiguous_path_is_unchanged (test_word_aggregate_emitters.RefEqualityTest.test_unsigned_contiguous_path_is_unchanged) ... ok
+test_unsigned_sparse_with_addend_unfolds_cnat (test_word_aggregate_emitters.RefEqualityTest.test_unsigned_sparse_with_addend_unfolds_cnat) ... ok
+test_unsigned_sparse_without_addend_does_not_unfold_cnat (test_word_aggregate_emitters.RefEqualityTest.test_unsigned_sparse_without_addend_does_not_unfold_cnat) ... ok
+test_contiguous_recoder_keeps_the_elementwise_branch (test_word_aggregate_emitters.SignedAInputEqTest.test_contiguous_recoder_keeps_the_elementwise_branch) ... ok
+test_signed_sparse_recoder_still_sign_extends (test_word_aggregate_emitters.SignedAInputEqTest.test_signed_sparse_recoder_still_sign_extends) ... ok
+test_unsigned_sparse_recoder_reads_the_same_index (test_word_aggregate_emitters.SignedAInputEqTest.test_unsigned_sparse_recoder_reads_the_same_index) ... ok
+test_manifest_theorem_mismatch_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_manifest_theorem_mismatch_is_rejected) ... ok
+test_missing_arithmetic_rows_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_missing_arithmetic_rows_is_rejected) ... ok
+test_missing_olean_hash_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_missing_olean_hash_is_rejected) ... ok
+test_non_audited_index_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_non_audited_index_is_rejected) ... ok
+test_status_hash_field_that_disagrees_with_its_spec_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_status_hash_field_that_disagrees_with_its_spec_is_rejected) ... ok
+test_swapped_olean_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_swapped_olean_is_rejected) ... ok
+test_tampered_hash_cannot_repoint_an_old_certificate (test_word_aggregate_identity.AggregateBindingTest.test_tampered_hash_cannot_repoint_an_old_certificate) ... ok
+test_tampered_proof_source_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_tampered_proof_source_is_rejected) ... ok
+test_tree_without_search_evidence_is_rejected (test_word_aggregate_identity.AggregateBindingTest.test_tree_without_search_evidence_is_rejected) ... ok
+test_synchronised_identity_relabel_is_rejected (test_word_aggregate_identity.AggregateCertifiedTest.test_synchronised_identity_relabel_is_rejected) ... skipped 'set AE_WORD_FIX_E2E=1 to run the certified fix replay'
+test_unsigned_sparse_recoder_without_addend (test_word_aggregate_identity.AggregateCertifiedTest.test_unsigned_sparse_recoder_without_addend) ... skipped 'set AE_WORD_FIX_E2E=1 to run the certified fix replay'
+test_unsigned_sparse_without_addend (test_word_aggregate_identity.AggregateCertifiedTest.test_unsigned_sparse_without_addend) ... skipped 'set AE_WORD_FIX_E2E=1 to run the certified fix replay'
+test_guard_edge_modules_are_prefixed (test_word_bridge_naming.BridgeNamingTest.test_guard_edge_modules_are_prefixed) ... skipped 'set AE_BRIDGE_NAMING=1 to run the bridge naming audit'
+test_acc_next_whole_word (test_word_end_to_end.WordEndToEndTest.test_acc_next_whole_word) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_mac_words_narrow_equal_wide_c (test_word_end_to_end.WordEndToEndTest.test_mac_words_narrow_equal_wide_c) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_partial_map_is_a_conjunction (test_word_end_to_end.WordEndToEndTest.test_partial_map_is_a_conjunction) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_signed_partial_is_a_conjunction (test_word_end_to_end.WordEndToEndTest.test_signed_partial_is_a_conjunction) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_signed_whole_words_and_mac (test_word_end_to_end.WordEndToEndTest.test_signed_whole_words_and_mac) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_unsigned_whole_word (test_word_end_to_end.WordEndToEndTest.test_unsigned_whole_word) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_wrong_result_bit_mapping_blocks_the_aggregate (test_word_end_to_end.WordEndToEndTest.test_wrong_result_bit_mapping_blocks_the_aggregate) ... skipped 'set AE_WORD_E2E=1 to run the whole-word end-to-end suite'
+test_empty_prefix_reproduces_the_legacy_names (test_word_naming.WordNamingTest.test_empty_prefix_reproduces_the_legacy_names) ... ok
+test_prefixed_names_are_isolated (test_word_naming.WordNamingTest.test_prefixed_names_are_isolated) ... ok
+test_two_prefixes_compile_in_one_root (test_word_naming.WordNamingTest.test_two_prefixes_compile_in_one_root) ... ok
+test_bit_report_flags_unclosed_and_failed (test_word_report.WordReportTest.test_bit_report_flags_unclosed_and_failed) ... ok
+test_bit_report_summarises_the_cost_sources (test_word_report.WordReportTest.test_bit_report_summarises_the_cost_sources) ... ok
+test_signed_base_keeps_signedness_across_per_bits (test_word_spec.SignedWordSpecTest.test_signed_base_keeps_signedness_across_per_bits) ... ok
+test_signed_full_word_and_mac_claim (test_word_spec.SignedWordSpecTest.test_signed_full_word_and_mac_claim) ... ok
+test_canonical_round_trip (test_word_spec.WordSpecTest.test_canonical_round_trip) ... ok
+test_duplicate_output_index_is_rejected (test_word_spec.WordSpecTest.test_duplicate_output_index_is_rejected) ... ok
+test_duplicate_result_bit_is_rejected (test_word_spec.WordSpecTest.test_duplicate_result_bit_is_rejected) ... ok
+test_full_word_bijection (test_word_spec.WordSpecTest.test_full_word_bijection) ... ok
+test_full_word_mac_base (test_word_spec.WordSpecTest.test_full_word_mac_base) ... ok
+test_missing_bit_is_a_conjunction_not_a_word (test_word_spec.WordSpecTest.test_missing_bit_is_a_conjunction_not_a_word) ... ok
+test_out_of_range_result_bit_is_rejected (test_word_spec.WordSpecTest.test_out_of_range_result_bit_is_rejected) ... ok
+test_per_bit_specs_share_operands_but_not_identity (test_word_spec.WordSpecTest.test_per_bit_specs_share_operands_but_not_identity) ... ok
+test_strict_loader_rejects_out_of_order_map (test_word_spec.WordSpecTest.test_strict_loader_rejects_out_of_order_map) ... ok
+test_strict_loader_rejects_unknown_and_duplicate_fields (test_word_spec.WordSpecTest.test_strict_loader_rejects_unknown_and_duplicate_fields) ... ok
+test_unordered_map_is_canonicalised_by_result_bit (test_word_spec.WordSpecTest.test_unordered_map_is_canonicalised_by_result_bit) ... ok
+
+----------------------------------------------------------------------
+Ran 627 tests in 1272.687s
+
+OK (skipped=44)
