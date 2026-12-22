@@ -72,6 +72,9 @@ struct WordSpec {
 
     [[nodiscard]] bool is_full_word() const;
     [[nodiscard]] std::string claim() const;  // "word" or "conjunction"
+    // The single-bit InputSpec for a result bit (shared operands, per-entry
+    // result_bit/output_index) — word_spec.WordSpec.per_bit.
+    [[nodiscard]] InputSpec per_bit(unsigned result_bit) const;
     [[nodiscard]] Json obj() const;
     [[nodiscard]] std::string canonical_json() const;
     [[nodiscard]] std::string word_sha256() const;

@@ -9,12 +9,14 @@ add_library(affinity_engine STATIC
     src/bitvec.cpp
     src/emit.cpp
     src/emit_math.cpp
+    src/emit_word.cpp
     src/engine.cpp
     src/io.cpp
     src/json.cpp
     src/search.cpp
     src/search_edges.cpp
     src/run.cpp
+    src/run_word.cpp
     src/sha256.cpp
     src/spec.cpp
     src/workspace.cpp)
@@ -61,6 +63,10 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # generators.  Not installed; the public library stays entry-point free.
     add_executable(ae-emit tools/ae_emit.cpp)
     target_link_libraries(ae-emit PRIVATE affinity_engine)
+
+    # M5 P4 4.7 hybrid proof drivers (run_with_lean / run_word).  Not installed.
+    add_executable(ae-run tools/ae_run.cpp)
+    target_link_libraries(ae-run PRIVATE affinity_engine)
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TESTS)

@@ -51,7 +51,10 @@ namespace {
                  "  ae-emit prepare-lean AIG EVIDENCE OUT --solver S --support-dir DIR "
                  "[--module-prefix P]\n"
                  "  ae-emit prepare-lean-assumed RAW COFACTOR EVIDENCE OUT --assumption A "
-                 "--transfer-dir D --solver S --support-dir DIR [--module-prefix P]\n";
+                 "--transfer-dir D --solver S --support-dir DIR [--module-prefix P]\n"
+                 "  ae-emit word-aggregate AIG WORD_SPEC --runs DIR --out DIR --lean LEAN "
+                 "--lean-build-graph LBG.py [--report R] [--lean-path D]... [--python PY] "
+                 "[--cpus N] [--lean-seconds N] [--module-prefix P]\n";
     std::exit(2);
 }
 
@@ -395,6 +398,42 @@ int main(int argc, char** argv) {
             const emit::AssumedResult r =
                 emit::prepare_lean_assumed(argv[2], argv[3], argv[4], transfer_dir, argv[5], assumed,
                                            solver, support_dir, prefix);
+            std::cout << r.manifest.string() << "\n";
+            return 0;
+        }
+        if (cmd == "word-aggregate") {
+            if (argc < 4) usage("word-aggregate needs AIG and WORD_SPEC");
+            emit::WordAggregateOptions o;
+            o.aig = argv[2];
+            o.word_spec = argv[3];
+            std::string runs, out, report, lbg, python;
+            for (int i = 4; i < argc; ++i) {
+                const std::string flag = argv[i];
+                auto next = [&]() -> std::string {
+                    if (i + 1 >= argc) usage("missing value for " + flag);
+                    return argv[++i];
+                };
+                if (flag == "--runs") runs = next();
+                else if (flag == "--out") out = next();
+                else if (flag == "--report") report = next();
+                else if (flag == "--lean") o.lean = next();
+                else if (flag == "--lean-path") o.lean_paths.emplace_back(next());
+                else if (flag == "--lean-build-graph") lbg = next();
+                else if (flag == "--python") python = next();
+                else if (flag == "--cpus") o.cpus = std::stoi(next());
+                else if (flag == "--lean-seconds") o.lean_seconds = std::stoi(next());
+                else if (flag == "--module-prefix") o.module_prefix = next();
+                else usage("unknown flag " + flag);
+            }
+            if (runs.empty() || out.empty()) usage("word-aggregate needs --runs and --out");
+            if (lbg.empty()) usage("word-aggregate needs --lean-build-graph");
+            o.runs = runs;
+            o.out = out;
+            o.report = report;
+            o.lean_build_graph = lbg;
+            if (!python.empty()) o.python = python;
+            o.module_prefix = emit::validated_prefix(o.module_prefix);
+            const emit::WordAggregateResult r = emit::emit_word_aggregate(o);
             std::cout << r.manifest.string() << "\n";
             return 0;
         }
