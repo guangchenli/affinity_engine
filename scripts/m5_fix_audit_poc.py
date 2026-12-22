@@ -136,7 +136,7 @@ def build_bundle(base, theorem, entry, spec_obj, product_bit=0, output_index=0,
     (root / 'WeightedChain.lean').write_text(theorem)
     (root / 'End2End.lean').write_text(entry)
     (base / 'raw.aig').write_bytes(raw_bytes)
-    (base / 'spec.json').write_text(json.dumps(spec_obj, separators=(',', ':')))
+    (base / 'spec.json').write_text(json.dumps(spec_obj, sort_keys=True, separators=(',', ':')))
     (base / 'schema.json').write_text(json.dumps(SCHEMA))
     manifest = {
         'source_sha256': sha(base / 'raw.aig'), 'raw_sha256': sha(base / 'raw.aig'),

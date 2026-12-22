@@ -471,7 +471,7 @@ class AuditTest(unittest.TestCase):
         (self.tmp / 'raw.aig').write_bytes(raw_bytes)
         spec_obj = spec if spec is not None else toy_spec()
         (self.tmp / 'spec.json').write_text(
-            json.dumps(spec_obj, separators=(',', ':')))
+            json.dumps(spec_obj, sort_keys=True, separators=(',', ':')))
         (self.tmp / 'schema.json').write_text(json.dumps(SCHEMA))
         raw_sha = self.sha(self.tmp / 'raw.aig')
         spec_sha = self.sha(self.tmp / 'spec.json')
@@ -911,6 +911,158 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
         self.assertTrue(any('policy' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    # ---- strict AIGER structure (the re-audit's malformed-AIGER blockers) --
+
+    def test_rejects_aiger_header_with_trailing_token(self):
+        # ``aig 3 2 0 1 1 bad``: the header's trailing non-numeric token used to
+        # be silently ignored; the strict header must refuse it.
+        self.build_bundle(raw_bytes=b'aig 3 2 0 1 1 bad\n6\n\x02\x02')
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_negative_output_literal(self):
+        # ``std::stoull`` folded the negative spelling back onto literal 6; a
+        # negative output literal is malformed AIGER and must be refused.
+        raw = b'aig 3 2 0 1 1\n-18446744073709551610\n\x02\x02'
+        self.build_bundle(raw_bytes=raw)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_oversized_gate_delta(self):
+        # An encoded delta wider than 64 bits truncated back onto a valid value
+        # (bad first/second fanin checks passed); the 128-bit decoder must refuse
+        # the oversized gate delta instead of signing the circuit.
+        raw = b'aig 3 2 0 1 1\n6\n\x82' + b'\x80' * 8 + b'\x02\x02'
+        self.build_bundle(raw_bytes=raw)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    # ---- strict identity / specification (the re-audit's §1.2 gaps) --------
+
+    def test_rejects_missing_manifest_spec_version(self):
+        self.build_bundle(manifest_mutate=lambda m: m.pop('spec_version', None))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('spec_version' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_missing_manifest_raw_sha256(self):
+        self.build_bundle(manifest_mutate=lambda m: m.pop('raw_sha256', None))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw_sha256' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_missing_manifest_source_sha256(self):
+        self.build_bundle(manifest_mutate=lambda m: m.pop('source_sha256', None))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('source_sha256' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_noninteger_manifest_c_width(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(c_width='bad'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('c_width' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_noninteger_manifest_input_widths(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(input_widths=[1, 1, False]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('input_widths' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_conflicting_aggregate_theorem(self):
+        # A build manifest names its theorem under ``audit_theorem`` only; a
+        # second ``aggregate_theorem`` (here naming a different theorem) is a
+        # conflicting theorem field and is refused.
+        self.build_bundle(manifest_mutate=lambda m: m.update(
+            aggregate_theorem='AffinityEngine.End2End.other'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_null_aggregate_theorem(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(aggregate_theorem=None))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_embedded_spec_disagreement(self):
+        # A manifest that carries its own ``spec`` for a different result bit
+        # must not be able to hide the referenced specification.
+        def mutate(manifest):
+            embedded = toy_spec(result_bit=1)
+            manifest['spec'] = embedded
+        self.build_bundle(manifest_mutate=mutate)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('embedded specification' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_spec_with_assumed_base_and_null_width(self):
+        # ``result_width: null`` with an assumed ``base`` wrapper used to fold
+        # through; both the explicit null and the unexpected member are refused.
+        spec = toy_spec()
+        spec['result_width'] = None
+        spec['base'] = toy_spec()
+        self.build_bundle(spec=spec)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('null' in r or 'unexpected member' in r
+                            for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_primary_input_bit_with_extra_member(self):
+        # A primary-input bit carrying an extra ``value`` is not a valid InputSpec
+        # bit source; the strict member set must refuse it.
+        spec = toy_spec()
+        spec['a']['bits'][0]['value'] = 1
+        self.build_bundle(spec=spec)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('unexpected member' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_noncanonical_specification(self):
+        # The identity ``spec_sha256`` is over the canonical bytes; a reformatted
+        # (indented) document is a different identity and must be refused even
+        # when the manifest records its raw hash.
+        self.build_bundle()
+        spec = json.loads((self.tmp / 'spec.json').read_text())
+        (self.tmp / 'spec.json').write_text(json.dumps(spec, indent=2))
+        manifest = json.loads((self.tmp / 'build-manifest.json').read_text())
+        manifest['spec_sha256'] = self.sha(self.tmp / 'spec.json')
+        (self.tmp / 'build-manifest.json').write_text(json.dumps(manifest))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('canonical' in r for r in index['blocked']['reasons']),
                         index['blocked']['reasons'])
 
 
