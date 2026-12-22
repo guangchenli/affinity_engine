@@ -5,6 +5,7 @@
 /build/
 /build-asan/
 /build-fuzz/
+/audit/build/
 /CMakeCache.txt
 __pycache__/
 *.py[cod]
