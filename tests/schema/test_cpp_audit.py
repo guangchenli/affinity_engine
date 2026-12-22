@@ -36,6 +36,9 @@ REPO = Path(__file__).resolve().parents[2]
 POLICY = REPO / 'schemas' / 'axiom-policy.json'
 DAGGER = '\u271d'
 
+sys.path.insert(0, str(REPO / 'search'))
+from aigio import Builder  # noqa: E402
+
 TOY_SOURCES = {
     'FreshRawInput.lean': (
         'namespace AffinityEngine.FreshRawInput\n'
@@ -271,6 +274,100 @@ def _product_table(bit, signed):
     return table
 
 
+def build_mult_bit_aig(n_inputs, a_bits, b_bits, bit):
+    """AIGER bytes for bit ``bit`` of ``A*B`` over the given literal operands.
+
+    The array multiplier is summed structurally (not by truth table), so it
+    scales to the 13-input regression where a full DNF would be prohibitive.
+    """
+    b = Builder(n_inputs)
+    rows = [[b.land(aa, bb) for aa in a_bits] for bb in b_bits]
+    width = len(a_bits) + len(b_bits) + 1
+    acc = [0] * width
+    for j, row in enumerate(rows):
+        carry = 0
+        for i, lit in enumerate(row):
+            pos = j + i
+            x = acc[pos]
+            s = b.lxor(b.lxor(x, lit), carry)
+            carry = b.lor(b.land(x, lit), b.land(b.lxor(x, lit), carry))
+            acc[pos] = s
+        pos = j + len(row)
+        while carry:
+            if pos >= len(acc):
+                acc.append(0)
+            x = acc[pos]
+            acc[pos] = b.lxor(x, carry)
+            carry = b.land(x, carry)
+            pos += 1
+    return b, acc
+
+
+def wrong_13_input_aig():
+    """13 inputs; differs from ``A*B`` at bit 11 only on ``A = B = 1``.
+
+    The old sampler used the all-zero/all-one anchors plus 256 pseudo-random
+    probes and never set the two low operand bits to ``1`` while clearing the
+    rest, so it signed this circuit off.
+    """
+    a = [2 * (k + 1) for k in range(6)]
+    bb = [2 * (6 + k + 1) for k in range(6)]
+    b, acc = build_mult_bit_aig(13, a, bb, 11)
+    term = 1
+    for k in range(6):
+        term = b.land(term, a[k] if k == 0 else (a[k] ^ 1))
+    for k in range(6):
+        term = b.land(term, bb[k] if k == 0 else (bb[k] ^ 1))
+    return b.encode([b.lor(acc[11], term)])
+
+
+def mult_6x6_spec(result_bit=11):
+    return {
+        'spec_version': 1, 'semantics': 'mod', 'result_width': 12,
+        'result_bit': result_bit, 'output_index': 0,
+        'a': {'width': 6, 'signed': False,
+              'bits': [{'kind': 'pi', 'index': k} for k in range(6)]},
+        'b': {'width': 6, 'signed': False,
+              'bits': [{'kind': 'pi', 'index': 6 + k} for k in range(6)]},
+    }
+
+
+def bit_theorem(bit, total):
+    return (
+        'import FreshRawInput\n'
+        'import WeightedTraceGeneric\n'
+        'import RawTerminal\n'
+        'namespace AffinityEngine.WeightedChain\n'
+        'theorem retained (i : Nat → Bool) :\n'
+        + CONCL.format(order=0, bit=bit) + ' := by\n'
+        '  rw [show (AffinityEngine.RawTerminal.source.outputs[0]?).map '
+        '(AffinityEngine.RawTerminal.source.denote i) = some true from rfl]\n'
+        '  rw [show AffinityEngine.WeightedTraceGeneric.total '
+        f'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier = {total} from rfl]\n'
+        '  rfl\n'
+        '#print axioms retained\n'
+        'end AffinityEngine.WeightedChain\n'
+    )
+
+
+def sources_with_total(total):
+    src = dict(TOY_SOURCES)
+    src['WeightedTraceGeneric.lean'] = (
+        'namespace AffinityEngine.WeightedTraceGeneric\n'
+        f'def total (_F : Nat) (_i : Nat → Bool) (_n : Nat) : Nat := {total}\n'
+        'end AffinityEngine.WeightedTraceGeneric\n'
+    )
+    return src
+
+
+UNIT_SPEC_65 = {
+    'spec_version': 1, 'semantics': 'mod', 'result_width': 1, 'result_bit': 0,
+    'output_index': 0,
+    'a': {'width': 1, 'signed': False, 'bits': [{'kind': 'pi', 'index': 0}]},
+    'b': {'width': 1, 'signed': False, 'bits': [{'kind': 'pi', 'index': 1}]},
+}
+
+
 def find_binary(name, env, candidates):
     if env.get(name) and Path(env[name]).exists():
         return Path(env[name])
@@ -494,6 +591,58 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(index['independently_audited'])
         self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
                         index['blocked']['reasons'])
+
+    # ---- reliable binding: exhaustive / CaDiCaL, never sampling (M5 D2) ----
+
+    def test_rejects_13_input_mismatch_only_at_a_equals_b_equals_one(self):
+        # The re-audit's decisive counterexample: a 13-input circuit identical to
+        # A*B everywhere except ``A = B = 1``.  The previous >12-input sampler
+        # never probed that assignment and signed it off; the exhaustive check
+        # must now refuse it.
+        self.build_bundle(theorem=bit_theorem(11, 2048), product_bit=11,
+                          output_index=0, spec=mult_6x6_spec(11),
+                          raw_bytes=wrong_13_input_aig(), sources=sources_with_total(2048))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
+                        index['blocked']['reasons'])
+
+    def test_rejects_wide_input_mismatch_without_overflow(self):
+        # 65 primary inputs: the old evaluator computed ``mask >> 64`` (UBSan).
+        # The output is constant 0 while the specification asks for PI0 & PI1;
+        # the refusal must come from the CaDiCaL miter, never an overflow.
+        b = Builder(65)
+        b.land(2, 4)  # an ordinary AIGER circuit; the output itself is constant 0
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=b.encode([0]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+
+    def test_accepts_wide_input_matching_circuit(self):
+        # The mirror positive control: a 65-input circuit that really is PI0 & PI1
+        # is proven equivalent by the CaDiCaL miter and audits.
+        if not (shutil.which('cadical') or os.environ.get('AE_CADICAL')):
+            self.skipTest('cadical not available for the wide miter check')
+        b = Builder(65)
+        out = b.land(2, 4)
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=b.encode([out]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 0, index)
+        self.assertTrue(index['independently_audited'])
+
+    def test_rejects_malformed_header_without_signed_overflow(self):
+        # ``n + a`` overflows a signed 64-bit integer in the old header reader;
+        # the malformed circuit must be refused without an overflow.
+        raw = (b'aig 9999999999 9223372036854775807 0 1 '
+               b'9223372036854775807\n0\n\x02\x02')
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=raw)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
 
     # ---- axiom provenance (the report's B3 blocker) -----------------------
 
