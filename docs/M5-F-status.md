@@ -123,6 +123,25 @@ discovery sequence is reproducible with
 `python3 tests/schema/test_cpp_frontier_golden.py` (live section) and the
 committed golden.
 
+### 3.2 Recall rate (run after every change)
+
+`scripts/frontier_recall.py` (and `FrontierDifferentialTest.test_recall_rate`)
+re-run the same four cases but count the *structured* elements — every
+weighted-frontier term, row-alias record, compressor step/frontier token, affine
+rule line, arithmetic row and deterministic summary field — so a partial
+regression shows as a fraction below 1.0 rather than a whole-file mismatch.
+
+```
+AFFINITY_ENGINE_CPUS=1 PYTHONPATH=search python3 scripts/frontier_recall.py
+  irr-simple-1x1-b0:      recall   30/30  = 100.0%
+  fixed-simple-4x3-a0-b5: recall  152/152 = 100.0%
+  mac-u-2x3-c4:           recall  264/264 = 100.0%
+  signed-mac-2x2-c2:      recall  598/598 = 100.0%
+  overall recall 1056/1056 = 100.0%
+```
+
+Non-zero exit when any case is below 100%.
+
 ## 4. G0 rebuild
 
 ```

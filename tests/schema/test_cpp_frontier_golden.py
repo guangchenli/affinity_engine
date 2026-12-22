@@ -176,6 +176,19 @@ class FrontierDifferentialTest(unittest.TestCase):
                         want.pop(key, None)
                     self.assertEqual(want, got, f'{name}: summary.json deterministic fields differ')
 
+    def test_recall_rate(self):
+        # M5 line F: after every change, measure the structured recall of the
+        # C++ frontier pack against the Python reference; assert 100%.
+        if self.skip_all:
+            self.skipTest('needs cadical, affine-extract and ae-frontier')
+        env = dict(os.environ, PYTHONPATH=str(SEARCH), AFFINITY_ENGINE_CPUS='1')
+        result = subprocess.run(
+            [sys.executable, str(REPO / 'scripts' / 'frontier_recall.py'),
+             '--ae', str(self.ae), '--solver', str(self.cadical)],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('overall recall', result.stdout)
+
     def _expected_rows(self, ref):
         from aigio import Builder, read
         from booth_splice import make_rows
