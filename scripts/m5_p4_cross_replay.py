@@ -285,11 +285,16 @@ def cpp_generate(case, run_dir, work):
 
         def compile_one(name, path=None):
             src = path or (md / (name + '.lean'))
-            r = subprocess.run([lean, '-R', str(out), '-o', str(src.with_suffix('.olean')),
+            # Lean resolves a module prefix under one search root. Emit Bit0.*
+            # together even when their sources are split between two roots.
+            row = src.parent == rows_out
+            root = rows_root if row else out
+            obj = (md / (name + '.olean')) if row else src.with_suffix('.olean')
+            r = subprocess.run([lean, '-R', str(root), '-o', str(obj),
                                 str(src)], env=env, capture_output=True, text=True, timeout=600)
-            if r.returncode == 0:
-                compiled.append(name)
-            return r.returncode == 0
+            if r.returncode:
+                raise RuntimeError(f'Lean failed for {src}: {(r.stdout + r.stderr)[-1600:]}')
+            compiled.append(name)
 
         # Dependencies before dependents; the top chain last.
         order = sorted(p.stem for p in md.glob('Run_*.lean'))
@@ -306,23 +311,18 @@ def cpp_generate(case, run_dir, work):
         order += [m[:-5] for m in edge_modules if m.startswith('GuardBridge_')]
         order += ['RawTerminal', 'WeightedChain']
         for module in order:
-            if not (md / (module + '.lean')).exists():
-                continue
-            if not compile_one(module):
-                break
+            path = md / (module + '.lean')
+            compile_one(module, path if path.exists() else out / path.name)
         # The ported rows subtree, then the cofactor transfer/top.
         rows_order = ['FreshWord']
         rows_order += sorted(p.stem for p in rows_out.glob('FreshAlias*.lean'))
         rows_order += sorted(p.stem for p in rows_out.glob('FreshRow*.lean'))
         rows_order += ['InputSpec']
         for module in rows_order:
-            if not (rows_out / (module + '.lean')).exists():
-                continue
-            if not compile_one(module, rows_out / (module + '.lean')):
-                break
+            compile_one(module, rows_out / (module + '.lean'))
         for module in ('CofactorTransfer', 'End2EndAssuming'):
-            if (md / (module + '.lean')).exists() and not compile_one(module):
-                break
+            if (md / (module + '.lean')).exists():
+                compile_one(module)
         audit = dict(compiled_modules=compiled)
     return out, modules, mismatches, audit
 
@@ -406,8 +406,14 @@ def main():
             entry['cpp_first_divergence'] = mismatches[0] if mismatches else None
             entry['cpp_chain_matches_reference'] = not mismatches
             entry['cpp_chain_compiled_modules'] = (cpp_audit or {}).get('compiled_modules', [])
-            entry['cpp_chain_audited'] = bool(
-                cpp_audit and 'WeightedChain' in cpp_audit.get('compiled_modules', []))
+            # The success flag must cover the whole generated tree, not just the
+            # top chain: a compile failure now aborts cpp_generate, and every
+            # module this case generated must appear in the compiled manifest.
+            compiled = set(entry['cpp_chain_compiled_modules'])
+            expected = {(n[len('rows/'):] if n.startswith('rows/') else n)[:-len('.lean')]
+                        for n in modules}
+            entry['cpp_chain_audited'] = bool(cpp_audit) and expected <= compiled and \
+                'WeightedChain' in compiled
         else:
             entry['error'] = err
         report.append(entry)

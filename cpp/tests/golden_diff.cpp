@@ -17,6 +17,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,16 @@ int check_aiger(const std::string& path) {
         check(graph.outputs == outputs, name + ": outputs");
         check(to_hex(graph.binary()) == value.at("aiger_hex").as_string(),
               name + ": re-encode");
+    }
+
+    for (const char* header : {"aig 9223372036854775807 9223372036854775807 0 0 0",
+                               "aig 0 9223372036854775807 0 0 1"}) {
+        try {
+            (void)aig::Aig::parse(header);
+            check(false, "oversized AIGER header accepted");
+        } catch (const std::runtime_error&) {
+            // Expected rejection before literal arithmetic.
+        }
     }
 
     // DIMACS variable/root mapping, mirroring test_aiger_cnf.test_root_and_variable_mapping.

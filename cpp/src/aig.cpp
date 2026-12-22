@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -36,8 +37,12 @@ Aig Aig::parse(std::string_view bytes) {
     long long extra = 0;
     while (header >> extra)
         if (extra != 0) fail("AIGER extended properties are unsupported");
-    if (l != 0 || M != n + a) fail("expected ordinary combinational binary AIGER");
     if (n < 0 || o < 0 || a < 0) fail("negative AIGER header field");
+
+    // Reserve space for the polarity bit and the first output symbol.
+    if (M < n || M >= (std::numeric_limits<Lit>::max() >> 1))
+        fail("AIGER variable count out of range");
+    if (l != 0 || M - n != a) fail("expected ordinary combinational binary AIGER");
 
     Aig graph;
     graph.input_count = static_cast<unsigned>(n);

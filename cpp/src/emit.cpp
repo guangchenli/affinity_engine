@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -339,7 +340,7 @@ bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
                 if (n == 0) {
                     db[static_cast<long>(db.size()) + 1] = {clauses.begin(), clauses.end()};
                     clauses.clear();
-                } else if (!have_header || std::labs(n) > maxvar) {
+                } else if (!have_header || n < -maxvar || n > maxvar) {
                     return false;
                 } else {
                     clauses.push_back(n);
@@ -368,7 +369,11 @@ bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
         std::vector<long> nums;
         for (std::size_t i = 1; i < tok.size(); ++i) nums.push_back(std::stol(tok[i]));
         auto it0 = std::find(nums.begin(), nums.end(), 0L);
-        if (it0 == nums.end()) return false;
+        // Both the clause and its hints must have a terminator. Every
+        // literal admitted to the database must have a representable negation.
+        if (it0 == nums.end() || it0 + 1 == nums.end()) return false;
+        if (std::find(nums.begin(), it0, std::numeric_limits<long>::min()) != it0)
+            return false;
         std::set<long> candidate(nums.begin(), it0);
         std::vector<long> hints(it0 + 1, nums.end() - 1);
         if (cid <= last || !units_conflict(candidate, hints, db)) return false;
