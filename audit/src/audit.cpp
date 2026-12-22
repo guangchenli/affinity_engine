@@ -33,6 +33,7 @@
 #include "support.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -52,6 +53,10 @@ namespace fs = std::filesystem;
 using aeaudit::Jv;
 
 namespace {
+
+// Defined below; forward-declared so the strict trusted-request validation can
+// reproduce the canonical InputSpec bytes it is defined over.
+std::string canonical_json(const Jv& value);
 
 // ---- frozen axiom policy ---------------------------------------------------
 // The trust boundary is fixed in this binary and must agree with the checked-in
@@ -644,6 +649,110 @@ SpecBinding extract_spec_binding(const Jv& spec) {
     return b;
 }
 
+// ---- strict trusted-request validation -------------------------------------
+// The trusted specification passed to the auditor is a versioned, canonical
+// InputSpec (schemas/input-spec.schema.json).  Every member is checked for an
+// exact key set and exact type, the document must serialize byte-for-byte as its
+// canonical form, and no required member may be omitted or explicitly null.
+// Anything else is a refusal: the re-audit showed missing/wrongly-typed fields
+// (``result_width: null`` with an assumed ``base``, an extra ``value`` on a
+// primary-input bit, a reformatted document) were previously tolerated.
+bool is_sha256_hex(const std::string& s) {
+    if (s.size() != 64) return false;
+    for (const char c : s)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    return true;
+}
+
+bool spec_member_allowed(const std::string& key) {
+    return key == "spec_version" || key == "semantics" || key == "result_width" ||
+           key == "result_bit" || key == "output_index" || key == "a" || key == "b" ||
+           key == "c";
+}
+
+void strict_spec_request(const Jv& spec, const std::string& spec_bytes,
+                         std::vector<std::string>& blocked) {
+    if (!spec.is_obj()) {
+        blocked.push_back("the trusted specification is not a JSON object");
+        return;
+    }
+    // Exact top-level members; an explicit null is a noncanonical document.
+    for (const auto& item : spec.object) {
+        if (!spec_member_allowed(item.first))
+            blocked.push_back("the trusted specification has an unexpected member \"" +
+                              item.first + "\"");
+        if (item.second.is_null())
+            blocked.push_back("the trusted specification member \"" + item.first + "\" is null");
+    }
+    for (const char* key : {"spec_version", "semantics", "result_width", "result_bit",
+                            "output_index", "a", "b"}) {
+        if (!spec.find(key))
+            blocked.push_back("the trusted specification omits the required member \"" +
+                              std::string(key) + "\"");
+    }
+    // The identity ``spec_sha256`` is taken over the canonical bytes exactly.
+    if (canonical_json(spec) != spec_bytes)
+        blocked.push_back("the trusted specification is not in its canonical InputSpec form");
+    // Operands: exact members, exact types, exact bit members.
+    for (const char* name : {"a", "b", "c"}) {
+        const Jv* op = spec.find(name);
+        if (!op) continue;
+        if (!op->is_obj()) {
+            blocked.push_back("the trusted specification operand \"" + std::string(name) +
+                              "\" is not an object");
+            continue;
+        }
+        for (const auto& item : op->object) {
+            if (item.first != "width" && item.first != "signed" && item.first != "bits")
+                blocked.push_back("operand \"" + std::string(name) +
+                                  "\" has an unexpected member \"" + item.first + "\"");
+            if (item.second.is_null())
+                blocked.push_back("operand \"" + std::string(name) + "\" member \"" +
+                                  item.first + "\" is null");
+        }
+        const Jv* width = op->find("width");
+        const Jv* bits = op->find("bits");
+        if (!width || !width->is_int() || !bits || !bits->is_arr()) continue;
+        if (width->integer <= 0 || width->integer > 128) continue;
+        if (static_cast<long>(bits->array.size()) != width->integer) continue;
+        for (const Jv& bit : bits->array) {
+            if (!bit.is_obj()) {
+                blocked.push_back("operand \"" + std::string(name) + "\" has a non-object bit");
+                continue;
+            }
+            const Jv* kind = bit.find("kind");
+            if (!kind || !kind->is_str()) {
+                blocked.push_back("operand \"" + std::string(name) +
+                                  "\" has a bit without a string kind");
+                continue;
+            }
+            if (kind->text == "pi") {
+                for (const auto& item : bit.object)
+                    if (item.first != "kind" && item.first != "index")
+                        blocked.push_back("operand \"" + std::string(name) +
+                                          "\" primary-input bit has an unexpected member \"" +
+                                          item.first + "\"");
+                const Jv* index = bit.find("index");
+                if (!index || !index->is_int() || index->integer < 0)
+                    blocked.push_back("operand \"" + std::string(name) +
+                                      "\" has a malformed primary input");
+            } else if (kind->text == "const") {
+                for (const auto& item : bit.object)
+                    if (item.first != "kind" && item.first != "value")
+                        blocked.push_back("operand \"" + std::string(name) +
+                                          "\" tied-constant bit has an unexpected member \"" +
+                                          item.first + "\"");
+                const Jv* value = bit.find("value");
+                if (!value || !value->is_int() || value->integer < 0 || value->integer > 1)
+                    blocked.push_back("operand \"" + std::string(name) +
+                                      "\" has a malformed constant bit");
+            } else {
+                blocked.push_back("operand \"" + std::string(name) + "\" has an unknown bit kind");
+            }
+        }
+    }
+}
+
 // ---- independent raw-AIG circuit semantics (M5 fix line D) ------------------
 // The proposition reconstruction above still *references* the generated
 // ``<source>.denote``/``<total>`` definitions, which are the producer's; a
@@ -666,6 +775,23 @@ struct RawAig {
     std::string error;
 };
 
+// Strict non-negative decimal reader: rejects any sign, whitespace or non-digit
+// byte, and detects overflow.  Used for the AIGER output literals, which the
+// re-audit showed ``std::stoull`` silently accepts a negative spelling of (e.g.
+// ``-18446744073709551610`` folds back onto a small valid literal).
+bool parse_decimal_u64(const std::string& text, unsigned long long& out) {
+    if (text.empty()) return false;
+    unsigned long long value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        const unsigned long long digit = static_cast<unsigned long long>(c - '0');
+        if (value > (0xFFFFFFFFFFFFFFFFull - digit) / 10ull) return false;
+        value = value * 10ull + digit;
+    }
+    out = value;
+    return true;
+}
+
 RawAig parse_raw_aig(const std::string& bytes) {
     RawAig g;
     std::size_t pos = 0;
@@ -677,57 +803,73 @@ RawAig parse_raw_aig(const std::string& bytes) {
         if (pos < bytes.size()) ++pos;
         return line;
     };
+    // Strict header: the line must be exactly ``aig M I L O A``.  Optional
+    // property fields are tolerated only when they are the integer ``0``; a
+    // numeric field that is not zero, or any other trailing token (the re-audit's
+    // ``aig 3 2 0 1 1 bad``), is refused instead of being silently ignored.
     std::istringstream header(next_line());
     std::string magic;
     long long M = 0, n = 0, l = 0, o = 0, a = 0;
-    header >> magic >> M >> n >> l >> o >> a;
-    if (!header || magic != "aig") { g.error = "the raw AIG is not an AIGER file"; return g; }
+    if (!(header >> magic) || magic != "aig") { g.error = "the raw AIG is not an AIGER file"; return g; }
+    if (!(header >> M >> n >> l >> o >> a)) {
+        g.error = "the raw AIG header does not declare the 'aig M I L O A' fields";
+        return g;
+    }
     long long extra = 0;
     while (header >> extra)
         if (extra != 0) { g.error = "AIGER extended properties are unsupported"; return g; }
+    if (!header.eof()) { g.error = "the raw AIG header has an unexpected trailing token"; return g; }
     // Bound every header field *before* forming ``n + a``: the addition itself
     // is the re-audit's signed-overflow trigger for a malformed header, and a
     // node count beyond 2^30 is always malformed for this evaluator.
     const long long kMaxNodes = 1LL << 30;
-    if (n < 0 || o < 0 || a < 0 || l != 0 || n > kMaxNodes || a > kMaxNodes || o > kMaxNodes) {
+    if (n < 0 || o < 0 || a < 0 || l != 0 || n > kMaxNodes || a > kMaxNodes ||
+        o > kMaxNodes || M < 0 || M > kMaxNodes) {
         g.error = "the raw AIG is not an ordinary combinational binary AIGER";
         return g;
     }
-    if (M < 0 || M != n + a) {
+    if (M != n + a) {
         g.error = "the raw AIG is not an ordinary combinational binary AIGER";
         return g;
     }
     g.inputs = n;
+    // Output literals must be non-negative decimals naming a real literal
+    // (0/1 are the constants; otherwise 2*v and 2*v+1 for v in 1..M).
+    const unsigned long long literal_limit = 2ull * static_cast<unsigned long long>(M) + 1ull;
     for (long long i = 0; i < o; ++i) {
         const std::string line = next_line();
-        std::size_t used = 0;
         unsigned long long root = 0;
-        try { root = std::stoull(line, &used); } catch (...) { g.error = "malformed output literal"; return g; }
-        if (used != line.size() || root >= 2ull * (static_cast<unsigned long long>(M) + 1ull)) {
+        if (!parse_decimal_u64(line, root) || root > literal_limit) {
             g.error = "malformed output literal";
             return g;
         }
         g.outputs.push_back(static_cast<long long>(root));
     }
-    auto delta = [&]() -> unsigned long long {
-        unsigned long long value = 0;
+    // Gate deltas are decoded in 128-bit precision and range-checked, so an
+    // oversized delta (the re-audit's ``highdelta``) can no longer truncate back
+    // onto a small in-range value and be accepted.  Every gate i (I+1..M) names
+    // two strictly earlier literals: d0 in [1,2i] gives lhs=2i-d0 and d1 in
+    // [0,lhs] gives rhs=lhs-d1, so the topology stays acyclic and in order and
+    // the gate count is exactly the declared ``a``.
+    auto delta = [&](unsigned __int128& value) -> bool {
+        value = 0;
         unsigned shift = 0;
         while (true) {
-            if (pos >= bytes.size()) { g.error = "truncated AIGER delta"; return 0; }
+            if (pos >= bytes.size()) { g.error = "truncated AIGER delta"; return false; }
             const unsigned char c = static_cast<unsigned char>(bytes[pos++]);
-            value |= static_cast<unsigned long long>(c & 127u) << shift;
-            if (c < 128) return value;
+            value |= (static_cast<unsigned __int128>(c & 127u)) << shift;
+            if (c < 128) return true;
             shift += 7;
-            if (shift >= 64) { g.error = "oversized AIGER delta"; return 0; }
+            if (shift > 63) { g.error = "oversized AIGER delta"; return false; }
         }
     };
     for (long long i = n + 1; i <= M; ++i) {
-        const unsigned long long d0 = delta();
-        if (!g.error.empty()) return g;
-        if (d0 == 0 || d0 > 2ull * static_cast<unsigned long long>(i)) { g.error = "bad first fanin"; return g; }
-        const unsigned long long x = 2ull * static_cast<unsigned long long>(i) - d0;
-        const unsigned long long d1 = delta();
-        if (!g.error.empty()) return g;
+        unsigned __int128 d0 = 0, d1 = 0;
+        if (!delta(d0)) return g;
+        const unsigned __int128 bound = static_cast<unsigned __int128>(2) * static_cast<unsigned __int128>(i);
+        if (d0 == 0 || d0 > bound) { g.error = "bad first fanin"; return g; }
+        const unsigned __int128 x = bound - d0;
+        if (!delta(d1)) return g;
         if (d1 > x) { g.error = "bad second fanin"; return g; }
         g.ands.push_back({static_cast<long long>(x), static_cast<long long>(x - d1)});
     }
@@ -1133,6 +1275,67 @@ std::string json_array(const std::vector<std::string>& xs) {
     return out + "]";
 }
 
+// ---- canonical JSON (Python ``json.dumps(sort_keys=True, separators=(',',':'))``)
+// The trusted specification's identity ``spec_sha256`` is defined over the
+// canonical InputSpec bytes, so the auditor must reproduce Python's canonical
+// serialization exactly: sorted object keys, compact separators, and
+// ``ensure_ascii`` string escaping.  A non-canonical document (reformatted
+// whitespace/key order) is a distinct identity and is refused.
+std::string canonical_string(const std::string& s) {
+    std::string out = "\"";
+    for (const unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20 || c >= 0x7f) {
+                    char buf[12];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out + "\"";
+}
+
+std::string canonical_json(const Jv& v) {
+    switch (v.kind) {
+        case Jv::Null: return "null";
+        case Jv::Bool: return v.boolean ? "true" : "false";
+        case Jv::Int: return std::to_string(v.integer);
+        case Jv::Str: return canonical_string(v.text);
+        case Jv::Arr: {
+            std::string out = "[";
+            for (std::size_t i = 0; i < v.array.size(); ++i) {
+                if (i) out += ",";
+                out += canonical_json(v.array[i]);
+            }
+            return out + "]";
+        }
+        case Jv::Obj: {
+            std::vector<std::pair<std::string, Jv>> entries = v.object;
+            std::sort(entries.begin(), entries.end(),
+                      [](const std::pair<std::string, Jv>& x, const std::pair<std::string, Jv>& y) {
+                          return x.first < y.first;
+                      });
+            std::string out = "{";
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                if (i) out += ",";
+                out += canonical_string(entries[i].first) + ":" + canonical_json(entries[i].second);
+            }
+            return out + "}";
+        }
+    }
+    return "null";
+}
+
 struct FileRec {
     std::string relpath;
     std::uint64_t length;
@@ -1191,6 +1394,80 @@ int main(int argc, char** argv) {
         if (policy_sha != "95444df3994a3da4969a6e60f07e3902057f3d8fa77182cb672ab0776044dc81")
             blocked.push_back("the axiom policy digest differs from the frozen policy");
 
+        // ---- strict trusted-request (manifest + specification) validation ----
+        // A trusted request is either a complete, exactly-typed manifest and a
+        // canonical InputSpec or it is refused: a missing identity field, an
+        // omitted required field, a wrongly-typed field, an unexpected member,
+        // or a conflicting theorem field is refused.  The re-audit's
+        // missing_version / no_raw / no_src / c_width / extra_width /
+        // null_aggregate / W19 / embedded / nested / extra_bit probes were all
+        // signed off before this check.
+        auto manifest_string = [&](const char* key, bool allow_empty) {
+            const Jv* v = manifest.find(key);
+            if (!v || !v->is_str() || (!allow_empty && v->text.empty()))
+                blocked.push_back(std::string("the manifest does not declare a string ") + key);
+        };
+        manifest_string("source_sha256", false);
+        manifest_string("entry", false);
+        manifest_string("audit_theorem", false);
+        manifest_string("raw_sha256", false);
+        manifest_string("spec_sha256", false);
+        manifest_string("status", true);
+        const Jv* m_version = manifest.find("spec_version");
+        if (!m_version || !m_version->is_int())
+            blocked.push_back("the manifest does not declare an integer spec_version");
+        const Jv* roots_field = manifest.find("roots");
+        if (!roots_field || !roots_field->is_arr() || roots_field->array.empty()) {
+            blocked.push_back("the manifest does not declare a non-empty roots array");
+        } else {
+            for (const Jv& r : roots_field->array)
+                if (!r.is_str() || r.text.empty()) {
+                    blocked.push_back("the manifest roots must be non-empty strings");
+                    break;
+                }
+        }
+        for (const char* key : {"source_sha256", "raw_sha256", "spec_sha256",
+                                "assumption_sha256", "cofactor_sha256"}) {
+            const Jv* v = manifest.find(key);
+            if (v && !(v->is_str() && is_sha256_hex(v->text)))
+                blocked.push_back(std::string("the manifest ") + key +
+                                  " is not a lowercase 64-hex sha256");
+        }
+        for (const char* key : {"product_bit", "output_index", "c_width", "root_lrat_wrappers"}) {
+            const Jv* v = manifest.find(key);
+            if (v && !v->is_int())
+                blocked.push_back(std::string("the manifest ") + key + " is not an integer");
+        }
+        const Jv* transfer_root = manifest.find("transfer_root");
+        if (transfer_root && !(transfer_root->is_int() || transfer_root->is_null()))
+            blocked.push_back("the manifest transfer_root is not an integer or null");
+        const Jv* widths_field = manifest.find("input_widths");
+        if (widths_field) {
+            if (!widths_field->is_arr()) {
+                blocked.push_back("the manifest input_widths is not an array");
+            } else {
+                for (const Jv& e : widths_field->array)
+                    if (!e.is_int() || e.integer < 1) {
+                        blocked.push_back("the manifest input_widths elements are not positive integers");
+                        break;
+                    }
+            }
+        }
+        // A build manifest names its theorem under ``audit_theorem`` only; an
+        // ``aggregate_theorem`` field (even null) is a conflicting theorem field.
+        if (manifest.find("aggregate_theorem"))
+            blocked.push_back("the manifest carries a conflicting aggregate_theorem theorem field");
+        // The trusted specification must be a canonical, exactly-typed InputSpec.
+        strict_spec_request(spec, spec_bytes, blocked);
+        if (const Jv* spec_sha_field = manifest.find("spec_sha256"))
+            if (spec_sha_field->is_str() &&
+                spec_sha_field->text != aeaudit::sha256_hex(canonical_json(spec)))
+                blocked.push_back("the manifest spec_sha256 does not record the canonical specification bytes");
+        // An embedded specification must be byte-identical to the requested one.
+        if (const Jv* embedded_spec = manifest.find("spec"))
+            if (canonical_json(*embedded_spec) != canonical_json(spec))
+                blocked.push_back("the manifest embedded specification disagrees with the requested specification");
+
         // Independent identity rebuild: the manifest must bind the same inputs
         // and must not carry mutually contradictory identity fields.
         const Jv* src_sha = manifest.find("source_sha256");
@@ -1243,6 +1520,13 @@ int main(int argc, char** argv) {
             return std::string();
         };
         const std::string entry_ns = schema_str("entry_namespace");
+        // The entry theorem's namespace is fixed by the manifest entry module;
+        // the trusted schema must agree with it (the re-audit's entry/schema
+        // inconsistency).
+        if (!entry_ns.empty() && entry_ns != "AffinityEngine." + entry_module)
+            blocked.push_back("the statement schema entry_namespace " + entry_ns +
+                              " disagrees with the manifest entry module namespace AffinityEngine." +
+                              entry_module);
         const std::string front = schema_str("front_module");
         const std::string terminal = schema_str("terminal_module");
         const std::string result_module = schema_str("result_module");
@@ -1286,6 +1570,13 @@ int main(int argc, char** argv) {
                     blocked.push_back("the manifest audit_theorem " + entry_theorem +
                                       " is not a plain entry theorem name");
             }
+            const std::size_t dot = entry_theorem.rfind('.');
+            const std::string theorem_ns =
+                dot == std::string::npos ? std::string() : entry_theorem.substr(0, dot);
+            if (theorem_ns != "AffinityEngine." + entry_module)
+                blocked.push_back("the manifest audit_theorem " + entry_theorem +
+                                  " is not in the manifest entry module namespace AffinityEngine." +
+                                  entry_module);
         }
 
         // Bind the trusted specification's semantics to the manifest, strictly.
