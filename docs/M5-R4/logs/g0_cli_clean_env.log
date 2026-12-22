@@ -1,0 +1,39 @@
+=== ae-frontier ===
+exit=2
+no loader error
+expected exactly one RAW.aig path
+=== ae-discover ===
+exit=2
+no loader error
+usage: ae-discover RAW FRONTIER_DIR --out OUT_DIR [--exact-nodes N] [--retry-nodes N] [--bracket-nodes N]
+=== ae-carry ===
+exit=2
+no loader error
+expected exactly one RAW.aig path
+=== ae-emit ===
+exit=2
+no loader error
+missing subcommand
+=== ldd (clean env, no LD_LIBRARY_PATH) ===
+=== installed RUNPATH ===
+ 0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN/../lib/affinity_engine/numerics]
+=== ldd clean env for ae-discover ===
+	libhighs.so.1 => /tmp/opencode/m5R4/install/sdk/bin/../lib/affinity_engine/numerics/libhighs.so.1 (0x0000769b03608000)
+	libopenblas.so.0 => /tmp/opencode/m5R4/install/sdk/bin/../lib/affinity_engine/numerics/libopenblas.so.0 (0x0000769b01128000)
+=== relocated copy ===
+usage: ae-discover RAW FRONTIER_DIR --out OUT_DIR [--exact-nodes N] [--retry-nodes N] [--bracket-nodes N]
+	libhighs.so.1 => /tmp/opencode/m5R4/reloc/bin/../lib/affinity_engine/numerics/libhighs.so.1 (0x00007c27c82d7000)
+	libopenblas.so.0 => /tmp/opencode/m5R4/reloc/bin/../lib/affinity_engine/numerics/libopenblas.so.0 (0x00007c27c5df8000)
+=== bwrap: hide build sysroot (/tmp/opencode/m5deps -> empty tmpfs) ===
+-- ae-frontier --
+expected exactly one RAW.aig path
+exit=2
+-- ae-discover --
+usage: ae-discover RAW FRONTIER_DIR --out OUT_DIR [--exact-nodes N] [--retry-nodes N] [--bracket-nodes N]
+exit=2
+-- ae-carry --
+expected exactly one RAW.aig path
+exit=2
+-- ae-emit --
+missing subcommand
+exit=2
