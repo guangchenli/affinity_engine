@@ -13,11 +13,12 @@
 # the LAPACKE calls and the Eigen BLAS paths, avoiding the two-provider hazard of
 # P1.2.
 #
-# This module exports variables (not targets): the installed AffinityEngine
-# package must not depend on imported targets that a consumer cannot find, so
-# the numerics are carried as absolute link items (non-relocatable, documented in
-# docs/M5-G-status.md) plus an interface rpath.  Eigen stays a build-time local
-# include because no public header exposes it (M5 P1.3).
+# The numerics are exported as imported targets (AffinityEngine::m5_*), so the
+# installed AffinityEngine link interface carries relocatable target names rather
+# than absolute library paths.  The soname-named artefacts are shipped inside the
+# SDK package and the consumer-side imported targets are (re)defined by
+# AffinityEngineConfig.cmake relative to the package prefix.  Eigen stays a
+# build-time local include because no public header exposes it (M5 P1.3).
 include_guard(GLOBAL)
 
 find_package(Eigen3 3.4 REQUIRED NO_MODULE)
@@ -33,12 +34,10 @@ if(NOT _ae_arch)
 endif()
 
 set(M5_NUMERIC_INCLUDE_DIRS "")
-set(M5_NUMERIC_RPATH "")
 if(AFFINITY_ENGINE_NUMERIC_SYSROOT)
     set(_ae_inc "${AFFINITY_ENGINE_NUMERIC_SYSROOT}/usr/include")
     set(_ae_lib "${AFFINITY_ENGINE_NUMERIC_SYSROOT}/usr/lib/${_ae_arch}")
     list(APPEND M5_NUMERIC_INCLUDE_DIRS "${_ae_inc}" "${_ae_inc}/highs")
-    set(M5_NUMERIC_RPATH "${_ae_lib}")
     if(EXISTS "${_ae_lib}/liblapacke.a")
         set(M5_LAPACKE_LIBRARY "${_ae_lib}/liblapacke.a")
     else()
@@ -66,5 +65,35 @@ foreach(_lib M5_LAPACKE_LIBRARY M5_OPENBLAS_LIBRARY M5_HIGHS_LIBRARY)
     endif()
 endforeach()
 
-set(M5_NUMERIC_LIBRARIES "${M5_HIGHS_LIBRARY}" "${M5_LAPACKE_LIBRARY}" "${M5_OPENBLAS_LIBRARY}")
+# The soname-named artefacts the SDK ships with and the loader resolves at
+# runtime (a shared dependency's NEEDED entry is its soname, not the path the
+# consumer linked against).
+get_filename_component(M5_HIGHS_REALPATH "${M5_HIGHS_LIBRARY}" REALPATH)
+get_filename_component(M5_OPENBLAS_REALPATH "${M5_OPENBLAS_LIBRARY}" REALPATH)
+get_filename_component(M5_LAPACKE_REALPATH "${M5_LAPACKE_LIBRARY}" REALPATH)
+set(M5_NUMERIC_SHIP_DIR "${CMAKE_INSTALL_LIBDIR}/affinity_engine/numerics")
+set(M5_HIGHS_SONAME "libhighs.so.1")
+set(M5_OPENBLAS_SONAME "libopenblas.so.0")
+set(M5_LAPACKE_SONAME "liblapacke.a")
+
+# Imported targets, so the exported AffinityEngine target references these names
+# (redefined by the package config) rather than absolute paths.
+add_library(AffinityEngine::m5_highs SHARED IMPORTED GLOBAL)
+set_target_properties(AffinityEngine::m5_highs PROPERTIES
+    IMPORTED_LOCATION "${M5_HIGHS_LIBRARY}"
+    IMPORTED_SONAME "${M5_HIGHS_SONAME}")
+
+add_library(AffinityEngine::m5_openblas SHARED IMPORTED GLOBAL)
+set_target_properties(AffinityEngine::m5_openblas PROPERTIES
+    IMPORTED_LOCATION "${M5_OPENBLAS_LIBRARY}"
+    IMPORTED_SONAME "${M5_OPENBLAS_SONAME}")
+
+add_library(AffinityEngine::m5_lapacke STATIC IMPORTED GLOBAL)
+set_target_properties(AffinityEngine::m5_lapacke PROPERTIES
+    IMPORTED_LOCATION "${M5_LAPACKE_LIBRARY}")
+
+set(M5_NUMERIC_LIBRARIES
+    "AffinityEngine::m5_highs"
+    "AffinityEngine::m5_lapacke"
+    "AffinityEngine::m5_openblas")
 message(STATUS "M5 numerics: sysroot='${AFFINITY_ENGINE_NUMERIC_SYSROOT}' libs='${M5_NUMERIC_LIBRARIES}'")

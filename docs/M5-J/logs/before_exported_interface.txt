@@ -1,0 +1,6 @@
+=== BEFORE (pre-fix) exported interface, from build/cpp/CMakeFiles/Export/.../AffinityEngineTargets.cmake ===
+INTERFACE_LINK_LIBRARIES "Eigen3::Eigen;gmpxx;gmp;Threads::Threads;/tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/libhighs.so;/tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/liblapacke.a;/tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu/libopenblas.so"
+INTERFACE_LINK_OPTIONS "-Wl,-rpath,/tmp/opencode/m5deps/root/usr/lib/x86_64-linux-gnu"
+
+=== BEFORE gate result: FAIL (see before_gate.log) ===
+The link interface of target "AffinityEngine::affinity_engine" contains: Eigen3::Eigen but the target was not found.

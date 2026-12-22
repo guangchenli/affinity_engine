@@ -1,0 +1,17 @@
+[ 41%] Built target affinity_engine
+[ 44%] Built target affinity-extract
+[ 48%] Built target affinity-minimal-consumer
+[ 51%] Built target affinity-engine-consumer
+[ 55%] Built target ae-carry
+[ 58%] Built target ae-emit
+[ 62%] Built target ae-run
+[ 66%] Built target ae-frontier
+[ 69%] Built target ae-discover
+[ 73%] Built target affinity-golden-diff
+[ 76%] Built target affinity-search-golden
+[ 80%] Built target affinity-frontier-golden
+[ 83%] Built target affinity-workspace-test
+[ 87%] Built target affinity-engine-contract-test
+[ 91%] Built target affinity-g3-consumer-test
+[ 94%] Built target affinity-candidates-golden
+[100%] Built target ae-audit
