@@ -125,10 +125,11 @@ std::string module_of(const std::string& entry, const std::string& root) {
 }
 
 // Run a shell command (stdout+stderr into ``log``) with a wall-clock timeout.
-// Returns the exit code, or -1 on timeout.  The child environment carries the
-// Lean search path; the parent process environment is never modified.
-int run_lean(const std::string& command, const std::map<std::string, std::string>& env,
-             int seconds, const std::string& log) {
+// Returns the exit code, or -1 on timeout.  Used for the Lean type-check and the
+// CaDiCaL miter; the child environment is set from ``env`` only and the parent
+// process environment is never modified.
+int run_command(const std::string& command, const std::map<std::string, std::string>& env,
+                int seconds, const std::string& log) {
     const int fd = ::open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return -2;
     const pid_t pid = ::fork();
@@ -252,7 +253,7 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             const std::string command = "'" + lean + "' -R '" + modules[i].root.string() + "' -o '" +
                                         modules[i].olean.string() + "' '" +
                                         modules[i].file.string() + "' > '" + log + "' 2>&1";
-            const int rc = run_lean(command, env, 600, log);
+            const int rc = run_command(command, env, 600, log);
             if (rc != 0)
                 blocked.push_back("module " + modules[i].name + " failed to compile");
             done[i] = true;
@@ -572,6 +573,7 @@ RawAig parse_raw_aig(const std::string& bytes) {
         const std::size_t start = pos;
         while (pos < bytes.size() && bytes[pos] != '\n') ++pos;
         std::string line(bytes.substr(start, pos - start));
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         if (pos < bytes.size()) ++pos;
         return line;
     };
@@ -583,40 +585,48 @@ RawAig parse_raw_aig(const std::string& bytes) {
     long long extra = 0;
     while (header >> extra)
         if (extra != 0) { g.error = "AIGER extended properties are unsupported"; return g; }
-    if (n < 0 || o < 0 || a < 0 || l != 0 || M != n + a) {
+    // Bound every header field *before* forming ``n + a``: the addition itself
+    // is the re-audit's signed-overflow trigger for a malformed header, and a
+    // node count beyond 2^30 is always malformed for this evaluator.
+    const long long kMaxNodes = 1LL << 30;
+    if (n < 0 || o < 0 || a < 0 || l != 0 || n > kMaxNodes || a > kMaxNodes || o > kMaxNodes) {
         g.error = "the raw AIG is not an ordinary combinational binary AIGER";
         return g;
     }
-    if (M > (1LL << 30)) { g.error = "the raw AIG header is implausibly large"; return g; }
+    if (M < 0 || M != n + a) {
+        g.error = "the raw AIG is not an ordinary combinational binary AIGER";
+        return g;
+    }
     g.inputs = n;
     for (long long i = 0; i < o; ++i) {
         const std::string line = next_line();
         std::size_t used = 0;
-        unsigned long root = 0;
-        try { root = std::stoul(line, &used); } catch (...) { g.error = "malformed output literal"; return g; }
-        if (used != line.size() || root >= 2ul * (static_cast<unsigned long>(M) + 1ul)) {
+        unsigned long long root = 0;
+        try { root = std::stoull(line, &used); } catch (...) { g.error = "malformed output literal"; return g; }
+        if (used != line.size() || root >= 2ull * (static_cast<unsigned long long>(M) + 1ull)) {
             g.error = "malformed output literal";
             return g;
         }
         g.outputs.push_back(static_cast<long long>(root));
     }
-    auto delta = [&]() -> unsigned {
-        unsigned value = 0;
-        for (unsigned shift = 0; shift < 32; shift += 7) {
+    auto delta = [&]() -> unsigned long long {
+        unsigned long long value = 0;
+        unsigned shift = 0;
+        while (true) {
             if (pos >= bytes.size()) { g.error = "truncated AIGER delta"; return 0; }
             const unsigned char c = static_cast<unsigned char>(bytes[pos++]);
-            value |= (static_cast<unsigned>(c) & 127u) << shift;
+            value |= static_cast<unsigned long long>(c & 127u) << shift;
             if (c < 128) return value;
+            shift += 7;
+            if (shift >= 64) { g.error = "oversized AIGER delta"; return 0; }
         }
-        g.error = "oversized AIGER delta";
-        return 0;
     };
     for (long long i = n + 1; i <= M; ++i) {
-        const unsigned d0 = delta();
+        const unsigned long long d0 = delta();
         if (!g.error.empty()) return g;
-        if (d0 == 0 || d0 > 2u * static_cast<unsigned>(i)) { g.error = "bad first fanin"; return g; }
-        const unsigned x = 2u * static_cast<unsigned>(i) - d0;
-        const unsigned d1 = delta();
+        if (d0 == 0 || d0 > 2ull * static_cast<unsigned long long>(i)) { g.error = "bad first fanin"; return g; }
+        const unsigned long long x = 2ull * static_cast<unsigned long long>(i) - d0;
+        const unsigned long long d1 = delta();
         if (!g.error.empty()) return g;
         if (d1 > x) { g.error = "bad second fanin"; return g; }
         g.ands.push_back({static_cast<long long>(x), static_cast<long long>(x - d1)});
@@ -727,11 +737,172 @@ U128 operand_rep(const SpecOperand& op, const std::vector<char>& in) {
     return v;
 }
 
+// ---- reliable semantic binding (exhaustive / CaDiCaL, never sampling) -------
+// The re-audit's finding: for inputs > 12 the previous check *sampled* 258
+// assignments, so a 13-input circuit that is wrong only at ``A = B = 1`` was
+// still signed off.  Sampling is not a proof, so the auditor now uses only
+// complete methods: it enumerates every primary-input assignment when the
+// circuit is small, and otherwise proves the raw output bit and the
+// specification arithmetic bit equivalent by asking CaDiCaL to refute the
+// miter ``output XOR (A*B (+C)) >> result_bit & 1``.  A satisfiable miter is a
+// counterexample; anything the auditor cannot decide (timeout, missing solver,
+// unparsable AIG) is refused -- the check never falls back to random probes.
+
+struct AigBuilder {
+    long long inputs{0};
+    long long base{0};  // node index immediately before this builder's gates
+    std::vector<std::pair<long long, long long>> ands;
+    std::map<std::pair<long long, long long>, long long> canon;
+
+    explicit AigBuilder(long long n) : inputs(n), base(n) {}
+
+    long long land(long long x, long long y) {
+        if (x == 0 || y == 0 || x == (y ^ 1)) return 0;
+        if (x == 1 || x == y) return y;
+        if (y == 1) return x;
+        const long long hi = std::max(x, y), lo = std::min(x, y);
+        const auto key = std::make_pair(hi, lo);
+        const auto it = canon.find(key);
+        if (it != canon.end()) return it->second;
+        ands.emplace_back(hi, lo);
+        const long long lit = 2 * (base + static_cast<long long>(ands.size()));
+        canon.emplace(key, lit);
+        return lit;
+    }
+    long long lor(long long x, long long y) { return land(x ^ 1, y ^ 1) ^ 1; }
+    long long lxor(long long x, long long y) { return lor(land(x, y ^ 1), land(x ^ 1, y)); }
+    std::pair<long long, long long> full_adder(long long x, long long y, long long carry) {
+        const long long s = lxor(lxor(x, y), carry);
+        const long long t = lor(land(x, y), land(lxor(x, y), carry));
+        return {s, t};
+    }
+};
+
+// The operand as a ``rw``-bit two's-complement word of AIG literals (LSB first):
+// unsigned operands are zero-extended, signed ones sign-extended, and bits
+// beyond ``rw`` are dropped (they cannot affect the result modulo 2^rw).
+std::vector<long long> operand_word(AigBuilder& builder, const SpecOperand& op, long rw) {
+    std::vector<long long> bits(static_cast<std::size_t>(rw), 0);
+    for (long k = 0; k < op.width && k < rw; ++k) {
+        const SpecOperand::Bit& bit = op.bits[static_cast<std::size_t>(k)];
+        bits[static_cast<std::size_t>(k)] =
+            bit.kind == 1 ? (bit.value ? 1 : 0) : 2 * (bit.value + 1);
+    }
+    if (op.is_signed && op.width >= 1 && op.width < rw) {
+        const long long sign = bits[static_cast<std::size_t>(op.width - 1)];
+        for (long k = op.width; k < rw; ++k) bits[static_cast<std::size_t>(k)] = sign;
+    }
+    return bits;
+}
+
+long long build_result_bit(AigBuilder& builder, const SpecOperand& a, const SpecOperand& b,
+                           const SpecOperand& c, long rw, long result_bit) {
+    const std::vector<long long> wa = operand_word(builder, a, rw);
+    const std::vector<long long> wb = operand_word(builder, b, rw);
+    std::vector<long long> acc(static_cast<std::size_t>(rw), 0);
+    for (long j = 0; j < rw; ++j) {
+        if (wb[static_cast<std::size_t>(j)] == 0) continue;
+        long long carry = 0;
+        long long pos = j;
+        for (long i = 0; i < rw && pos < rw; ++i, ++pos) {
+            const long long pp = builder.land(wa[static_cast<std::size_t>(i)],
+                                              wb[static_cast<std::size_t>(j)]);
+            const auto [s, co] = builder.full_adder(acc[static_cast<std::size_t>(pos)], pp, carry);
+            acc[static_cast<std::size_t>(pos)] = s;
+            carry = co;
+        }
+        while (carry != 0 && pos < rw) {
+            const auto [s, co] = builder.full_adder(acc[static_cast<std::size_t>(pos)], 0, carry);
+            acc[static_cast<std::size_t>(pos)] = s;
+            carry = co;
+            ++pos;
+        }
+    }
+    if (c.present) {
+        const std::vector<long long> wc = operand_word(builder, c, rw);
+        long long carry = 0;
+        for (long k = 0; k < rw; ++k) {
+            const auto [s, co] = builder.full_adder(acc[static_cast<std::size_t>(k)],
+                                                    wc[static_cast<std::size_t>(k)], carry);
+            acc[static_cast<std::size_t>(k)] = s;
+            carry = co;
+        }
+    }
+    return acc[static_cast<std::size_t>(result_bit)];
+}
+
+std::string raw_mismatch_reason(long output_index, long actual, long result_bit, long expected,
+                                const std::string& where) {
+    return "the trusted raw AIG output[" + std::to_string(output_index) + "] (" +
+           std::to_string(actual) + ") disagrees with the specification result_bit " +
+           std::to_string(result_bit) + " (" + std::to_string(expected) + ") " + where +
+           "; the raw circuit does not realise the trusted specification";
+}
+
+// Tseitin DIMACS of the miter ``diff`` over the raw graph plus the specification
+// arithmetic the builder appended.  Node ``v`` is variable ``v + 1`` and node 0
+// (the constant false) is variable 1; only the cone feeding ``diff`` is emitted.
+std::string miter_dimacs(const RawAig& g, const AigBuilder& builder, long long diff) {
+    const long long spec_base = builder.base;  // == g.inputs + raw gate count
+    const long long node_count = spec_base + static_cast<long long>(builder.ands.size());
+    auto enc = [](long long lit) -> long long {
+        const long long v = (lit >> 1) + 1;
+        return (lit & 1) ? -v : v;
+    };
+    auto fanins = [&](long long node, long long& x, long long& y) -> bool {
+        if (node > spec_base) {
+            const auto& pr = builder.ands[static_cast<std::size_t>(node - spec_base - 1)];
+            x = pr.first; y = pr.second; return true;
+        }
+        if (node > g.inputs) {
+            const auto& pr = g.ands[static_cast<std::size_t>(node - g.inputs - 1)];
+            x = pr.first; y = pr.second; return true;
+        }
+        return false;
+    };
+    std::vector<char> live(static_cast<std::size_t>(node_count) + 1, 0);
+    std::vector<long long> stack{diff};
+    while (!stack.empty()) {
+        const long long node = stack.back() >> 1;
+        stack.pop_back();
+        if (node <= 0 || node > node_count || live[static_cast<std::size_t>(node)]) continue;
+        live[static_cast<std::size_t>(node)] = 1;
+        long long x = 0, y = 0;
+        if (fanins(node, x, y)) { stack.push_back(x); stack.push_back(y); }
+    }
+    std::vector<std::string> clauses;
+    clauses.emplace_back("-1");  // node 0 is the constant false
+    for (long long node = 1; node <= node_count; ++node) {
+        if (!live[static_cast<std::size_t>(node)]) continue;
+        long long x = 0, y = 0;
+        if (!fanins(node, x, y)) continue;
+        const long long z = node + 1;
+        clauses.push_back(std::to_string(-z) + " " + std::to_string(enc(x)));
+        clauses.push_back(std::to_string(-z) + " " + std::to_string(enc(y)));
+        clauses.push_back(std::to_string(z) + " " + std::to_string(-enc(x)) + " " +
+                          std::to_string(-enc(y)));
+    }
+    clauses.push_back(std::to_string(enc(diff)));
+    std::ostringstream out;
+    out << "p cnf " << (node_count + 1) << " " << clauses.size() << "\n";
+    for (const std::string& clause : clauses) out << clause << " 0\n";
+    return out.str();
+}
+
+const long kExhaustiveInputLimit = 20;
+const unsigned long long kExhaustiveWorkLimit = 1ULL << 28;
+const int kMiterSeconds = 120;
+
+std::string cadical_program() {
+    for (const char* name : {"AE_CADICAL", "CADICAL"})
+        if (const char* value = std::getenv(name); value && *value) return value;
+    return "cadical";
+}
+
 // Independently reconstruct the trusted output bit and refuse a raw AIG that
-// does not realise the specification.  Deterministic: every input assignment
-// for small circuits, zero/one plus a fixed pseudo-random probe set otherwise.
+// does not realise the specification, using only complete methods.
 void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
-                         std::vector<std::string>& out) {
+                         std::vector<std::string>& out, const std::string& scratch_dir) {
     if (!spec.is_obj()) return;
     const Jv* rw = spec_lookup(spec, "result_width");
     const Jv* rb = spec_lookup(spec, "result_bit");
@@ -759,8 +930,8 @@ void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
                       (c.error.empty() ? std::string() : " (" + c.error + ")"));
         return;
     }
-    if (a.width > 64 || b.width > 64 || (c.present && c.width > 64)) {
-        out.push_back("the specification operand widths exceed the evaluator's 64-bit range");
+    if (a.width > 128 || b.width > 128 || (c.present && c.width > 128)) {
+        out.push_back("the specification operand widths exceed the evaluator's 128-bit range");
         return;
     }
     const RawAig g = parse_raw_aig(raw_bytes);
@@ -780,44 +951,67 @@ void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
         return;
     }
 
-    std::vector<std::vector<char>> probes;
-    auto assign_from_mask = [&](unsigned long long mask) {
-        std::vector<char> asg(static_cast<std::size_t>(g.inputs) + 1, 0);
-        for (long k = 1; k <= g.inputs; ++k)
-            asg[static_cast<std::size_t>(k)] = ((mask >> (k - 1)) & 1ULL) ? 1 : 0;
-        probes.push_back(std::move(asg));
-    };
-    if (g.inputs <= 12) {
-        for (unsigned long long mask = 0; mask < (1ULL << g.inputs); ++mask) assign_from_mask(mask);
-    } else {
-        assign_from_mask(0);                                             // all-zero
-        assign_from_mask((1ULL << std::min<long>(g.inputs, 63)) - 1);    // all-one (lower 63)
-        unsigned long long state = 0x9e3779b97f4a7c15ULL;
-        for (int i = 0; i < 256; ++i) {
-            state += 0x9e3779b97f4a7c15ULL;
-            state = (state ^ (state >> 30)) * 0xbf58476d1ce4e5b9ULL;
-            state = (state ^ (state >> 27)) * 0x94d049bb133111ebULL;
-            state = state ^ (state >> 31);
-            assign_from_mask(state);
+    // Complete method 1: small circuits are enumerated in full (this is what the
+    // 13-input ``A = B = 1`` counterexample requires; the old sampler missed it).
+    const unsigned long long probes =
+        (g.inputs >= 0 && g.inputs < 31) ? (1ULL << g.inputs) : 0;
+    const bool widths_fit_64 = a.width <= 64 && b.width <= 64 && (!c.present || c.width <= 64);
+    if (widths_fit_64 && g.inputs <= kExhaustiveInputLimit &&
+        probes * (static_cast<unsigned long long>(g.ands.size()) + 1ULL) <= kExhaustiveWorkLimit) {
+        const U128 mask = result_width >= 128 ? ~U128(0) : ((U128(1) << result_width) - 1);
+        RawAigEval eval(g);
+        for (unsigned long long bits = 0; bits < probes; ++bits) {
+            std::vector<char> in(static_cast<std::size_t>(g.inputs) + 1, 0);
+            for (long k = 1; k <= g.inputs; ++k)
+                in[static_cast<std::size_t>(k)] = ((bits >> (k - 1)) & 1ULL) ? 1 : 0;
+            eval.run(in);
+            const U128 product = operand_rep(a, in) * operand_rep(b, in);
+            const U128 sum = product + (c.present ? operand_rep(c, in) : U128(0));
+            const long expected = static_cast<long>(((sum & mask) >> result_bit) & U128(1));
+            const long actual = eval.output(output_index) ? 1 : 0;
+            if (actual != expected) {
+                out.push_back(raw_mismatch_reason(output_index, actual, result_bit, expected,
+                                                  "on an exhaustively enumerated input assignment"));
+                return;
+            }
         }
+        return;
     }
 
-    const U128 mask = result_width >= 128 ? ~U128(0) : ((U128(1) << result_width) - 1);
-    RawAigEval eval(g);
-    for (const std::vector<char>& in : probes) {
-        eval.run(in);
-        const U128 product = operand_rep(a, in) * operand_rep(b, in);
-        const U128 sum = product + (c.present ? operand_rep(c, in) : U128(0));
-        const long expected = static_cast<long>((sum & mask) >> result_bit & U128(1));
-        const long actual = eval.output(output_index) ? 1 : 0;
-        if (actual != expected) {
-            out.push_back("the trusted raw AIG output[" + std::to_string(output_index) +
-                          "] (" + std::to_string(actual) + ") disagrees with the specification result_bit " +
-                          std::to_string(result_bit) + " (" + std::to_string(expected) +
-                          ") on a probe assignment; the raw circuit does not realise the trusted specification");
-            return;
-        }
+    // Complete method 2: prove the raw output bit and the specification
+    // arithmetic bit equivalent through a CaDiCaL-refuted miter.
+    AigBuilder builder(g.inputs);
+    builder.base = g.inputs + static_cast<long long>(g.ands.size());
+    const long long spec_lit = build_result_bit(builder, a, b, c, result_width, result_bit);
+    const long long diff = builder.lxor(g.outputs[static_cast<std::size_t>(output_index)], spec_lit);
+    if (diff == 0) return;  // structurally identical: equivalent by construction
+    if (diff == 1) {
+        out.push_back(raw_mismatch_reason(output_index, 1, result_bit, 0,
+                                          "(the raw output is the constant opposite of "
+                                          "the specification bit)"));
+        return;
     }
+    std::error_code ec;
+    fs::create_directories(scratch_dir, ec);
+    const std::string cnf_path = scratch_dir + "/raw-semantics-miter.cnf";
+    const std::string log_path = scratch_dir + "/raw-semantics-sat.log";
+    write_file(cnf_path, miter_dimacs(g, builder, diff));
+    const std::string program = cadical_program();
+    const std::string command = "'" + program + "' -q '" + cnf_path + "'";
+    const std::map<std::string, std::string> env;
+    const int rc = run_command(command, env, kMiterSeconds, log_path);
+    if (rc == 20) return;  // UNSAT: the miter is unsatisfiable -> equivalent
+    if (rc == 10) {
+        out.push_back("the trusted raw AIG output[" + std::to_string(output_index) +
+                      "] disagrees with the specification result_bit " + std::to_string(result_bit) +
+                      " (CaDiCaL found a satisfying assignment of the equivalence miter); "
+                      "the raw circuit does not realise the trusted specification");
+        return;
+    }
+    out.push_back("cannot independently decide whether the trusted raw AIG output[" +
+                  std::to_string(output_index) + "] realises the specification result_bit " +
+                  std::to_string(result_bit) + " (CaDiCaL '" + program + "' returned " +
+                  std::to_string(rc) + "); refusing the raw circuit");
 }
 
 std::string json_string(const std::string& s) {
@@ -963,7 +1157,7 @@ int main(int argc, char** argv) {
         }
         // Independently rebuild the trusted circuit semantics from the raw AIG
         // and the specification (never from the producer-controlled definitions).
-        check_raw_semantics(raw_bytes, spec, semantic_violations);
+        check_raw_semantics(raw_bytes, spec, semantic_violations, o.out);
 
         // The proposition uses the *spec* bit/order (fall back to the manifest
         // only to build a diagnostic statement when the spec is unbound).
@@ -1018,7 +1212,7 @@ int main(int argc, char** argv) {
             env["LEAN_PATH"] = lean_path;
             const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
                                         "/AuditCheck.olean' '" + check + "' > '" + log + "' 2>&1";
-            rc = run_lean(command, env, 600, log);
+            rc = run_command(command, env, 600, log);
             compiled = rc == 0;
             if (rc == -1) blocked.push_back("the Lean type-check timed out");
             else if (!compiled) blocked.push_back("the Lean type-check of the reconstructed proposition failed");
