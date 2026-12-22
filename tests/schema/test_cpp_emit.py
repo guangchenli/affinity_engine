@@ -110,6 +110,16 @@ class ScreenDifferentialTest(unittest.TestCase):
             self.assertTrue(cpp_screen(ae, d / 'mismatch.cnf', d / 'proof.lrat'))
             self.assertTrue(python_screen(d / 'mismatch.cnf', (d / 'proof.lrat').read_text()))
 
+    def test_screen_rejects_unrepresentable_literal_negation(self):
+        with TemporaryDirectory() as tmp:
+            cnf, proof = Path(tmp) / 'input.cnf', Path(tmp) / 'proof.lrat'
+            for literal, candidate in [(-(2**63), 1), (1, -(2**63))]:
+                with self.subTest(literal=literal, candidate=candidate):
+                    cnf.write_text(f'p cnf 1 1\n{literal} 0\n')
+                    proof.write_text(f'2 {candidate} 0 1 0\n')
+                    proc = subprocess.run([ae_emit(), 'screen', cnf, proof], capture_output=True)
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+
     def test_tampered_hint_rejected_by_both(self):
         ae = ae_emit()
         with TemporaryDirectory() as tmp:
