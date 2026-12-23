@@ -33,6 +33,7 @@ struct Args {
     int refine_attempts = 5;
     int refine_samples = 65536;
     bool prefer_short_chain = false;
+    int recovery_rounds = 4;
     std::vector<int> exclude_cuts;
     bool no_cert = false;
 };
@@ -44,7 +45,8 @@ struct Args {
                  "                [--seconds N] [--conflicts N] [--max-window N] [--beam N]\n"
                  "                [--jobs N] [--allow-relaxed-window]\n"
                  "                [--refine] [--refine-attempts N] [--refine-samples N]\n"
-                 "                [--prefer-short-chain] [--exclude-cut C...] [--no-cert]\n";
+                 "                [--prefer-short-chain] [--recovery-rounds N]\n"
+                 "                [--exclude-cut C...] [--no-cert]\n";
     std::exit(2);
 }
 
@@ -72,6 +74,7 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--refine-attempts") args.refine_attempts = std::stoi(next());
         else if (flag == "--refine-samples") args.refine_samples = std::stoi(next());
         else if (flag == "--prefer-short-chain") args.prefer_short_chain = true;
+        else if (flag == "--recovery-rounds") args.recovery_rounds = std::stoi(next());
         else if (flag == "--exclude-cut") {
             const std::string first = next();
             if (first.starts_with("--")) usage("missing value for --exclude-cut");
@@ -111,6 +114,7 @@ int main(int argc, char** argv) {
         in.refine_attempts = args.refine_attempts;
         in.refine_samples = args.refine_samples;
         in.prefer_short_chain = args.prefer_short_chain;
+        in.recovery_rounds = args.recovery_rounds;
         in.exclude_cuts = args.exclude_cuts;
         in.no_cert = args.no_cert;
         const run::CarrySearchOutcome outcome = run::run_carry_search(in, run::RunControl{});
