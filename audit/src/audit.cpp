@@ -91,12 +91,23 @@ const std::vector<std::pair<std::string, std::string>> kTrustedLean = {
     {"AEAudit/Finish.lean",
      "0d8107505d303ef886a9446cd00f7855b10c2b24369188c9f6e68e6b2c910b9c"},
     {"AEAudit/Check.lean",
-     "10f6ea64dd67ea1210a5a15e64aa60aade1c5b58091dbb52444a46eae189d84b"},
+     "8bd4fced5c94cf7168165189a0ba10887e2701af985068048d1d0b7615e137c7"},
 };
 const std::string kClaimName = "AEAudit.Claim";
 const std::string kRequestModule = "AEAudit.Request";
 const std::string kCheckModule = "AEAudit.Check";
 const long kProofInterfaceVersion = 3;
+
+// The statement schema is a frozen part of the trusted interface (design §5):
+// its versioned fields and its exact bytes are pinned here, so a replaced
+// schema (even with a self-consistent change) is refused.  ``--schema`` is a
+// read-only trusted input the auditor cross-checks against these frozen values.
+const long kStatementSchemaVersion = 3;
+const std::string kStatementSchemaSha256 =
+    "e62ceced5d58495844662387e805f67a241888e1e8a4d7cd86903e0a0d1a56cf";
+// The single-bit unconditional build manifest's only legitimate generation
+// status; the conditional (AssumedSpec) work is a separate design boundary.
+const std::string kGeneratedStatus = "sources_generated_not_audited";
 
 // The closed-namespace check by *module name*: no generated module may be, or
 // be nested under, a trusted module.  The declaration-level check (run inside
@@ -324,10 +335,14 @@ struct LeanModule {
 struct GenSource {
     std::string module;
     std::string relpath;
+    std::string root;   // the source root the relpath is relative to
     std::uint64_t length{0};
     std::string sha256;
     int rc{1};
     bool compiled{false};
+    std::string log;    // the module's own compile log (never another module's)
+    std::string olean_sha256;  // the module's own compiled object, if produced
+    std::vector<std::string> imports;
 };
 
 std::vector<LeanModule> collect_modules(const std::string& root,
@@ -426,8 +441,10 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             GenSource g;
             g.module = m.name;
             g.relpath = fs::path(m.file).lexically_relative(fs::path(m.root)).generic_string();
+            g.root = fs::weakly_canonical(m.root).string();
             g.length = static_cast<std::uint64_t>(bytes.size());
             g.sha256 = aeaudit::sha256_hex(bytes);
+            g.imports = m.imports;
             sources.push_back(std::move(g));
             modules.push_back(std::move(m));
     }
@@ -464,6 +481,10 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             if (i < sources.size()) {
                 sources[i].rc = rc;
                 sources[i].compiled = rc == 0;
+                sources[i].log = log;
+                if (rc == 0 && fs::exists(modules[i].olean))
+                    sources[i].olean_sha256 =
+                        aeaudit::sha256_hex(aeaudit::read_text(modules[i].olean.string()));
             }
             done[i] = true;
             --remaining;
@@ -512,6 +533,28 @@ std::map<std::string, std::string> parse_native_provenance(const std::string& lo
         else report[name] = verdict;
     }
     return report;
+}
+
+// Parse ``AE_SUBCHAIN_AXIOM <name>`` lines: the sub-chain theorem's independent
+// ``collectAxioms`` closure, reported by the generated ``SubchainProbe.lean``.
+std::vector<std::string> parse_axiom_names(const std::string& log) {
+    std::vector<std::string> out;
+    std::istringstream stream(log);
+    std::string line;
+    const std::string marker = "AE_SUBCHAIN_AXIOM ";
+    while (std::getline(stream, line)) {
+        const std::size_t pos = line.find(marker);
+        if (pos == std::string::npos) continue;
+        std::string name = line.substr(pos + marker.size());
+        const std::size_t start = name.find_first_not_of(" \t");
+        if (start == std::string::npos) continue;
+        name = name.substr(start);
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+        if (name.find('{') != std::string::npos || name.find('}') != std::string::npos)
+            continue;  // echoed source template, not a verdict line
+        if (!name.empty()) out.push_back(name);
+    }
+    return out;
 }
 
 // ``scanned`` with a ``_private.<module>.<idx>.`` prefix stripped (the report's
@@ -1589,6 +1632,7 @@ std::string canonical_json(const Jv& v) {
 
 struct FileRec {
     std::string relpath;
+    std::string root;  // the directory ``relpath`` is relative to (re-readable)
     std::uint64_t length;
     std::string sha256;
 };
@@ -1606,8 +1650,9 @@ std::string publish_manifest(const std::vector<std::string>& stages, const std::
     out += "  \"files\": [";
     for (std::size_t i = 0; i < files.size(); ++i) {
         if (i) out += ",";
-        out += "\n    {\"relpath\": " + json_string(files[i].relpath) + ", \"length\": " +
-               std::to_string(files[i].length) + ", \"sha256\": " + json_string(files[i].sha256) + "}";
+        out += "\n    {\"relpath\": " + json_string(files[i].relpath) + ", \"root\": " +
+               json_string(files[i].root) + ", \"length\": " + std::to_string(files[i].length) +
+               ", \"sha256\": " + json_string(files[i].sha256) + "}";
     }
     out += "\n  ]\n}\n";
     (void)stages;
@@ -1622,7 +1667,8 @@ int main(int argc, char** argv) {
         const Jv manifest = aeaudit::json_parse(aeaudit::read_text(o.manifest));
         const std::string policy_bytes = aeaudit::read_text(o.policy);
         const Jv policy = aeaudit::json_parse(policy_bytes);
-        const Jv schema = aeaudit::json_parse(aeaudit::read_text(o.schema));
+        const std::string schema_bytes = aeaudit::read_text(o.schema);
+        const Jv schema = aeaudit::json_parse(schema_bytes);
 
         const std::string raw_bytes = aeaudit::read_text(o.raw);
         const std::string raw_sha = aeaudit::sha256_hex(raw_bytes);
@@ -1664,6 +1710,11 @@ int main(int argc, char** argv) {
         manifest_string("raw_sha256", false);
         manifest_string("spec_sha256", false);
         manifest_string("status", true);
+        // The only legitimate generation status for a single-entry manifest
+        // (design §1): the generation end publishes sources, never an audit.
+        if (const Jv* st = manifest.find("status"))
+            if (st->is_str() && st->text != kGeneratedStatus)
+                blocked.push_back("the manifest status must be \"" + kGeneratedStatus + "\"");
         const Jv* m_version = manifest.find("spec_version");
         if (!m_version || !m_version->is_int())
             blocked.push_back("the manifest does not declare an integer spec_version");
@@ -1692,6 +1743,15 @@ int main(int argc, char** argv) {
         const Jv* transfer_root = manifest.find("transfer_root");
         if (transfer_root && !(transfer_root->is_int() || transfer_root->is_null()))
             blocked.push_back("the manifest transfer_root is not an integer or null");
+        // A single-bit unconditional manifest must not carry any conditional
+        // (AssumedSpec / cofactor) request field (design §1, §3 line 184): the
+        // conditional target is a separate proposition and may not be laundered
+        // through the unconditional single-result-bit entry.
+        for (const char* key : {"transfer_root", "assumption_sha256", "cofactor_sha256",
+                                "assumption", "cofactor"})
+            if (manifest.find(key))
+                blocked.push_back(std::string("the single-bit manifest must not carry the "
+                                              "conditional field ") + key);
         const Jv* widths_field = manifest.find("input_widths");
         if (widths_field) {
             if (!widths_field->is_arr()) {
@@ -1764,6 +1824,24 @@ int main(int argc, char** argv) {
         if (!have_order) blocked.push_back("the manifest does not declare output_index");
         if (!have_bit) blocked.push_back("the manifest does not declare product_bit");
 
+        // The external statement schema is a frozen trusted input: its exact
+        // bytes, ``schema_version`` and ``interface_version`` must match the
+        // auditor's pinned interface (design §5).  Previously only the manifest
+        // proof_interface_version was enforced, so a schema rewritten to
+        // ``schema_version=2`` while keeping the interface was accepted.
+        if (aeaudit::sha256_hex(schema_bytes) != kStatementSchemaSha256)
+            blocked.push_back("the statement schema bytes differ from the pinned interface schema");
+        const Jv* schema_version = schema.find("schema_version");
+        if (!schema_version || !schema_version->is_int() ||
+            schema_version->integer != kStatementSchemaVersion)
+            blocked.push_back("the statement schema must declare schema_version " +
+                              std::to_string(kStatementSchemaVersion));
+        const Jv* schema_interface = schema.find("interface_version");
+        if (!schema_interface || !schema_interface->is_int() ||
+            schema_interface->integer != kProofInterfaceVersion)
+            blocked.push_back("the statement schema must declare interface_version " +
+                              std::to_string(kProofInterfaceVersion));
+
         auto schema_str = [&](const char* key) -> std::string {
             const Jv* v = schema.find(key);
             if (v && v->is_str() && !v->text.empty()) return v->text;
@@ -1787,15 +1865,26 @@ int main(int argc, char** argv) {
             blocked.push_back("the statement schema entry_namespace " + entry_ns +
                               " disagrees with the manifest entry module namespace AffinityEngine." +
                               entry_module);
-        const std::string front = schema_str("front_module");
-        const std::string terminal = schema_str("terminal_module");
-        const std::string result_module = schema_str("result_module");
+        // The generated proof modules live under ``AffinityEngine[.<P>]``: when a
+        // trusted caller prefix is supplied, the *diagnostic* sub-chain module
+        // names must be prefixed too (design §3.5; the D6 audit §3.3 reported the
+        // unprefixed ``RawTerminal``/``FreshRawInput``/``WeightedChain`` names as
+        // unknown identifiers in the prefixed ``Bit0`` run).  The trusted
+        // foundation names (``total``) are never prefixed.
+        auto prefix_generated = [&](const std::string& name) -> std::string {
+            const std::string root = "AffinityEngine.";
+            if (o.module_prefix.empty() || name.rfind(root, 0) != 0) return name;
+            return root + o.module_prefix + "." + name.substr(root.size());
+        };
+        const std::string front = prefix_generated(schema_str("front_module"));
+        const std::string terminal = prefix_generated(schema_str("terminal_module"));
+        const std::string result_module = prefix_generated(schema_str("result_module"));
         const std::string total = schema_str("total");
         const std::string input_type = schema_str("input_type");
         const std::string subchain_ns =
-            (schema.find("subchain_namespace") && schema.find("subchain_namespace")->is_str())
-                ? schema.find("subchain_namespace")->text
-                : std::string();
+            (!(schema.find("subchain_namespace") && schema.find("subchain_namespace")->is_str())
+                 ? std::string()
+                 : prefix_generated(schema.find("subchain_namespace")->text));
         const std::string subchain_thm =
             (schema.find("subchain_theorem") && schema.find("subchain_theorem")->is_str())
                 ? schema.find("subchain_theorem")->text
@@ -1851,20 +1940,40 @@ int main(int argc, char** argv) {
                 blocked.push_back("specification output_index " + std::to_string(binding.output_index) +
                                   " disagrees with the manifest output_index " + std::to_string(man_order));
             const Jv* iw = manifest.find("input_widths");
-            if (!iw || !iw->is_arr() || iw->array.size() < 2 || !iw->array[0].is_int() ||
+            if (!iw || !iw->is_arr() || iw->array.size() != 2 || !iw->array[0].is_int() ||
                 !iw->array[1].is_int()) {
-                blocked.push_back("the manifest does not declare the operand input_widths");
+                // ``input_widths`` is exactly ``[w_a, w_b]`` (design §1); the
+                // addend width, when present, is recorded separately as
+                // ``c_width``.  A wider array (e.g. ``[1,1,1]``) is a distinct,
+                // noncanonical identity and is refused.
+                blocked.push_back("the manifest does not declare the exact operand input_widths [w_a, w_b]");
             } else if (iw->array[0].integer != binding.a_width || iw->array[1].integer != binding.b_width) {
                 blocked.push_back("specification operand widths disagree with the manifest input_widths");
             }
+            // ``c_width`` is present if and only if the specification carries
+            // the addend C, and must agree with it (design §1, §3.7).
             const Jv* cw = manifest.find("c_width");
-            if (cw && cw->is_int() && (!binding.have_c || binding.c_width != cw->integer))
-                blocked.push_back("specification addend width disagrees with the manifest c_width");
+            if (binding.have_c) {
+                if (!cw || !cw->is_int() || binding.c_width != cw->integer)
+                    blocked.push_back("the manifest must declare c_width matching the specification addend");
+            } else if (cw) {
+                blocked.push_back("the manifest declares c_width but the specification has no addend C");
+            }
             if (manifest_version && manifest_version->is_int() &&
                 manifest_version->integer != binding.spec_version)
                 blocked.push_back("specification spec_version " + std::to_string(binding.spec_version) +
                                   " disagrees with the manifest spec_version " +
                                   std::to_string(manifest_version->integer));
+        }
+        // The entry name is selected by the *trusted* addend presence: a request
+        // without C must deliver ``.mult`` and a request with C must deliver
+        // ``.mac`` (design §3 algorithm 1).  A no-C bundle that merely renames
+        // the theorem ``.mac`` (and syncs audit_theorem) is refused.
+        if (!entry_theorem.empty() && !entry_ns.empty()) {
+            const std::string expected = entry_ns + "." + (binding.ok && binding.have_c ? "mac" : "mult");
+            if (entry_theorem != expected)
+                blocked.push_back("the manifest audit_theorem " + entry_theorem +
+                                  " is not the C-selected entry " + expected);
         }
         // Independently rebuild the trusted circuit semantics from the raw AIG
         // and the specification (never from the producer-controlled definitions).
@@ -1903,9 +2012,13 @@ int main(int argc, char** argv) {
 
         const RawAig raw_graph = parse_raw_aig(raw_bytes);
         std::string request_src;
-        if (raw_graph.ok)
+        // The request encoder dereferences the specification operand fields, so
+        // it may only run once the *complete* trusted request validated (design
+        // §1: validate the whole request before encoding).  A missing/malformed
+        // operand width is a controlled refusal, never a crash (D6 audit §3.6).
+        if (raw_graph.ok && binding.ok)
             request_src = build_request_module(raw_graph, spec, request_name);
-        else if (blocked.empty())
+        else if (!raw_graph.ok && blocked.empty())
             blocked.push_back("cannot reconstruct the trusted raw AIG to build the request: " +
                               raw_graph.error);
 
@@ -1919,8 +2032,30 @@ int main(int argc, char** argv) {
         // in its own Lean invocation (so a sub-chain failure can never be read as
         // the entry result), and only when it is distinct from the entry theorem.
         const std::string subcheck = o.out + "/SubchainCheck.lean";
+        const std::string subprobe = o.out + "/SubchainProbe.lean";
         const bool have_subchain = !subchain_theorem.empty() && subchain_theorem != entry_theorem;
         if (have_subchain) {
+            // The sub-chain status is decided by *declaration existence* and the
+            // theorem's own independent axiom closure (design §3.5), not by a
+            // single Lean return code.  The probe reports whether the bundle
+            // actually defines the sub-chain theorem (a direct proof of E records
+            // ``absent``) and its ``collectAxioms`` closure, which must stay
+            // inside the frozen boundary.
+            std::ostringstream probe;
+            probe << "import " << entry_module << "\n";
+            if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
+                probe << "import " << extra->text << "\n";
+            probe << "import Lean\n"
+                  << "open Lean Elab Command\n"
+                  << "run_cmd do\n"
+                  << "  match (← getEnv).find? `" << subchain_theorem << " with\n"
+                  << "  | none => logInfo \"AE_SUBCHAIN absent\"\n"
+                  << "  | some _ =>\n"
+                  << "    let axs ← Lean.collectAxioms `" << subchain_theorem << "\n"
+                  << "    for a in axs do logInfo m!\"AE_SUBCHAIN_AXIOM {a}\"\n"
+                  << "    logInfo \"AE_SUBCHAIN present\"\n";
+            write_file(subprobe, probe.str());
+            // The type-level check is run only when the theorem is present.
             std::ostringstream sub;
             sub << "import " << entry_module << "\n";
             if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
@@ -2016,7 +2151,8 @@ int main(int argc, char** argv) {
             audit << "import " << extra->text << "\n";
         audit << "import " << kCheckModule << "\n"
               << "set_option maxRecDepth 100000\n"
-              << "run_cmd AEAudit.aeAuditEntry `" << entry_theorem << " `" << request_name << "\n"
+              << "run_cmd AEAudit.aeAuditEntry `" << entry_theorem << " `" << request_name
+              << " `" << entry_module << "\n"
               << "run_cmd AEAudit.aeScanNativeProvenance `" << entry_theorem << "\n"
               << "run_cmd AEAudit.aeEmitAxiomIdentities `" << entry_theorem << "\n"
               << "run_cmd AEAudit.aeEmitAuditType `" << entry_theorem << "\n";
@@ -2036,7 +2172,7 @@ int main(int argc, char** argv) {
         if (blocked.empty()) {
             // Rebuild the generated module graph independently (module-name
             // closed-namespace check included).
-            compile_graph(roots, o.lean, support_path, {check, subcheck, decl_scan}, o.out, obj_dir,
+            compile_graph(roots, o.lean, support_path, {check, subcheck, subprobe, decl_scan}, o.out, obj_dir,
                           entry_module, kProtectedModuleRoots, blocked, sources);
         }
         // Declaration-level closed-namespace check inside the pinned kernel.
@@ -2096,13 +2232,37 @@ int main(int argc, char** argv) {
         if (compiled && have_subchain) {
             std::map<std::string, std::string> env;
             env["LEAN_PATH"] = import_path;
-            const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
-                                        "/SubchainCheck.olean' '" + subcheck + "' > '" +
-                                        subchain_log + "' 2>&1";
-            const int sub_rc = run_command(command, env, 600, subchain_log);
-            if (sub_rc == 0) subchain_status = "pass";
-            else if (sub_rc == -1) subchain_status = "timeout";
-            else subchain_status = "failed";
+            // Probe declaration existence and the theorem's independent axiom
+            // closure first (design §3.5): only a present theorem whose closure
+            // stays inside the frozen boundary proceeds to the type check.
+            const std::string probe_log = o.out + "/lean-subchain-probe.log";
+            const std::string probe_cmd = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                                          "/SubchainProbe.olean' '" + subprobe + "' > '" +
+                                          probe_log + "' 2>&1";
+            const int probe_rc = run_command(probe_cmd, env, 600, probe_log);
+            const std::string probe_text = fs::exists(probe_log) ? aeaudit::read_text(probe_log)
+                                                                 : std::string();
+            bool boundary_ok = true;
+            for (const std::string& ax : parse_axiom_names(probe_text)) {
+                if (ax == kFrozenForbidden) { boundary_ok = false; break; }
+                if (std::find(kFrozenCore.begin(), kFrozenCore.end(), ax) != kFrozenCore.end()) continue;
+                if (matches_frozen_pattern(ax)) continue;
+                boundary_ok = false;
+                break;
+            }
+            if (probe_rc != 0 || probe_text.find("AE_SUBCHAIN present") == std::string::npos)
+                subchain_status = "absent";
+            else if (!boundary_ok)
+                subchain_status = "failed";
+            else {
+                const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                                            "/SubchainCheck.olean' '" + subcheck + "' > '" +
+                                            subchain_log + "' 2>&1";
+                const int sub_rc = run_command(command, env, 600, subchain_log);
+                if (sub_rc == 0) subchain_status = "pass";
+                else if (sub_rc == -1) subchain_status = "timeout";
+                else subchain_status = "failed";
+            }
         }
 
         const bool typed_ok = compiled && type_ok && decl_ok &&
@@ -2156,30 +2316,56 @@ int main(int argc, char** argv) {
         // artifacts keyed by module name, and the applied policy is the full
         // approved-boundary projection.
         const std::string audit_type = parse_audit_type(log_text);
+        // Dependency records (design §5 line 149): per generated module, its own
+        // source hash, the object hash it compiled to (when produced) and its
+        // direct imports.  Their digest is bound into ``statement_binding``.
+        std::string deps;
+        for (const GenSource& s : sources) {
+            deps += s.module + " " + s.sha256 + " " +
+                    (s.olean_sha256.empty() ? std::string("-") : s.olean_sha256) + " imports=";
+            for (std::size_t k = 0; k < s.imports.size(); ++k) {
+                if (k) deps += ",";
+                deps += s.imports[k];
+            }
+            deps += "\n";
+        }
+        const std::string deps_sha = aeaudit::sha256_hex(deps);
+
         std::ostringstream index;
         index << "{\n  \"entry\": " << json_string(entry_module) << ",\n  \"proof_artifacts\": {";
         bool first_artifact = true;
         auto emit_artifact = [&](const std::string& key, const std::string& status, long code,
-                                 const std::string& logpath, const std::string& sha) {
+                                 const std::string& logpath, const std::string& sha,
+                                 const std::string& object_sha) {
             if (!first_artifact) index << ",";
             first_artifact = false;
             index << "\n    " << json_string(key) << ": {\"status\": " << json_string(status)
                   << ", \"returncode\": " << code;
             if (!logpath.empty()) index << ", \"log\": " << json_string(logpath);
-            index << ", \"source_sha256\": " << json_string(sha) << "}";
+            index << ", \"source_sha256\": " << json_string(sha);
+            if (!object_sha.empty()) index << ", \"olean_sha256\": " << json_string(object_sha);
+            index << "}";
         };
-        // The entry artifact hash is the sha256 of the *entry's own compiled
-        // source* (the D5 defect recorded the hash of ``AuditCheck.lean`` here).
-        // Every generated module is recorded with its real compile result: a
-        // module is never marked pass because a different module passed.
-        std::string entry_sha;
+        // The entry artifact records the entry module's *own* compiled source
+        // hash, its own return code and its own compile log (the D6 audit §3.2
+        // recorded the AuditCheck program/log here); its status additionally
+        // requires the kernel type-check.  Every generated module is recorded
+        // with its real compile result: a module is never marked pass because a
+        // different module passed.
+        const GenSource* entry_src = nullptr;
         for (const GenSource& s : sources)
-            if (s.module == entry_module) entry_sha = s.sha256;
-        const std::string entry_status = (compiled && type_ok) ? "pass" : "failed";
-        emit_artifact(entry_module, entry_status, rc, log, entry_sha);
+            if (s.module == entry_module) entry_src = &s;
+        const std::string entry_sha = entry_src ? entry_src->sha256 : std::string();
+        const std::string entry_obj = entry_src ? entry_src->olean_sha256 : std::string();
+        const long entry_rc = entry_src ? entry_src->rc : 1;
+        const std::string entry_log = entry_src ? entry_src->log : log;
+        const bool entry_compiled = entry_src != nullptr && entry_src->compiled;
+        const std::string entry_status = (entry_compiled && type_ok) ? "pass" : "failed";
+        emit_artifact(entry_module, entry_status, entry_rc, entry_log, entry_sha, entry_obj);
         for (const GenSource& s : sources)
             if (s.module != entry_module)
-                emit_artifact(s.module, s.compiled ? "pass" : "failed", s.rc, "", s.sha256);
+                emit_artifact(s.module, s.compiled ? "pass" : "failed", s.rc, s.log, s.sha256,
+                              s.olean_sha256);
 
         std::ostringstream prov_json;
         prov_json << "{";
@@ -2201,7 +2387,7 @@ int main(int argc, char** argv) {
         const std::string trusted_sha = aeaudit::sha256_hex(trusted_concat);
         if (!first_artifact) index << ",";
         first_artifact = false;
-        index << "\n    \"audit\": {\"status\": " << json_string(entry_status)
+        index << "\n    \"audit\": {\"status\": " << json_string(audited ? "pass" : "failed")
               << ", \"returncode\": " << rc
               << ", \"log\": " << json_string(log)
               << ", \"source_sha256\": " << json_string(trusted_check_sha)
@@ -2212,6 +2398,7 @@ int main(int argc, char** argv) {
               << ", \"request\": " << json_string(request_name)
               << ", \"target_sha256\": " << json_string(aeaudit::sha256_hex(target_display))
               << ", \"trusted_sha256\": " << json_string(trusted_sha)
+              << ", \"dependencies_sha256\": " << json_string(deps_sha)
               << ", \"source\": " << json_string(binding.ok ? "spec" : "manifest") << "}"
               << ", \"subchain\": {\"theorem\": " << json_string(subchain_theorem)
               << ", \"status\": " << json_string(subchain_status)
@@ -2248,19 +2435,70 @@ int main(int argc, char** argv) {
               << "\"native_provenance\": " << prov_json.str() << "}\n}\n";
         write_file(o.out + "/index.json", index.str());
 
-        // Publish the stage manifest last, binding every compiled source hash.
+        // ---- stage-manifest: write, re-read and atomically publish -----------
+        // Design §5 line 155: the stage manifest binds this run's request,
+        // version, the proof manifest, every generated source, every produced
+        // object and the dependency records, the trusted check program, the
+        // logs and the index -- each with a *re-readable* root+relpath, length
+        // and hash.  The index is written first (it does not hash the manifest),
+        // then the manifest is written, re-read and verified, and finally
+        // published by an atomic rename.  A publish failure exits 2 and never
+        // leaves a success manifest behind.
+        auto record_file = [&](std::vector<FileRec>& files_out, const fs::path& root,
+                               const fs::path& path) {
+            if (!fs::exists(path)) return;
+            const std::string bytes = aeaudit::read_text(path.string());
+            std::error_code ec;
+            const fs::path rel = fs::path(path).lexically_relative(fs::weakly_canonical(root));
+            files_out.push_back(FileRec{rel.generic_string(),
+                                        fs::weakly_canonical(root).string(),
+                                        static_cast<std::uint64_t>(bytes.size()),
+                                        aeaudit::sha256_hex(bytes)});
+        };
         std::vector<FileRec> files;
-        for (const std::string& f : {std::string("AuditCheck.lean"), std::string("lean-audit.log")}) {
-            const std::string path = o.out + "/" + f;
-            if (!fs::exists(path)) continue;
-            const std::string bytes = aeaudit::read_text(path);
-            files.push_back(FileRec{f, static_cast<std::uint64_t>(bytes.size()),
-                                    aeaudit::sha256_hex(bytes)});
+        // The index and the run's own logs/checks (rooted at the audit output).
+        for (const char* f : {"index.json", "AuditCheck.lean", "lean-audit.log", "lean-decls.log",
+                              "lean-trustdecls.log"})
+            record_file(files, o.out, fs::path(o.out) / f);
+        // The auditor-generated request source and the trusted check program.
+        record_file(files, support_dir, fs::path(support_dir) / "AEAudit/Request.lean");
+        record_file(files, support_dir, fs::path(support_dir) / "AEAudit/Check.lean");
+        // The proof build manifest (the input the audit binds).
+        record_file(files, fs::path(o.manifest).parent_path(), o.manifest);
+        // Every generated source, recorded with the root it is relative to.
+        for (const GenSource& s : sources) {
+            files.push_back(FileRec{s.relpath, s.root, s.length, s.sha256});
+            if (!s.olean_sha256.empty()) {
+                fs::path op = fs::path(s.relpath);
+                op.replace_extension(".olean");
+                const fs::path opath = fs::path(obj_dir) / op;
+                const std::string obytes = aeaudit::read_text(opath.string());
+                files.push_back(FileRec{op.generic_string(), fs::weakly_canonical(obj_dir).string(),
+                                        static_cast<std::uint64_t>(obytes.size()), s.olean_sha256});
+            }
         }
-        for (const GenSource& s : sources)
-            files.push_back(FileRec{s.relpath, s.length, s.sha256});
-        write_file(o.out + "/stage-manifest.json",
-                   publish_manifest({"audit"}, raw_sha, spec_sha, 1, "lrat", files));
+        const fs::path stage_path = o.out + "/stage-manifest.json";
+        const fs::path stage_tmp = o.out + "/stage-manifest.json.tmp";
+        write_file(stage_tmp.string(), publish_manifest({"audit"}, raw_sha, spec_sha, 1, "lrat", files));
+        // Re-read every recorded file and re-verify length and hash before the
+        // atomic publish: a manifest that cannot round-trip is a publish fault.
+        {
+            const std::string written = aeaudit::read_text(stage_tmp.string());
+            for (const FileRec& f : files) {
+                const fs::path p = fs::path(f.root) / f.relpath;
+                if (!fs::exists(p))
+                    throw std::runtime_error("stage-manifest refers to a missing file: " +
+                                             p.string());
+                const std::string bytes = aeaudit::read_text(p.string());
+                if (aeaudit::sha256_hex(bytes) != f.sha256 ||
+                    (f.length != 0 && bytes.size() != f.length))
+                    throw std::runtime_error("stage-manifest file does not round-trip: " +
+                                             p.string());
+            }
+            if (written.find("\"files\"") == std::string::npos)
+                throw std::runtime_error("the stage-manifest write did not complete");
+        }
+        fs::rename(stage_tmp, stage_path);
 
         std::cout << "{\"independently_audited\":" << (audited ? "true" : "false")
                   << ",\"audit_theorem\":" << json_string(entry_theorem)

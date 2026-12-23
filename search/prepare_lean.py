@@ -262,19 +262,11 @@ def _audit_end2end_signed(spec, bit, order, req, swap, P):
          '  rw [resultRes i]\n'
          f'  have hb : R.resultBit = {bit} := rfl\n'
          '  rw [hb]\n')
-    if bit + 1 == W:
-        s += '  exact AffinityEngine.InputSpec.normalized i\n\n'
-    else:
-        s += (f'  have ht : {total} % 2^{bit + 1} = {total} % 2^{W} % 2^{bit + 1} :=\n'
-              f'    (Nat.mod_mod_of_dvd ({total}) (by norm_num : 2^{bit + 1} ∣ 2^{W})).symm\n'
-              '  rw [ht]\n'
-              f'  have hr : AffinityEngine.InputSpec.resultNat i % 2^{bit + 1} = '
-              f'AffinityEngine.InputSpec.resultNat i % 2^{W} % 2^{bit + 1} :=\n'
-              '    (Nat.mod_mod_of_dvd (AffinityEngine.InputSpec.resultNat i) '
-              f'(by norm_num : 2^{bit + 1} ∣ 2^{W})).symm\n'
-              '  rw [hr]\n'
-              '  rw [AffinityEngine.InputSpec.normalized i]\n'
-              '  rfl\n\n')
+    # ``InputSpec.normalized`` already states the congruence at the bit modulus
+    # ``2^(bit+1)``; the previous ``W > bit+1`` rewrite produced a pattern that no
+    # longer matched it (D6 audit §3.8 ``wide`` regression).  The direct proof is
+    # correct for every ``W >= bit+1``.
+    s += '  exact AffinityEngine.InputSpec.normalized i\n\n'
     s += (f'theorem {"mac" if nc else "mult"} : AEAudit.Claim {req} :=\n'
           f'  AEAudit.finish (T := fun i => {total}) R retained normalized\n\n'
           f'end {e2e}\n')

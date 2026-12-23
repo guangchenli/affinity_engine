@@ -160,15 +160,10 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
         endforeach()
     endif()
 
-    # Fixed Lean support modules the proof-source generator copies into the
-    # generated source (BoothMathSign / PartialProductModels / SignedArithmetic).
-    # They are sources only; the Lean toolchain/foundation are distributed with
-    # the audit package (M5 P5).
-    install(FILES
-        ${CMAKE_CURRENT_SOURCE_DIR}/../search/BoothMathSign.lean
-        ${CMAKE_CURRENT_SOURCE_DIR}/../search/PartialProductModels.lean
-        ${CMAKE_CURRENT_SOURCE_DIR}/../search/SignedArithmetic.lean
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/affinity_engine/support COMPONENT sdk)
+    # M5 design §2: the fixed Lean support modules (BoothMathSign /
+    # PartialProductModels / SignedArithmetic) are owned by the *audit* package
+    # (installed from audit/lean), not copied into the generated proof bundle, so
+    # the SDK no longer ships a second copy under affinity_engine/support.
 endif()
 
 # Only the public headers are installed; detail/ is internal (M5 P1.3).

@@ -2461,24 +2461,14 @@ namespace {
          "  rw [resultRes i]\n"
          "  have hb : R.resultBit = " + std::to_string(bit) + " := rfl\n"
          "  rw [hb]\n";
-    if (bit + 1 == W) {
-        s += "  exact " + inp + ".normalized i\n\n";
-    } else {
-        s += "  have ht : " + total + " % 2^" + std::to_string(bit + 1) + " =" +
-             " " + total + " % 2^" + std::to_string(W) + " % 2^" + std::to_string(bit + 1) + " :=\n"
-             "    (Nat.mod_mod_of_dvd (" + total + ") (by norm_num : 2^" +
-             std::to_string(bit + 1) + " ∣ 2^" + std::to_string(W) + ")).symm\n"
-             "  rw [ht]\n"
-             "  have hr : " + inp + ".resultNat i % 2^" + std::to_string(bit + 1) +
-             " = " + inp + ".resultNat i % 2^" + std::to_string(W) + " % 2^" +
-             std::to_string(bit + 1) + " :=\n"
-             "    (Nat.mod_mod_of_dvd (" + inp + ".resultNat i) (by norm_num : 2^" +
-             std::to_string(bit + 1) + " ∣ 2^" + std::to_string(W) + ")).symm\n"
-             "  rw [hr]\n"
-             "  rw [" + inp + ".normalized i]\n"
-             "  rfl\n\n";
-    }
-    s += "theorem " + std::string(nc ? "mac" : "mult") + " : AEAudit.Claim " + req + " :=\n"
+     // ``InputSpec.normalized`` already states the congruence at the *bit*
+     // modulus ``2^(bit+1)`` (design §3: only the low ``k+1`` bits are needed).
+     // When ``W > bit+1`` the previous code rewrote both sides to
+     // ``% 2^W % 2^(bit+1)`` and then failed to match the ``% 2^(bit+1)`` pattern
+     // of ``InputSpec.normalized``; the direct ``exact`` is correct for every
+     // ``W >= bit+1`` (the D6 audit §3.8 ``wide`` regression).
+     s += "  exact " + inp + ".normalized i\n\n";
+     s += "theorem " + std::string(nc ? "mac" : "mult") + " : AEAudit.Claim " + req + " :=\n"
          "  AEAudit.finish (T := fun i => " + total + ") R retained normalized\n\n"
          "end " + e2e + "\n";
     return s;

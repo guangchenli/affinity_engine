@@ -487,7 +487,13 @@ BitEvidence verify_bit_evidence(const fs::path& run_dir, const std::string& pref
     if (!artifact->find("source_sha256") ||
         artifact->at("source_sha256").as_string() != sha256_hex(read_file(entry)))
         throw std::runtime_error(prefix + ": the audited source differs from the proof source on disk");
-    const fs::path olean = run_dir / "oleans" / fs::path(module_path_of(entry_module)).replace_extension(".olean");
+    // M5 design §3.5: the per-bit entry is audited by the out-of-library
+    // ``ae-audit`` (interface v3), which compiles the generated graph into its
+    // own exclusive object directory ``<audit out>/ae-oleans`` -- not under a
+    // legacy ``oleans`` directory.
+    const fs::path olean =
+        run_dir / "lean-audit" / "ae-oleans" /
+        fs::path(module_path_of(entry_module)).replace_extension(".olean");
     if (!fs::is_regular_file(olean))
         throw std::runtime_error(prefix + ": the audited olean " + olean.string() + " is missing");
     const std::string recorded_olean = jstr(*artifact, "olean_sha256");
@@ -509,7 +515,7 @@ struct RebuildResult {
 };
 
 RebuildResult rebuild_bit_proof(const std::string& prefix, const Json& manifest,
-                                const fs::path& out_root, const fs::path& lean,
+                                const fs::path& run_dir, const fs::path& out_root, const fs::path& lean,
                                 const std::vector<fs::path>& lean_paths,
                                 const fs::path& lean_build_graph, const std::string& python,
                                 int cpus, int seconds) {
@@ -540,6 +546,15 @@ RebuildResult rebuild_bit_proof(const std::string& prefix, const Json& manifest,
     for (const fs::path& path : lean_paths) {
         argv.push_back("--lean-path");
         argv.push_back(fs::weakly_canonical(path).string());
+    }
+    // M5 design §2/§3: the generated proof sources import the trusted
+    // ``AEAudit`` canonical semantics and the fixed arithmetic support, which
+    // the independent auditor compiled into its own ``ae-support`` snapshot.
+    // The v3 entry cannot rebuild without these on LEAN_PATH (D6 audit §3.4).
+    const fs::path ae_support = run_dir / "lean-audit" / "ae-support";
+    if (fs::is_directory(ae_support)) {
+        argv.push_back("--lean-path");
+        argv.push_back(fs::weakly_canonical(ae_support).string());
     }
     fs::create_directories(logs);
     if (run_command(argv, logs / "rebuild.log", 0) != 0)
@@ -948,7 +963,7 @@ WordAggregateResult emit_word_aggregate(const WordAggregateOptions& a) {
         const BitMeta meta = bit_meta(run_dir);
         const BitEvidence evidence = verify_bit_evidence(run_dir, prefix, per, raw_sha, meta);
         const RebuildResult rebuilt =
-            rebuild_bit_proof(prefix, evidence.manifest, a.out, a.lean, a.lean_paths,
+            rebuild_bit_proof(prefix, evidence.manifest, run_dir, a.out, a.lean, a.lean_paths,
                               a.lean_build_graph, a.python, cpus, a.lean_seconds);
         check_rebuilt_sources(prefix, rebuilt.index, evidence.expected);
         const Json status = parse_json(read_file(run_dir / "status.json"), true);

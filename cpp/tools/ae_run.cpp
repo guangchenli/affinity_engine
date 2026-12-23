@@ -3,7 +3,8 @@
 // ``with-lean`` mirrors search/run_with_lean.py and ``word`` mirrors
 // search/run_word.py.  The model-dependent search front end stays Python
 // (``run_search.py``); the proof generation uses the ported C++ emitters and the
-// independent audit uses the out-of-library ``lean_build_graph.py``.
+// independent audit uses the *out-of-library* ``ae-audit`` (interface v3, kernel
+// type exactly ``AEAudit.Claim R``), which links nothing from libaffinity_engine.
 #include "affinity_engine/detail/run.hpp"
 
 #include <cstdlib>

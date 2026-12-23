@@ -363,12 +363,16 @@ int main(int argc, char** argv) {
                     return argv[++i];
                 };
                 if (flag == "--solver") solver = next();
+                // M5 design §2: the fixed arithmetic support is owned by the
+                // trusted audit installation and no longer copied into the proof
+                // bundle, so --support-dir is accepted for compatibility but is
+                // not required and is ignored.
                 else if (flag == "--support-dir") support_dir = next();
                 else if (flag == "--module-prefix") prefix = next();
                 else usage("unknown flag " + flag);
             }
-            if (solver.empty() || support_dir.empty())
-                usage("prepare-lean needs --solver and --support-dir");
+            if (solver.empty())
+                usage("prepare-lean needs --solver");
             prefix = emit::validated_prefix(prefix);
             const emit::PrepareResult r =
                 emit::prepare_lean(argv[2], argv[3], argv[4], solver, support_dir, prefix);
@@ -391,8 +395,8 @@ int main(int argc, char** argv) {
                 else if (flag == "--module-prefix") prefix = next();
                 else usage("unknown flag " + flag);
             }
-            if (assumption.empty() || transfer_dir.empty() || solver.empty() || support_dir.empty())
-                usage("prepare-lean-assumed needs --assumption --transfer-dir --solver --support-dir");
+            if (assumption.empty() || transfer_dir.empty() || solver.empty())
+                usage("prepare-lean-assumed needs --assumption --transfer-dir --solver");
             prefix = emit::validated_prefix(prefix);
             const spec::AssumedSpec assumed = spec::load_assumed_spec(ae::read_file(assumption));
             const emit::AssumedResult r =

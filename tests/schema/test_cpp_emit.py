@@ -898,7 +898,14 @@ class PrepareLeanAuditTest(unittest.TestCase):
         lean, lean_path = lean_toolchain()
         out = Path(self.tmp.name) / 'cpp-prep-audit'
         self._generate(out)
-        env = {**os.environ, 'LEAN_PATH': f'{out}:{out / "rows"}:{lean_path}'}
+        # M5 design §2/§3: the fixed arithmetic support and the auditor-owned
+        # AEAudit request module are no longer copied into the proof bundle; the
+        # reference run materialised them under its private ae-reference-support
+        # snapshot, which the C++ tree's v3 entry imports (identical raw + spec).
+        support = self.run_dir / 'ae-reference-support'
+        lean_path_full = f'{out}:{out / "rows"}:{support}:{lean_path}' if support.is_dir() else \
+            f'{out}:{out / "rows"}:{lean_path}'
+        env = {**os.environ, 'LEAN_PATH': lean_path_full}
         order = sorted(p.stem for p in out.glob('Run_*.lean'))
         order += ['FreshRawInput']
         order += [m for m in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic')

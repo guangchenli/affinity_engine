@@ -234,6 +234,14 @@ def run_assumed(a,p,P,raw_sha,request,d,search_out,jobs,order,geometry,cw,n,raw_
             *(['--module-prefix',P] if P else []))
     m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
+    # The conditional top imports the cofactor's interface-v3 ``End2End``, which
+    # references the auditor-owned AEAudit request module for the cofactor spec
+    # and the fixed arithmetic support (design §2/§3; D6 §3.4).
+    import ae_reference_support
+    support=ae_reference_support.materialise(cof_dir/'cofactor.aig',cofactor_spec.obj(),
+                                             replay/'ae-reference-support',a.lean,
+                                             [p.resolve() for p in a.lean_path],REPO/'audit'/'lean')
+    paths += ['--lean-path',str(support)]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
             '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],
             '--jobs',jobs,'--cpus',(a.cpus or 0),'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
@@ -520,6 +528,14 @@ def main():
                 'this receipt cannot be upgraded to a different signedness or layout')
     m=json.loads((mp.prefixed_dir(proof,P)/'build-manifest.json').read_text())
     paths=[z for q in a.lean_path for z in ('--lean-path',q.resolve())]
+    # M5 design §2/§3: the reference (baseline) generator emits interface-v3
+    # sources that import the auditor-owned AEAudit semantics and the fixed
+    # arithmetic support.  Materialise and compile them into a private
+    # LEAN_PATH entry so the frozen reader can audit the v3 entry (D6 §3.4).
+    import ae_reference_support
+    support=ae_reference_support.materialise(raw,request.obj(),replay/'ae-reference-support',
+                                             a.lean,[p.resolve() for p in a.lean_path],REPO/'audit'/'lean')
+    paths += ['--lean-path',str(support)]
     result=command('lean_build_graph.py',m['entry'],'--roots',*m['roots'],'--lean',a.lean.absolute(),
             '--oleans',replay/'oleans','--logs',replay/'lean-audit','--audit',m['audit_theorem'],
             '--jobs',jobs,'--cpus',cpus,'--seconds',a.lean_seconds,'--memory-mib',a.lean_memory_mib,*paths,check=False)
