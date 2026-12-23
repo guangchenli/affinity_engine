@@ -1,0 +1,97 @@
+[  1%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/aig.cpp.o
+[  3%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/affine.cpp.o
+[  5%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/bitvec.cpp.o
+[  7%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/candidates.cpp.o
+[  8%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/emit.cpp.o
+[ 10%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/emit_math.cpp.o
+[ 12%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/emit_word.cpp.o
+[ 14%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/engine.cpp.o
+[ 16%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/frontier.cpp.o
+[ 17%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/io.cpp.o
+[ 19%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/json.cpp.o
+[ 21%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/pyrng.cpp.o
+[ 23%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search.cpp.o
+[ 25%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search_edges.cpp.o
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/search_edges.cpp: In function ‘std::string affinity_engine::detail::search::run_solver(const SolverConfig&, const std::filesystem::__cxx11::path&, int, int, long long int)’:
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/search_edges.cpp:116:20: warning: ignoring return value of ‘int system(const char*)’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+  116 |         std::system(("zstd -q --rm " + proof.string()).c_str());
+      |         ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/search_edges.cpp:127:16: warning: ignoring return value of ‘int system(const char*)’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+  127 |     std::system(("zstd -q --rm " + proof.string()).c_str());
+      |     ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 26%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search_groups.cpp.o
+[ 28%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search_refine.cpp.o
+[ 30%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/search_recovery.cpp.o
+[ 32%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/run.cpp.o
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/run.cpp: In function ‘affinity_engine::detail::run::CarrySearchOutcome affinity_engine::detail::run::run_carry_search(const CarrySearchInputs&, const RunControl&)’:
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/run.cpp:242:40: warning: ignoring return value of ‘affinity_engine::detail::search::EndpointOutcome affinity_engine::detail::search::run_endpoint_refinement(const EndpointInputs&)’, declared with attribute ‘nodiscard’ [-Wunused-result]
+  242 |         search::run_endpoint_refinement(ref);
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+In file included from /home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/include/affinity_engine/detail/run.hpp:7,
+                 from /home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/src/run.cpp:4:
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/include/affinity_engine/detail/search.hpp:354:31: note: declared here
+  354 | [[nodiscard]] EndpointOutcome run_endpoint_refinement(const EndpointInputs& in);
+      |                               ^~~~~~~~~~~~~~~~~~~~~~~
+[ 33%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/run_word.cpp.o
+[ 35%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/sha256.cpp.o
+[ 37%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/spec.cpp.o
+[ 39%] Building CXX object cpp/CMakeFiles/affinity_engine.dir/src/workspace.cpp.o
+[ 41%] Linking CXX static library libaffinity_engine.a
+[ 41%] Built target affinity_engine
+[ 42%] Building CXX object cpp/CMakeFiles/affinity-extract.dir/__/search/affine_extract.cpp.o
+[ 44%] Linking CXX executable affinity-extract
+[ 44%] Built target affinity-extract
+[ 46%] Building CXX object cpp/CMakeFiles/affinity-minimal-consumer.dir/examples/minimal_consumer.cpp.o
+[ 48%] Linking CXX executable affinity-minimal-consumer
+[ 48%] Built target affinity-minimal-consumer
+[ 50%] Building CXX object cpp/CMakeFiles/affinity-engine-consumer.dir/examples/engine_consumer.cpp.o
+[ 51%] Linking CXX executable affinity-engine-consumer
+[ 51%] Built target affinity-engine-consumer
+[ 53%] Building CXX object cpp/CMakeFiles/ae-carry.dir/tools/ae_carry.cpp.o
+[ 55%] Linking CXX executable ae-carry
+[ 55%] Built target ae-carry
+[ 57%] Building CXX object cpp/CMakeFiles/ae-emit.dir/tools/ae_emit.cpp.o
+[ 58%] Linking CXX executable ae-emit
+[ 58%] Built target ae-emit
+[ 60%] Building CXX object cpp/CMakeFiles/ae-run.dir/tools/ae_run.cpp.o
+[ 62%] Linking CXX executable ae-run
+[ 62%] Built target ae-run
+[ 64%] Building CXX object cpp/CMakeFiles/ae-frontier.dir/tools/ae_frontier.cpp.o
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/tools/ae_frontier.cpp: In function ‘int main(int, char**)’:
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/tools/ae_frontier.cpp:185:30: warning: ignoring return value of ‘std::map<std::pair<long int, long int>, unsigned int> affinity_engine::detail::frontier::apply_repairs(affinity_engine::detail::aig::Builder&, const affinity_engine::detail::Json&)’, declared with attribute ‘nodiscard’ [-Wunused-result]
+  185 |             fr::apply_repairs(rb, repairs);
+      |             ~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~
+In file included from /home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/tools/ae_frontier.cpp:18:
+/home/phil/orca/workspaces/affinity_engine/m5-relock5/cpp/include/affinity_engine/detail/frontier.hpp:53:52: note: declared here
+   53 | [[nodiscard]] std::map<std::pair<long, long>, Lit> apply_repairs(Builder& b, const Json& repairs);
+      |                                                    ^~~~~~~~~~~~~
+[ 66%] Linking CXX executable ae-frontier
+[ 66%] Built target ae-frontier
+[ 67%] Building CXX object cpp/CMakeFiles/ae-discover.dir/tools/ae_discover.cpp.o
+[ 69%] Linking CXX executable ae-discover
+[ 69%] Built target ae-discover
+[ 71%] Building CXX object cpp/tests/CMakeFiles/affinity-golden-diff.dir/golden_diff.cpp.o
+[ 73%] Linking CXX executable affinity-golden-diff
+[ 73%] Built target affinity-golden-diff
+[ 75%] Building CXX object cpp/tests/CMakeFiles/affinity-search-golden.dir/search_golden.cpp.o
+[ 76%] Linking CXX executable affinity-search-golden
+[ 76%] Built target affinity-search-golden
+[ 78%] Building CXX object cpp/tests/CMakeFiles/affinity-frontier-golden.dir/frontier_golden.cpp.o
+[ 80%] Linking CXX executable affinity-frontier-golden
+[ 80%] Built target affinity-frontier-golden
+[ 82%] Building CXX object cpp/tests/CMakeFiles/affinity-workspace-test.dir/workspace_test.cpp.o
+[ 83%] Linking CXX executable affinity-workspace-test
+[ 83%] Built target affinity-workspace-test
+[ 85%] Building CXX object cpp/tests/CMakeFiles/affinity-engine-contract-test.dir/engine_contract_test.cpp.o
+[ 87%] Linking CXX executable affinity-engine-contract-test
+[ 87%] Built target affinity-engine-contract-test
+[ 89%] Building CXX object cpp/tests/CMakeFiles/affinity-g3-consumer-test.dir/g3_consumer_test.cpp.o
+[ 91%] Linking CXX executable affinity-g3-consumer-test
+[ 91%] Built target affinity-g3-consumer-test
+[ 92%] Building CXX object cpp/tests/CMakeFiles/affinity-candidates-golden.dir/candidates_golden.cpp.o
+[ 94%] Linking CXX executable affinity-candidates-golden
+[ 94%] Built target affinity-candidates-golden
+[ 96%] Building CXX object audit/CMakeFiles/ae-audit.dir/src/audit.cpp.o
+[ 98%] Building CXX object audit/CMakeFiles/ae-audit.dir/src/support.cpp.o
+[100%] Linking CXX executable ae-audit
+[100%] Built target ae-audit

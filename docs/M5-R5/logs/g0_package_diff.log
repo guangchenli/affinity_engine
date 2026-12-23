@@ -1,0 +1,11 @@
+=== install tree diff: R4 /tmp/opencode/m5R4/install vs R5 /tmp/opencode/m5R5/install ===
+--- SDK ---
+SDK tree IDENTICAL to R4
+--- AUDIT ---
+Binary files /tmp/opencode/m5R4/install/audit/bin/ae-audit and /tmp/opencode/m5R5/install/audit/bin/ae-audit differ
+diff -r /tmp/opencode/m5R4/install/audit/share/affinity_engine/audit/statement-schema.json /tmp/opencode/m5R5/install/audit/share/affinity_engine/audit/statement-schema.json
+13c13,14
+<   "import_support": "WeightedTraceGeneric"
+---
+>   "import_support": "WeightedTraceGeneric",
+>   "aig_module": "PacSat"
