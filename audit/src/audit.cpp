@@ -224,16 +224,41 @@ std::vector<LeanModule> collect_modules(const std::string& root,
 
 void compile_graph(const std::vector<std::string>& roots, const std::string& lean,
                    const std::string& lean_path, const std::vector<std::string>& excludes,
-                   const std::string& log_dir, std::vector<std::string>& blocked,
-                   std::vector<GenSource>& sources) {
+                   const std::string& log_dir, const std::string& obj_dir,
+                   const std::string& entry_module, const std::string& aig_module,
+                   std::vector<std::string>& blocked, std::vector<GenSource>& sources) {
     std::vector<LeanModule> modules;
     std::map<std::string, std::size_t> index;
+    bool entry_found = false;
     for (const std::string& root : roots)
         for (LeanModule& m : collect_modules(root, excludes)) {
             if (!index.emplace(m.name, modules.size()).second) {
                 blocked.push_back("ambiguous generated module: " + m.name);
                 sources.clear();
                 return;
+            }
+            // A generated source may not shadow a *submodule* of the trusted AIG
+            // foundation: a rogue ``PacSat/Aig.lean`` under a roots directory
+            // would otherwise redefine ``Aig``/``aigEq``/``Aig.denote`` and defeat
+            // the binding.  (The exact ``<aig_module>`` module is allowed so a
+            // self-contained foundation such as the test harness's ``ToyAig``
+            // remains usable.)
+            if (m.name.rfind(aig_module + ".", 0) == 0 || m.name.rfind("Lean.", 0) == 0) {
+                blocked.push_back("a generated module shadows the trusted AIG foundation: " + m.name);
+                sources.clear();
+                return;
+            }
+            if (m.name == entry_module) entry_found = true;
+            // Compile into the auditor's own exclusive object directory, never
+            // in place under the producer's roots (a stale ``.olean`` there must
+            // not shadow the freshly compiled dependency).
+            {
+                const std::string rel = fs::path(m.file).lexically_relative(fs::path(root)).generic_string();
+                fs::path opath = rel;
+                opath.replace_extension(".olean");
+                m.olean = fs::path(obj_dir) / opath;
+                std::error_code ec;
+                fs::create_directories(m.olean.parent_path(), ec);
             }
             const std::string bytes = aeaudit::read_text(m.file.string());
             GenSource g;
@@ -244,11 +269,19 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             sources.push_back(std::move(g));
             modules.push_back(std::move(m));
         }
+    if (!entry_found) {
+        blocked.push_back("the manifest entry module " + entry_module +
+                          " has no generated source under the declared roots");
+        return;
+    }
     std::vector<bool> done(modules.size(), false);
     std::size_t remaining = modules.size();
     std::size_t progress = 1;
     std::map<std::string, std::string> env;
-    env["LEAN_PATH"] = lean_path;
+    // The exclusive object directory is the *only* place generated objects are
+    // read from; the producer roots are deliberately absent so a stale object
+    // or an old cache cannot satisfy an import.
+    env["LEAN_PATH"] = obj_dir + (lean_path.empty() ? std::string() : ":" + lean_path);
     while (remaining > 0 && progress > 0) {
         progress = 0;
         for (std::size_t i = 0; i < modules.size(); ++i) {
@@ -1275,6 +1308,54 @@ std::string json_array(const std::vector<std::string>& xs) {
     return out + "]";
 }
 
+// ---- trusted raw-AIG binding -----------------------------------------------
+// The reconstructed proposition still references the producer's
+// ``terminal.source.denote``; a *self-consistent* lie (both sides rewritten to
+// agree) would otherwise make it vacuous.  The auditor therefore reconstructs
+// the raw AIG as a canonical value of the trusted representation and requires a
+// machine-checkable proof that the delivered terminal source *is* that circuit.
+// ``<aig_module>.aigEq source aeSource = true`` is a closed, `native_decide`
+// computable equality over the actual AIG data, whose ``Aig.denote`` is the
+// trusted foundation function; a package that rewrites ``denote``/``outputs``
+// (or redefines ``source`` to something other than the raw circuit) is refused.
+std::string aig_literal(const RawAig& g) {
+    std::ostringstream out;
+    out << "{ ninputs := " << g.inputs << ",\n    ands := #[";
+    for (std::size_t i = 0; i < g.ands.size(); ++i) {
+        if (i) out << ", ";
+        out << "(" << g.ands[i].first << ", " << g.ands[i].second << ")";
+    }
+    out << "],\n    outputs := #[";
+    for (std::size_t i = 0; i < g.outputs.size(); ++i) {
+        if (i) out << ", ";
+        out << g.outputs[i];
+    }
+    out << "],\n    aBits := #[], bBits := #[] }";
+    return out.str();
+}
+
+// The audited theorem's type from the structured ``AE_AUDIT_TYPE`` channel (the
+// same lossless JSON string ``search/lean_build_graph.py`` records), or "" when
+// the channel is absent or malformed.
+std::string parse_audit_type(const std::string& log) {
+    std::istringstream stream(log);
+    std::string line;
+    while (std::getline(stream, line)) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        const std::string trimmed = line.substr(first);
+        if (trimmed.rfind("AE_AUDIT_TYPE ", 0) != 0) continue;
+        const std::string body = trimmed.substr(std::string("AE_AUDIT_TYPE").size());
+        try {
+            const Jv value = aeaudit::json_parse(body);
+            if (value.is_str()) return value.text;
+        } catch (...) {
+            return std::string();
+        }
+    }
+    return std::string();
+}
+
 // ---- canonical JSON (Python ``json.dumps(sort_keys=True, separators=(',',':'))``)
 // The trusted specification's identity ``spec_sha256`` is defined over the
 // canonical InputSpec bytes, so the auditor must reproduce Python's canonical
@@ -1532,6 +1613,11 @@ int main(int argc, char** argv) {
         const std::string result_module = schema_str("result_module");
         const std::string total = schema_str("total");
         const std::string input_type = schema_str("input_type");
+        // The trusted AIG representation (``Aig``, ``aigEq``) the terminal
+        // source must be a value of; default to the foundation ``PacSat``.
+        std::string aig_module = "PacSat";
+        if (const Jv* m = schema.find("aig_module"); m && m->is_str() && !m->text.empty())
+            aig_module = m->text;
         const std::string subchain_ns =
             (schema.find("subchain_namespace") && schema.find("subchain_namespace")->is_str())
                 ? schema.find("subchain_namespace")->text
@@ -1674,27 +1760,72 @@ int main(int argc, char** argv) {
             write_file(subcheck, sub.str());
         }
 
-        std::string lean_path = o.out;
+        // The producer roots are deliberately *absent* from the import path: the
+        // auditor compiles the generated graph into its own exclusive object
+        // directory (freshly cleared) and imports only from there plus the
+        // trusted foundation.  A stale ``.olean`` under a roots directory, or an
+        // old object left behind when its source was deleted, can never satisfy
+        // an import.
+        const std::string obj_dir = o.out + "/ae-oleans";
+        std::error_code ec;
+        fs::remove_all(obj_dir, ec);
+        fs::create_directories(obj_dir, ec);
+        std::string foundation_path;
+        for (const std::string& p : o.lean_path)
+            foundation_path += (foundation_path.empty() ? "" : ":") + p;
+        const std::string import_path =
+            obj_dir + (foundation_path.empty() ? std::string() : ":" + foundation_path);
         std::vector<std::string> roots;
         if (const Jv* roots_json = manifest.find("roots"); roots_json && roots_json->is_arr())
             for (const Jv& r : roots_json->array)
                 if (r.is_str()) roots.push_back(r.text);
         if (roots.empty()) roots.push_back(std::string(fs::path(entry).parent_path()));
-        for (const std::string& r : roots) lean_path += ":" + r;
-        for (const std::string& p : o.lean_path) lean_path += ":" + p;
+
+        // Trusted raw-AIG binding: reconstruct the raw circuit as a canonical
+        // value of the trusted representation and require the delivered terminal
+        // source to equal it, as a closed `native_decide`-computable obligation.
+        const RawAig raw_graph = parse_raw_aig(raw_bytes);
+        const std::string aig_bind = o.out + "/AigBindCheck.lean";
+        const std::string aig_log = o.out + "/lean-aigbind.log";
+        std::string aig_bind_src;
+        if (raw_graph.ok) {
+            aig_bind_src = "import " + entry_module + "\n";
+            if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
+                aig_bind_src += "import " + extra->text + "\n";
+            aig_bind_src += "import Lean\nset_option maxRecDepth 100000\n"
+                            "def aeSource : " + aig_module + ".Aig :=\n  " + aig_literal(raw_graph) +
+                            "\nexample : " + aig_module + ".aigEq " + terminal + ".source aeSource = true := by native_decide\n";
+            write_file(aig_bind, aig_bind_src);
+        }
 
         std::vector<GenSource> sources;
         bool compiled = false;
         int rc = 1;
+        bool source_bound = false;
         if (blocked.empty()) {
-            // Rebuild the generated module graph independently, then type-check
-            // the reconstructed proposition against the real theorem and read
-            // the exact axiom/provenance report.
-            compile_graph(roots, o.lean, lean_path, {check, subcheck}, o.out, blocked, sources);
+            // Rebuild the generated module graph independently.
+            compile_graph(roots, o.lean, foundation_path, {check, subcheck}, o.out, obj_dir,
+                          entry_module, aig_module, blocked, sources);
+        }
+        if (blocked.empty() && !aig_bind_src.empty()) {
+            std::map<std::string, std::string> env;
+            env["LEAN_PATH"] = import_path;
+            const int bind_rc = run_command(
+                "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out + "/AigBindCheck.olean' '" +
+                aig_bind + "' > '" + aig_log + "' 2>&1", env, 600, aig_log);
+            if (bind_rc == 0) source_bound = true;
+            else if (bind_rc == -1) blocked.push_back("the raw-AIG source binding check timed out");
+            else blocked.push_back("the terminal source does not bind the trusted raw AIG: the "
+                                   "delivered " + terminal + ".source is not the canonical circuit "
+                                   "parsed from the raw AIG");
+        } else if (blocked.empty()) {
+            blocked.push_back("cannot reconstruct the trusted raw AIG to bind the terminal source");
         }
         if (blocked.empty()) {
+            // Type-check the reconstructed proposition against the real theorem
+            // and read the exact axiom/provenance report.
             std::map<std::string, std::string> env;
-            env["LEAN_PATH"] = lean_path;
+            env["LEAN_PATH"] = import_path;
             const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
                                         "/AuditCheck.olean' '" + check + "' > '" + log + "' 2>&1";
             rc = run_command(command, env, 600, log);
@@ -1711,7 +1842,7 @@ int main(int argc, char** argv) {
         const std::string subchain_log = o.out + "/lean-subchain.log";
         if (compiled && have_subchain) {
             std::map<std::string, std::string> env;
-            env["LEAN_PATH"] = lean_path;
+            env["LEAN_PATH"] = import_path;
             const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
                                         "/SubchainCheck.olean' '" + subcheck + "' > '" +
                                         subchain_log + "' 2>&1";
@@ -1761,15 +1892,20 @@ int main(int argc, char** argv) {
         // references are not shown to describe the trusted raw circuit).
         for (const std::string& reason : semantic_violations) blocked.push_back(reason);
 
-        const bool audited = typed_ok && blocked.empty() && violations.empty();
+        const bool audited = typed_ok && source_bound && blocked.empty() && violations.empty();
 
-        // The audit index binds each compiled source file's content hash.
+        // The index conforms to the *frozen* F2 ``audit-index`` contract: no
+        // top-level member outside the frozen schema (``native_provenance`` lives
+        // inside ``axiom_policy`` and the C++-specific ``statement_binding``/
+        // ``subchain`` inside the ``audit`` artifact, both of which allow extra
+        // members), the entry module and the audit module appear as passing
+        // artifacts keyed by module name, and the applied policy is the full
+        // approved-boundary projection.
+        const std::string audit_type = parse_audit_type(log_text);
         std::ostringstream index;
-        index << "{\n"
-              << "  \"entry\": " << json_string(entry_module) << ",\n"
-              << "  \"proof_artifacts\": {";
+        index << "{\n  \"entry\": " << json_string(entry_module) << ",\n  \"proof_artifacts\": {";
         bool first_artifact = true;
-        auto emit_artifact = [&](const std::string& key, const std::string& status, int code,
+        auto emit_artifact = [&](const std::string& key, const std::string& status, long code,
                                  const std::string& logpath, const std::string& sha) {
             if (!first_artifact) index << ",";
             first_artifact = false;
@@ -1778,20 +1914,11 @@ int main(int argc, char** argv) {
             if (!logpath.empty()) index << ", \"log\": " << json_string(logpath);
             index << ", \"source_sha256\": " << json_string(sha) << "}";
         };
-        emit_artifact("entry", compiled ? "pass" : "failed", rc, log,
+        const std::string entry_status = (source_bound && compiled) ? "pass" : "failed";
+        emit_artifact(entry_module, entry_status, rc, log,
                       aeaudit::sha256_hex(aeaudit::read_text(check)));
         for (const GenSource& s : sources)
-            emit_artifact(s.module, "compiled", 0, "", s.sha256);
-        index << "\n  },\n"
-              << "  \"blocked\": {\"reasons\": " << json_array(blocked) << "},\n"
-              << "  \"independently_audited\": " << (audited ? "true" : "false") << ",\n"
-              << "  \"audit_theorem\": " << json_string(entry_theorem) << ",\n"
-              << "  \"subchain\": {\"theorem\": " << json_string(subchain_theorem)
-              << ", \"status\": " << json_string(subchain_status)
-              << ", \"log\": " << json_string(subchain_status == "absent" ? "" : subchain_log)
-              << "},\n"
-              << "  \"verified_axioms\": " << json_array(verified) << ",\n"
-              << "  \"axiom_violations\": " << json_array(violations) << ",\n";
+            if (s.module != entry_module) emit_artifact(s.module, "pass", 0, "", s.sha256);
 
         std::ostringstream prov_json;
         prov_json << "{";
@@ -1803,17 +1930,50 @@ int main(int argc, char** argv) {
         }
         prov_json << "}";
 
-        std::ostringstream binding_json;
-        binding_json << "{\"result_bit\": " << bit << ", \"output_index\": " << order
-                     << ", \"source\": " << json_string(binding.ok ? "spec" : "manifest") << "}";
+        // The audit-module artifact (required by the frozen contract) also carries
+        // the round-trippable statement binding and the separately-reported
+        // sub-chain; both are extra members the artifact schema allows.
+        if (!first_artifact) index << ",";
+        first_artifact = false;
+        index << "\n    \"audit\": {\"status\": " << json_string(entry_status)
+              << ", \"returncode\": " << rc
+              << ", \"log\": " << json_string(log)
+              << ", \"source_sha256\": " << json_string(aeaudit::sha256_hex(aeaudit::read_text(check)))
+              << ", \"statement_binding\": {\"result_bit\": " << bit << ", \"output_index\": " << order
+              << ", \"source\": " << json_string(binding.ok ? "spec" : "manifest") << "}"
+              << ", \"subchain\": {\"theorem\": " << json_string(subchain_theorem)
+              << ", \"status\": " << json_string(subchain_status)
+              << ", \"log\": " << json_string(subchain_status == "absent" ? "" : subchain_log)
+              << "} }";
 
-        const Jv* policy_version = policy.find("policy_version");
-        const long policy_version_value =
-            policy_version && policy_version->is_int() ? policy_version->integer : -1;
-        index << "  \"native_provenance\": " << prov_json.str() << ",\n"
-              << "  \"statement_binding\": " << binding_json.str() << ",\n"
-              << "  \"axiom_policy\": {\"policy_version\": " << policy_version_value
-              << ", \"sha256\": " << json_string(policy_sha) << "}\n}\n";
+        // The frozen contract reads ``blocked`` as a *set* of blocked modules: it
+        // must be the empty object when nothing is blocked (an object carrying an
+        // empty ``reasons`` list is truthy and would read as "blocked").
+        index << "\n  },\n"
+              << "  \"blocked\": "
+              << (blocked.empty() ? std::string("{}")
+                                  : "{\"reasons\": " + json_array(blocked) + "}")
+              << ",\n"
+              << "  \"independently_audited\": " << (audited ? "true" : "false") << ",\n"
+              << "  \"audit_theorem\": " << json_string(entry_theorem) << ",\n"
+              << "  \"audit_theorem_type\": " << json_string(audit_type) << ",\n"
+              << "  \"verified_axioms\": " << json_array(verified) << ",\n"
+              << "  \"axiom_violations\": " << json_array(violations) << ",\n";
+
+        auto policy_field = [&](const char* k) -> std::string {
+            const Jv* v = policy.find(k);
+            return v ? canonical_json(*v) : "null";
+        };
+        index << "  \"axiom_policy\": {"
+              << "\"policy_version\": " << policy_field("policy_version") << ", "
+              << "\"core_axioms\": " << policy_field("core_axioms") << ", "
+              << "\"native_decide_approved\": " << policy_field("native_decide_approved") << ", "
+              << "\"native_decide_axiom_pattern\": " << policy_field("native_decide_axiom_pattern") << ", "
+              << "\"native_decide_provenance_required\": " << policy_field("native_decide_provenance_required") << ", "
+              << "\"forbidden_axioms\": " << policy_field("forbidden_axioms") << ", "
+              << "\"reject_all_other\": " << policy_field("reject_all_other") << ", "
+              << "\"sha256\": " << json_string(policy_sha) << ", "
+              << "\"native_provenance\": " << prov_json.str() << "}\n}\n";
         write_file(o.out + "/index.json", index.str());
 
         // Publish the stage manifest last, binding every compiled source hash.
