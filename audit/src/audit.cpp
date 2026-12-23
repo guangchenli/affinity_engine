@@ -77,6 +77,14 @@ const std::string kFrozenForbidden = "sorryAx";
 // touched (the trusted installation is a read-only input, never read from the
 // proof bundle).
 const std::vector<std::pair<std::string, std::string>> kTrustedLean = {
+    // The fixed arithmetic support (design §2 "生成端必须改"): these modules
+    // are installed with the audit package, not copied into the proof bundle.
+    {"BoothMathSign.lean",
+     "29ab1dbebd35060fa37bc919c4f17a3bd125ad5a216386abbda977c7ca8d6d0b"},
+    {"PartialProductModels.lean",
+     "88beabd96e7c04a610805129fb3ec7e96552cbe4481d31c7fc343a22a18a86b7"},
+    {"SignedArithmetic.lean",
+     "99ae88c249c8ac6ee2cfcd5cbacc8a03a0767809ce3242be3bc28f4259d9d97b"},
     {"AEAudit/Semantics.lean",
      "196a6926ea43b6209bff016d8326e228f883f494750b9223d10f3e522bbac941"},
     {"AEAudit/Finish.lean",
@@ -98,13 +106,10 @@ const std::vector<std::string> kProtectedModuleRoots = {
     "OrTree", "FreeCutTruth", "WeightedTraceGeneric", "LinearTrace", "LinearBinding",
     "ModularWeights", "CarryArithmetic", "FreshBoothBase", "FiniteMux", "AffineFrontier",
     "FiniteThreshold", "PairCheck", "ListAlias", "AffineCertificate", "SearchArithmetic",
-    "TseitinLast", "WordAggregation", "ModularWeights"};
-// NOTE: `BoothMathSign`, `PartialProductModels` and `SignedArithmetic` are the
-// generator's fixed arithmetic support.  The M5 design moves them into the
-// trusted installation (design §2: "生成端必须改"); until the generator stops
-// copying them, the auditor does not protect their module names, because the
-// canonical target `AEAudit.Claim R` never references them — a faked support
-// module can only make the package's own chain proof fail.
+    "TseitinLast", "WordAggregation", "ModularWeights",
+    // The fixed arithmetic support is now owned by the trusted installation
+    // (design §2); a generated module may neither be nor shadow it.
+    "BoothMathSign", "PartialProductModels", "SignedArithmetic"};
 
 // Declaration-level roots: a generated module may not introduce a declaration
 // under one of these trusted namespaces (only compiler auxiliaries of a
@@ -114,9 +119,10 @@ const std::vector<std::string> kProtectedDeclRoots = {
     "AffinityEngine.WeightedTraceGeneric", "AffinityEngine.Original",
     "AffinityEngine.CarryArithmetic", "AffinityEngine.FreshBoothBase",
     "AffinityEngine.FiniteMux", "AffinityEngine.ListAlias", "AffinityEngine.PairCheck",
-    "AffinityEngine.WordAggregation"};
-// (BoothMathSign / PartialProductModels / SignedArithmetic are generated support
-// modules today; see the note above the module-name list.)
+    "AffinityEngine.WordAggregation",
+    // The fixed arithmetic support declarations are trusted-owned too.
+    "AffinityEngine.BoothMathSign", "AffinityEngine.PartialProductModels",
+    "AffinityEngine.SignedArithmetic"};
 
 // A compiler-generated auxiliary component (equation lemma, matcher, ...).
 bool is_aux_component(const std::string& s) {
@@ -1928,7 +1934,11 @@ int main(int argc, char** argv) {
         const std::string support_path =
             support_dir + (foundation_path.empty() ? std::string() : ":" + foundation_path);
         if (blocked.empty() && trusted_ok) {
-            for (const char* m : {"AEAudit/Semantics", "AEAudit/Finish", "AEAudit/Check",
+            // Dependency order: the fixed arithmetic support (BoothMathSign,
+            // PartialProductModels, SignedArithmetic) precedes the canonical
+            // semantics; the request module comes last.
+            for (const char* m : {"BoothMathSign", "PartialProductModels", "SignedArithmetic",
+                                  "AEAudit/Semantics", "AEAudit/Finish", "AEAudit/Check",
                                   "AEAudit/Request"}) {
                 if (!compile_support_module(o.lean, support_dir, std::string(m) + ".lean",
                                             support_path, o.out))
@@ -1942,9 +1952,11 @@ int main(int argc, char** argv) {
         std::set<std::string> trusted_decls;
         if (blocked.empty() && trusted_ok) {
             const std::string td = o.out + "/TrustedDecls.lean";
-            write_file(td, "import AEAudit.Semantics\nimport AEAudit.Finish\nimport AEAudit.Check\n"
+            write_file(td, "import BoothMathSign\nimport PartialProductModels\nimport SignedArithmetic\n"
+                           "import AEAudit.Semantics\nimport AEAudit.Finish\nimport AEAudit.Check\n"
                            "import AEAudit.Request\nimport " + kCheckModule + "\n"
-                           "run_cmd AEAudit.aeScanDecls #[`AEAudit.Semantics, `AEAudit.Finish, "
+                           "run_cmd AEAudit.aeScanDecls #[`BoothMathSign, `PartialProductModels, "
+                           "`SignedArithmetic, `AEAudit.Semantics, `AEAudit.Finish, "
                            "`AEAudit.Check, `AEAudit.Request]\n");
             const std::string td_log = o.out + "/lean-trustdecls.log";
             std::map<std::string, std::string> env;

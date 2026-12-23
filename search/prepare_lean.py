@@ -18,6 +18,102 @@ import module_prefix as mp
 
 HERE=Path(__file__).resolve().parent
 def load(path):return json.loads(path.read_text())
+
+# ---- interface v3 entry (design docs/M5-design-binding.md §1, §3) -----------
+# The delivered entry theorem's kernel type is exactly `AEAudit.Claim R`; the
+# proof reuses the weighted chain for `retained` and bridges `normalized` onto
+# the auditor-owned `AEAudit.result`.  Only the unsigned operand layout is
+# bridged here.
+def _lean_operand_word(op):
+    if operand_is_contiguous(op):
+        return f'inputNat i {op.bits[0].index} {op.width}'
+    return 'wordOf i [' + ', '.join(str(op.pu_literal(k)) for k in range(op.width)) + ']'
+def _range_peel(width):
+    return '[' + ', '.join(['List.range_succ'] * (width - 1) + ['List.range_one']) + ']'
+def _audit_operand_bridge(op, field, ulemma, vlemma, req):
+    word = _lean_operand_word(op)
+    if operand_is_contiguous(op):
+        body = (
+            f'  simp only [R, {req}, AEAudit.u, AEAudit.boolToNat, AffinityEngine.FreshWord.inputNat]\n'
+            f'  conv_lhs => rw {_range_peel(op.width)}\n'
+            '  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n'
+            '    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some]\n'
+            '  simp only [AEAudit.bitValue]\n'
+            '  simp only [AEAudit.boolToNat, AffinityEngine.FreeCutTruth.bitN]\n'
+            '  rw [' + ', '.join(['Finset.sum_range_succ'] * op.width + ['Finset.sum_range_zero']) + ']\n'
+            '  try norm_num\n  try ring_nf\n')
+    else:
+        pi = [f'AffinityEngine.FreshWord.pi i {op.pu_literal(k)} (by decide) (by decide) (by decide)'
+              for k in range(op.width) if op.bits[k].kind == 'pi']
+        rw = ('  rw [' + ', '.join(pi) + ']\n') if pi else ''
+        body = (
+            f'  simp only [R, {req}, AEAudit.u, AEAudit.boolToNat]\n'
+            f'  rw {_range_peel(op.width)}\n'
+            '  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n'
+            '    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n'
+            '    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshWord.wordOf,\n'
+            '    Aig.denote_zero, Aig.denote_one]\n' + rw + '  ring_nf\n')
+    return (f'theorem {ulemma} (i : Nat → Bool) : AEAudit.u i R.{field} = {word} := by\n' + body +
+            f'theorem {vlemma} (i : Nat → Bool) : AEAudit.v i R.{field} = ({word} : Int) := by\n'
+            f'  unfold AEAudit.v\n  rw [{ulemma} i]\n  simp only [R, {req}]\n  simp\n')
+def _audit_entry_unsigned(spec, bit, order, req, P):
+    e2e = mp.namespace('End2End', P)
+    W = spec.result_width
+    total = ('AffinityEngine.WeightedTraceGeneric.total AffinityEngine.FreshRawInput.F i '
+             'AffinityEngine.FreshRawInput.frontier')
+    nc = spec.c
+    model = 'AffinityEngine.InputSpec.result' if nc else 'AffinityEngine.InputSpec.product'
+    wa, wb = _lean_operand_word(spec.a), _lean_operand_word(spec.b)
+    factor = f'{wa} * {wb}'
+    nat_expr = f'{factor} + {_lean_operand_word(nc)}' if nc else factor
+    int_expr = (f'({wa} : Int) * ({wb} : Int) + ({_lean_operand_word(nc)} : Int)' if nc
+                else f'({wa} : Int) * ({wb} : Int)')
+    top_name = 'mac' if nc else 'mult'
+    s = (f'import {mp.module_name("WeightedChain", P)}\n'
+         f'import {mp.module_name("InputSpec", P)}\n'
+         'import AEAudit.Request\nimport AEAudit.Finish\n'
+         'open PacSat AffinityEngine.FreshWord\n'
+         f'namespace {e2e}\nset_option maxRecDepth 100000\n\n'
+         f'abbrev R := {req}\n\n'
+         'def aigEqBool (a b : Aig) : Bool :=\n'
+         '  (a.ninputs == b.ninputs) && (a.ands == b.ands) && (a.outputs == b.outputs) &&\n'
+         '  (a.aBits == b.aBits) && (a.bBits == b.bBits)\n\n'
+         'theorem aigEqBool_sound {a b : Aig} (h : aigEqBool a b = true) : a = b := by\n'
+         '  simp only [aigEqBool, Bool.and_eq_true] at h\n'
+         '  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h\n'
+         '  cases a; cases b; simp_all [beq_iff_eq]\n\n'
+         f'theorem graphEq : R.graph = {mp.namespace("WeightedChain", P)}.source := by\n'
+         '  apply aigEqBool_sound; native_decide\n\n')
+    s += _audit_operand_bridge(spec.a, 'a', 'uA_eq', 'vA_eq', req)
+    s += _audit_operand_bridge(spec.b, 'b', 'uB_eq', 'vB_eq', req)
+    if nc: s += _audit_operand_bridge(nc, 'c', 'uC_eq', 'vC_eq', req)
+    s += (f'theorem resultRes (i : Nat → Bool) : AEAudit.result R i = {model} i % 2^{W} := by\n'
+          f'  unfold AEAudit.result {model}\n'
+          f'  rw [vA_eq i, vB_eq i' + (', vC_eq i' if nc else '') + ']\n'
+          f'  simp only [R, {req}, AEAudit.addendValue, Int.add_zero]\n'
+          f'  rw [show {int_expr} = (({nat_expr} : Nat) : Int) by push_cast; ring]\n'
+          f'  have hmod : (({nat_expr} : Nat) : Int) % ((2:Int)^{W}) =\n'
+          f'      (({nat_expr} % 2^{W} : Nat) : Int) :=\n'
+          '    Int.natCast_emod _ _\n'
+          '  rw [hmod, Int.toNat_natCast]\n\n'
+          'theorem resultBridge (i : Nat → Bool) : AEAudit.result R i % AffinityEngine.InputSpec.M =\n'
+          f'    {model} i % AffinityEngine.InputSpec.M := by\n'
+          '  rw [resultRes i]\n'
+          f'  rw [show AffinityEngine.InputSpec.M = 2^{bit + 1} by simp [AffinityEngine.InputSpec.M]]\n'
+          f'  exact Nat.mod_mod_of_dvd ({nat_expr}) (by norm_num : 2^{bit + 1} ∣ 2^{W})\n\n'
+          'theorem retained (i : Nat → Bool) :\n'
+          f'    AEAudit.po R i = some (AEAudit.bit ({total}) R.resultBit) := by\n'
+          '  unfold AEAudit.po\n  rw [graphEq]\n  simp only [R, ' + req + ']\n'
+          f'  rw [{mp.namespace("WeightedChain", P)}.retained i]\n'
+          '  apply congrArg some\n  rw [AEAudit.bit, Nat.testBit_eq_decide_div_mod_eq]\n\n'
+          'theorem normalized (i : Nat → Bool) :\n'
+          f'    {total} % 2 ^ (R.resultBit + 1) = AEAudit.result R i % 2 ^ (R.resultBit + 1) := by\n'
+          f'  rw [show 2 ^ (R.resultBit + 1) = AffinityEngine.InputSpec.M by simp [R, {req}, AffinityEngine.InputSpec.M]]\n'
+          '  rw [resultBridge i]\n  exact AffinityEngine.InputSpec.normalized i\n\n'
+          f'theorem {top_name} : AEAudit.Claim {req} :=\n'
+          f'  AEAudit.finish (T := fun i => {total}) R retained normalized\n\n'
+          f'end {e2e}\n')
+    return s
 def invoke(name,*arguments):
     subprocess.run([sys.executable,str(HERE/name),*(str(x)for x in arguments)],check=True)
 def reconstruct_rows(rows,references):
@@ -146,12 +242,9 @@ def main():
     # every prefix; keeping a single copy at the rows root avoids duplicate
     # AffinityEngine namespaces when several prefixed runs coexist.
     signed=spec.any_signed()
-    if math_rows or model!='radix8' or signed:
-        copyfile(HERE/'BoothMathSign.lean',ro/'BoothMathSign.lean')
-    if model!='radix8':
-        copyfile(HERE/'PartialProductModels.lean',ro/'PartialProductModels.lean')
-    if signed:
-        copyfile(HERE/'SignedArithmetic.lean',ro/'SignedArithmetic.lean')
+    # M5 design §2: BoothMathSign / PartialProductModels / SignedArithmetic are
+    # owned by the trusted installation; the generator no longer copies them
+    # into the proof bundle.
     specfile=rowdir/'input-spec.json'
     specfile.write_text(spec.canonical_json()+'\n')
     spec_args=['--input-spec',str(specfile)]
@@ -172,7 +265,14 @@ def main():
                  if nc else '')
     wcm,icm,e2e=mp.module_name('WeightedChain',P),mp.module_name('InputSpec',P),mp.namespace('End2End',P)
     top=mp.dest(out,'End2End',P)
-    top.write_text(f'''import {wcm}
+    raw_sha=sha
+    spec_sha=hashlib.sha256(spec.canonical_json().encode()).hexdigest()
+    req='AEAudit.Request.r_'+raw_sha+'_'+spec_sha
+    if not signed:
+        # interface v3 entry: `theorem mult|mac : AEAudit.Claim R`.
+        top.write_text(_audit_entry_unsigned(spec,bit,order,req,P))
+    else:
+        top.write_text(f'''import {wcm}
 import {icm}
 import ModularWeights
 open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric AffinityEngine.ModularWeights
@@ -194,9 +294,10 @@ private theorem bitOfModulo (x y : Nat) (h : x % {1<<(bit+1)} = y % {1<<(bit+1)}
 #print axioms {top_name}
 end {e2e}
 ''')
-    desc=dict(source_sha256=sha,input_widths=[na,nb],product_bit=bit,output_index=order,
+    desc=dict(source_sha256=sha,raw_sha256=raw_sha,spec_sha256=spec_sha,input_widths=[na,nb],
+              product_bit=bit,output_index=order,
               **({'c_width':nc} if nc else {}),
-              **{k:floor[k] for k in ('raw_sha256','spec_sha256','spec_version') if k in floor},
+              spec_version=spec.spec_version,
               **({'spec':spec.obj()} if signed else {}),
               entry=str(top),roots=[str(out),str(ro)],
               audit_theorem=f'{mp.namespace("End2End",P)}.{top_name}',
