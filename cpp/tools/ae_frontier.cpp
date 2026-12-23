@@ -23,6 +23,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -92,6 +93,14 @@ Args parse_args(int argc, char** argv) {
     if (positional.size() != 1) usage("expected exactly one RAW.aig path");
     args.raw = positional[0];
     if (args.out.empty() || args.splice.empty()) usage("--out and --splice are required");
+    // Reject unknown enumeration values instead of silently falling back to a
+    // default while keeping the bad name (audit L4; run_raw_frontier.py:140 and
+    // column_peel.py:72 constrain these with argparse choices).
+    static const std::set<std::string> models{"auto", "radix8", "radix4", "radix2", "simple"};
+    static const std::set<std::string> ranks{"column", "reverse", "topology", "high-output",
+                                             "reuse", "half-first"};
+    if (!models.count(args.model)) usage("unknown --model " + args.model);
+    if (!ranks.count(args.rank)) usage("unknown --rank " + args.rank);
     return args;
 }
 
@@ -161,6 +170,8 @@ int main(int argc, char** argv) {
 
         const sp::InputSpec spec = resolve_spec(args, splice, n);
         spec.validate(n);
+        if (spec.output_index >= raw.outputs.size())
+            throw std::runtime_error("--output-index is outside the AIG output list");
         const std::string model =
             args.model == "auto" && splice.has("model") ? splice.at("model").as_string() : args.model;
         const bool swap = splice.has("swap_operands") && splice.at("swap_operands").as_bool();

@@ -3,6 +3,8 @@
 // the two-operand sum through a deterministic integer least-squares fit (Eigen).
 #include "affinity_engine/detail/search.hpp"
 
+#include "affinity_engine/detail/pyrng.hpp"
+
 #include <Eigen/Dense>
 
 #include <algorithm>
@@ -142,14 +144,12 @@ SampleSet sampled(unsigned n, const std::vector<Pair>& gates, const std::vector<
     set.n = n;
     set.size = size;
     set.mask = BitVec(size, true);
-    std::mt19937_64 rng(901735);
-    const mpz_class modulus = mpz_class(1) << n;
-    auto draw = [&]() -> mpz_class {
-        mpz_class value = 0;
-        for (int k = 0; k < static_cast<int>((n + 63) / 64); ++k)
-            value |= mpz_class(rng()) << (64 * k);
-        return value & (modulus - 1);
-    };
+    // ``carry_samples.sampled`` draws with CPython ``random.Random(901735)``;
+    // reproduce the exact sequence so the recovered group expression and the
+    // guard cues match the reference (audit L5).
+    PyRandom rng;
+    rng.reseed(901735ULL);
+    auto draw = [&]() -> mpz_class { return rng.getrandbits_mpz(n); };
     std::vector<std::array<mpz_class, 2>> raw(size);
     for (std::size_t j = 0; j < size; ++j) {
         raw[j][0] = draw();

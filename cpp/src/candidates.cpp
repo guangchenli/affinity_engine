@@ -188,16 +188,26 @@ struct HighsRequest {
 SolveOutcome solve_highs(const HighsRequest& req) {
     SolveOutcome out;
     void* highs = Highs_create();
+    // A budget that does not fit HiGHS's ``HighsInt`` must be rejected, not
+    // narrowed (audit M8); ``static_cast`` alone silently truncated it.
+    auto set_int = [&](const char* name, long long value) {
+        if (value < static_cast<long long>(std::numeric_limits<HighsInt>::min()) ||
+            value > static_cast<long long>(std::numeric_limits<HighsInt>::max())) {
+            Highs_destroy(highs);
+            throw std::runtime_error(std::string("solver parameter ") + name + " is out of range");
+        }
+        Highs_setIntOptionValue(highs, name, static_cast<HighsInt>(value));
+    };
     Highs_setBoolOptionValue(highs, "output_flag", 0);
     Highs_setBoolOptionValue(highs, "log_to_console", 0);
     Highs_setStringOptionValue(highs, "presolve", "on");
-    Highs_setIntOptionValue(highs, "random_seed", static_cast<HighsInt>(req.seed));
-    Highs_setIntOptionValue(highs, "simplex_iteration_limit", static_cast<HighsInt>(req.iteration_limit));
+    set_int("random_seed", req.seed);
+    set_int("simplex_iteration_limit", req.iteration_limit);
     Highs_setIntOptionValue(highs, "simplex_dual_edge_weight_strategy", 0);  // Dantzig
     if (!req.mip)
         Highs_setIntOptionValue(highs, "simplex_strategy", 1);  // dual
     else {
-        Highs_setIntOptionValue(highs, "mip_max_nodes", static_cast<HighsInt>(req.node_limit));
+        set_int("mip_max_nodes", req.node_limit);
         Highs_setDoubleOptionValue(highs, "mip_rel_gap", req.rel_gap);
     }
     const HighsInt num_col = static_cast<HighsInt>(req.cost.size());
@@ -310,15 +320,36 @@ std::vector<int> lowest_output(int n, const std::vector<Pair>& gates,
 // -------------------------------------------------------------------------------
 // front-end loaders
 // -------------------------------------------------------------------------------
+namespace {
+
+// GMP's ``get_si`` silently truncates an integer that does not fit a machine
+// word; reject the external value instead so an over-large coefficient or
+// dimension can never be read as a small one (audit M3).
+long long checked_si(const Json& value) {
+    const mpz_class& v = value.as_int();
+    if (!mpz_fits_slong_p(v.get_mpz_t()))
+        throw std::runtime_error("integer out of range");
+    return v.get_si();
+}
+
+int checked_int(const Json& value) {
+    const long long v = checked_si(value);
+    if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
+        throw std::runtime_error("integer out of range");
+    return static_cast<int>(v);
+}
+
+}  // namespace
+
 std::vector<FrontierTerm> load_frontier_terms(const std::filesystem::path& frontier) {
     const Json doc = parse_json(read_file(frontier / "weighted-frontiers.json"));
     std::vector<FrontierTerm> terms;
     for (const Json& item : doc.at("after").as_array()) {
         const std::vector<Json>& row = item.as_array();
         FrontierTerm t;
-        t.weight = static_cast<int>(row[0].as_int().get_si());
-        t.literal = row[1].as_int().get_si();
-        t.coefficient = row[2].as_int().get_si();
+        t.weight = checked_int(row[0]);
+        t.literal = checked_si(row[1]);
+        t.coefficient = checked_si(row[2]);
         terms.push_back(t);
     }
     return terms;
@@ -479,7 +510,7 @@ FitRun fit_sparse_carry_ranked(const std::filesystem::path& original,
     const int n_orig = n + static_cast<int>(og.gates.size());
     const std::vector<FrontierTerm> terms = load_frontier_terms(frontier);
     const Json wf = parse_json(read_file(frontier / "weighted-frontiers.json"));
-    const int width = static_cast<int>(wf.at("width").as_int().get_si());
+    const int width = checked_int(wf.at("width"));
     for (const FrontierTerm& t : terms)
         if (t.weight < config.last)
             if (t.weight < 0 || t.weight >= width || t.literal < 0 ||
@@ -518,11 +549,14 @@ FitRun fit_sparse_carry_ranked(const std::filesystem::path& original,
         scopes[j + 1] = scope;
     }
 
-    // Local fit sample set: two independent random blocks plus the special
-    // vectors (Python ``make_local_fit``).
-    std::vector<mpz_class> lpts = search::make_points(n, 512, 190917);
+    // Local fit sample set: two independent *random* blocks plus the special
+    // vectors appended once (Python ``make_local_fit``: ``getrandbits`` per seed
+    // then ``special_vectors``).  Using ``make_points`` here duplicated the
+    // special-vector prefix and starved the LP's first ``min(m,320)`` rows of
+    // random samples (audit M1).
+    std::vector<mpz_class> lpts = search::make_random_points(n, 512, 190917);
     {
-        std::vector<mpz_class> tail = search::make_points(n, 512, 923106);
+        std::vector<mpz_class> tail = search::make_random_points(n, 512, 923106);
         lpts.insert(lpts.end(), tail.begin(), tail.end());
     }
     {
@@ -1273,12 +1307,12 @@ Json run_carry_discovery(const std::filesystem::path& raw,
                          std::map<std::string, int>& status_by_job) {
     const Json summary = parse_json(read_file(frontier_dir / "summary.json"), true);
     const Json wf = parse_json(read_file(frontier_dir / "weighted-frontiers.json"));
-    const int width = static_cast<int>(wf.at("width").as_int().get_si());
+    const int width = checked_int(wf.at("width"));
     const std::string sha = sha256_hex(read_file(raw));
     const Json* orig_sha = summary.find("original_sha256");
     const Json* pbit = summary.find("product_bit");
     if (!orig_sha || orig_sha->as_string() != sha) throw std::runtime_error("frontier and source disagree");
-    if (pbit && static_cast<int>(pbit->as_int().get_si()) + 1 != width)
+    if (pbit && checked_int(*pbit) + 1 != width)
         throw std::runtime_error("frontier and source disagree (product_bit)");
 
     std::vector<std::pair<std::string, Json>> identity;
@@ -1293,7 +1327,13 @@ Json run_carry_discovery(const std::filesystem::path& raw,
     for (const auto& [name, path] : std::vector<std::pair<std::string, std::filesystem::path>>{
              {"original.aig", raw}, {"reference-augmented.aig", frontier_dir / "augmented.aig"},
              {"frontier.json", frontier_dir / "weighted-frontiers.json"}}) {
-        if (std::filesystem::exists(path)) std::filesystem::create_symlink(path, context / name);
+        if (!std::filesystem::exists(path)) continue;
+        // Link to an absolute target: a relative raw/frontier argument would
+        // otherwise create a link that dangles relative to ``candidate-input``
+        // (audit M9; run_carry_discovery.py:31-46 resolves first).
+        std::error_code ec;
+        const std::filesystem::path target = std::filesystem::absolute(path, ec);
+        std::filesystem::create_symlink(ec ? path : target, context / name);
     }
 
     std::vector<FitRecord> exact;
@@ -1301,13 +1341,13 @@ Json run_carry_discovery(const std::filesystem::path& raw,
     auto rebuild = [&]() {
         std::vector<Json> exact_json;
         for (const FitRecord& r : exact) exact_json.push_back(r.to_json());
-        std::sort(exact_json.begin(), exact_json.end(),
-                  [](const Json& a, const Json& b) { return a.at("cut").as_int() < b.at("cut").as_int(); });
+        std::stable_sort(exact_json.begin(), exact_json.end(),
+                         [](const Json& a, const Json& b) { return a.at("cut").as_int() < b.at("cut").as_int(); });
         std::vector<std::pair<std::string, Json>> jobs_list;
         for (const auto& [name, code] : status_by_job) jobs_list.emplace_back(name, Json::integer(code));
         std::vector<Json> interval_sorted = interval;
-        std::sort(interval_sorted.begin(), interval_sorted.end(),
-                  [](const Json& a, const Json& b) { return a.at("cut").as_int() < b.at("cut").as_int(); });
+        std::stable_sort(interval_sorted.begin(), interval_sorted.end(),
+                         [](const Json& a, const Json& b) { return a.at("cut").as_int() < b.at("cut").as_int(); });
         std::vector<std::pair<std::string, Json>> members;
         members.emplace_back("input_sha256", Json::string(sha));
         for (auto& id : identity) members.push_back(id);
@@ -1398,12 +1438,16 @@ Json run_carry_discovery(const std::filesystem::path& raw,
     // Retry toward the requested observation / long exact-edge gaps.
     std::set<int> known;
     std::set<int> unverified;
+    // Python's retries guard with ``x not in exact``; track a canonical
+    // signature so a re-proposed record is not appended twice (audit L1).
+    std::set<std::string> exact_sigs;
     for (const FitRecord& r : exact) {
         known.insert(r.cut);
         if (r.evidence == "alias") unverified.insert(r.cut);
+        exact_sigs.insert(r.to_json().canonical_dump());
     }
     std::set<int> brackets;
-    for (const Json& r : interval) brackets.insert(static_cast<int>(r.at("cut").as_int().get_si()));
+    for (const Json& r : interval) brackets.insert(checked_int(r.at("cut")));
     const int top = std::max(1, width - std::max(5, width / 8));
     const int stride = stride_of(model_of(summary, "model", "radix8"));
     std::vector<int> priority;
@@ -1453,6 +1497,7 @@ Json run_carry_discovery(const std::filesystem::path& raw,
                 for (const FitRecord& r : run.records) {
                     if (!r.is_exact()) continue;
                     if (known.count(r.cut) && r.evidence == "alias") continue;
+                    if (!exact_sigs.insert(r.to_json().canonical_dump()).second) continue;
                     exact.push_back(r);
                     known.insert(r.cut);
                 }
@@ -1496,7 +1541,10 @@ Json run_carry_discovery(const std::filesystem::path& raw,
                                                          frontier_dir, cfg);
                     for (const FitRecord& r : run.records) {
                         if (!r.is_exact()) continue;
-                        if (static_cast<int>(known.count(r.cut)) && r.evidence != "alias") continue;
+                        // Skip only a *known alias*; the previous ``evidence !=
+                        // "alias"`` was the opposite test (audit L1).
+                        if (known.count(r.cut) && r.evidence == "alias") continue;
+                        if (!exact_sigs.insert(r.to_json().canonical_dump()).second) continue;
                         exact.push_back(r);
                         known.insert(r.cut);
                     }

@@ -163,6 +163,10 @@ struct EdgeRange {
 // batch is entirely random (the two languages use different generators, so the
 // random tail is not reproducible across implementations -- see M5 P1.1).
 [[nodiscard]] std::vector<mpz_class> make_points(unsigned n, int dim, unsigned long seed);
+// ``dim`` independent random words with no special-vector prefix.  The local LP
+// sample set uses two independent random blocks and appends the special vectors
+// exactly once (audit M1); the global fitter keeps ``make_points``.
+[[nodiscard]] std::vector<mpz_class> make_random_points(unsigned n, int dim, unsigned long seed);
 
 // ---- structural cofactor and scenario-B transfer (cofactor.py) -------------
 struct CoFactor {
@@ -343,6 +347,7 @@ struct EndpointInputs {
     int attempts{5};
     int samples{65536};
     long long conflicts{5000000};
+    bool no_cert{false};  // inherit --no-cert so refinement emits no LRAT (L3)
     bool extend{false};
     bool stop_after_success{false};
     bool prefer_short_chain{false};
