@@ -549,6 +549,92 @@ class AuditTest(unittest.TestCase):
         self.assertFalse(index['independently_audited'])
         self.assertIn('Unapproved', index['axiom_violations'])
 
+    # ---- §3.1: entry provenance / selection --------------------------------
+    def test_rejects_entry_defined_by_dependency_module(self):
+        # The declaration's namespace matches the entry module, but the theorem
+        # is physically defined by Proof.Chain (a dependency imported by the
+        # entry), not by the entry module itself (design §3 algorithm 1).
+        self.build_bundle(entry='import Proof.Chain\n',
+                          extra_sources={'Proof/Chain.lean':
+                                         positive_entry(self.default_request(), True)})
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('kernel type' in r or 'type-check' in r
+                            for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_wrong_entry_theorem_suffix(self):
+        # A no-C request must deliver ``.mult``; renaming the theorem to ``.mac``
+        # and syncing ``audit_theorem`` is refused (design §3 algorithm 1).
+        rname = self.default_request(True)
+        bad = positive_entry(rname, True).replace('theorem mult', 'theorem mac')
+        self.build_bundle(entry=bad, manifest_mutate=lambda m: m.update(
+            audit_theorem='AffinityEngine.End2End.mac'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('C-selected entry' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    # ---- §3.6: missing operand width is a controlled refusal ----------------
+    def test_rejects_missing_operand_width_without_crash(self):
+        # A legal raw with a specification whose operand ``width`` is deleted
+        # must be refused with a controlled exit code (never a SIGSEGV -11).
+        self.build_bundle()
+        spec = json.loads((self.tmp / 'spec.json').read_text())
+        del spec['a']['width']
+        (self.tmp / 'spec.json').write_text(canonical(spec))
+        m = json.loads((self.tmp / 'build-manifest.json').read_text())
+        m['spec_sha256'] = self.sha(self.tmp / 'spec.json')
+        (self.tmp / 'build-manifest.json').write_text(json.dumps(m))
+        out = self.tmp / 'out'
+        argv = [str(self.ae_audit), '--manifest', str(self.tmp / 'build-manifest.json'),
+                '--raw', str(self.tmp / 'raw.aig'), '--spec', str(self.tmp / 'spec.json'),
+                '--policy', str(self.policy), '--schema', str(self.tmp / 'schema.json'),
+                '--out', str(out), '--lean', str(self.lean),
+                '--trusted-lean', str(self.trusted_lean), '--jobs', '1', '--cpus', '1']
+        for d in self.lean_paths:
+            argv += ['--lean-path', d]
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=1200)
+        self.assertGreaterEqual(proc.returncode, 0,
+                                f'ae-audit crashed with signal {-proc.returncode}')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        index = json.loads((out / 'index.json').read_text())
+        self.assertFalse(index['independently_audited'])
+
+    # ---- §3.7: version and manifest field strictness ------------------------
+    def test_rejects_wrong_schema_version(self):
+        self.build_bundle()
+        schema = json.loads((self.tmp / 'schema.json').read_text())
+        schema['schema_version'] = 2
+        (self.tmp / 'schema.json').write_text(json.dumps(schema))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+
+    def test_rejects_audited_status(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(status='audited'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('status' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_extra_input_width(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(input_widths=[1, 1, 1]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+
+    def test_rejects_conditional_transfer_root(self):
+        self.build_bundle(manifest_mutate=lambda m: m.update(transfer_root=0))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('conditional field' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
 
 if __name__ == '__main__':
     unittest.main()

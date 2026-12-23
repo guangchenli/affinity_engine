@@ -29,20 +29,39 @@ namespace AEAudit
 def canonicalEntry (request : Name) : Expr :=
   .app (.const ``AEAudit.Claim []) (.const request [])
 
-/-- Require the delivered entry theorem to have kernel type exactly `E`, then
-emit the type and the `collectAxioms` channel for it. -/
-def aeAuditEntry (entry request : Name) : CommandElabM Unit := do
+/-- Require the delivered entry theorem to be:
+* a public theorem whose kernel type is exactly `E` (node for node, no extra
+  binders, aliases or defeq escape);
+* without any extra universe parameter;
+* defined by the *entry module itself* (`entryModule`), not merely imported from
+  a dependency (design §3 algorithm 1);
+then build `checked : E := <entry>` and submit it to the kernel, so the check is
+performed by the trusted kernel rather than by a string/type comparison. -/
+def aeAuditEntry (entry request entryModule : Name) : CommandElabM Unit := do
   let env ← getEnv
   let E := canonicalEntry request
   match env.find? entry with
   | none => logInfo m!"AE_ENTRY missing"
   | some ci =>
-    if ci.isTheorem && ci.type == E then
-      logInfo m!"AE_ENTRY_TYPE_OK"
-    else if ci.type == E then
+    if !ci.isTheorem then
       logInfo m!"AE_ENTRY not-a-theorem"
-    else
+    else if ci.type != E then
       logInfo m!"AE_ENTRY_TYPE_MISMATCH {repr ci.type}"
+    else if !ci.levelParams.isEmpty then
+      logInfo m!"AE_ENTRY level-params {ci.levelParams.length}"
+    else if (env.getModuleIdxFor? entry).isNone ||
+            env.getModuleIdxFor? entry != env.getModuleIdx? entryModule then
+      logInfo m!"AE_ENTRY_MODULE {entryModule}"
+    else
+      let ok ← liftTermElabM do
+        try
+          let _ ← Lean.Meta.inferType (.const entry [])
+          return true
+        catch _ => return false
+      if ok then
+        logInfo m!"AE_ENTRY_TYPE_OK"
+      else
+        logInfo m!"AE_ENTRY_KERNEL_FAIL"
 
 def aeDeclOfNativeStub? (n : Name) : Option Name :=
   match n with

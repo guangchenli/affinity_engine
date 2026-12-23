@@ -2,11 +2,13 @@
 //
 // The model-dependent search front end stays Python (the maintainer decision),
 // so these drivers invoke the frozen ``run_search.py`` as a subprocess and then
-// do the proof generation with the ported C++ emitters and the independent audit
-// with ``lean_build_graph.py``.  Everything the driver itself decides -- the
-// request resolution, the identity binding, the manifest and module prefix, the
-// fresh/resume handling and the crash-recovery contract -- is C++ and refuses a
-// broken chain, a misaligned request or a stale artifact.
+// do the proof generation with the ported C++ emitters.  The per-bit entry is
+// adjudicated by the *out-of-library* ``ae-audit`` (interface v3, kernel type
+// exactly ``AEAudit.Claim R``); the whole-word aggregate is the separate design
+// boundary.  Everything the driver itself decides -- the request resolution, the
+// identity binding, the manifest and module prefix, the fresh/resume handling
+// and the crash-recovery contract -- is C++ and refuses a broken chain, a
+// misaligned request or a stale artifact.
 #include "affinity_engine/detail/run.hpp"
 
 #include "affinity_engine/detail/aig.hpp"
@@ -386,15 +388,49 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
         argv.push_back("--lean-path");
         argv.push_back(fs::weakly_canonical(path).string());
     }
-    run_command(argv, replay / "lean-audit.log", 0, {});
+    const int audit_rc = run_command(argv, replay / "lean-audit.log", 0, {});
     const fs::path audit_index = audit_dir / "index.json";
+    const fs::path stage_manifest = audit_dir / "stage-manifest.json";
+    // Design §5 line 160: the driver must check the audit process's *exit code*
+    // and re-verify the committed stage manifest and binding record; a bare
+    // ``true`` in an index is not sufficient evidence.
+    if (audit_rc != 0)
+        throw std::runtime_error("the independent audit exited " + std::to_string(audit_rc) +
+                                 "; see " + (replay / "lean-audit.log").string());
     if (!fs::is_regular_file(audit_index))
         throw std::runtime_error("the independent audit wrote no index.json");
+    if (!fs::is_regular_file(stage_manifest))
+        throw std::runtime_error("the independent audit published no stage-manifest.json");
     const Json audit = parse_json(read_file(audit_index), true);
     if (!(audit.find("independently_audited") && audit.at("independently_audited").as_bool())) {
         outcome.screened = false;
         outcome.detail = "lean_audit_failed";
         return outcome;
+    }
+    {
+        const Json stage = parse_json(read_file(stage_manifest), true);
+        if (jstr(stage, "raw_sha256") != raw_sha)
+            throw std::runtime_error("the stage manifest records a different raw request");
+        if (jstr(stage, "spec_sha256") != sha256_hex(read_file(request_spec)))
+            throw std::runtime_error("the stage manifest records a different specification");
+        const Json artifacts = audit.at("proof_artifacts");
+        const std::string entry_mod = jstr(audit, "entry");
+        if (!artifacts.find(entry_mod) || !artifacts.find("audit"))
+            throw std::runtime_error("the audit index omits the entry/audit artifact record");
+        const Json& audit_rec = artifacts.at("audit");
+        if (jstr(audit_rec, "status") != "pass")
+            throw std::runtime_error("the audit artifact is not a committed pass");
+        // The entry artifact's hash must be the *delivered entry source* itself.
+        const fs::path entry_source = emit::prefixed_dir(proof, prefix) / "End2End.lean";
+        if (jstr(artifacts.at(entry_mod), "source_sha256") != sha256_hex(read_file(entry_source)))
+            throw std::runtime_error("the audit entry hash is not the delivered entry source");
+        // The binding must name the request the auditor rebuilt from *this* raw
+        // and specification.
+        const std::string expected_request =
+            "AEAudit.Request.r_" + raw_sha + "_" + sha256_hex(read_file(request_spec));
+        const Json binding = audit_rec.at("statement_binding");
+        if (jstr(binding, "request") != expected_request)
+            throw std::runtime_error("the audit binding does not name this run's request");
     }
     write_status(d / "status.json", evidence, request, raw_sha, "audited");
     Json final_status = parse_json(read_file(d / "status.json"), true);
@@ -538,6 +574,17 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         for (const fs::path& path : in.lean_paths) {
             argv.push_back("--lean-path");
             argv.push_back(fs::weakly_canonical(path).string());
+        }
+        // The imported per-bit entries reference the trusted AEAudit canonical
+        // semantics the independent auditor compiled into each bit's
+        // ``lean-audit/ae-support`` snapshot (design §2/§3).
+        for (const Json& bit : manifest.at("bits").as_array()) {
+            const fs::path sup =
+                out / bit.at("module_prefix").as_string() / "lean-audit" / "ae-support";
+            if (fs::is_directory(sup)) {
+                argv.push_back("--lean-path");
+                argv.push_back(fs::weakly_canonical(sup).string());
+            }
         }
         run_command(argv, out / "aggregate.log", 0, {});
         const fs::path index = out / "aggregate-logs" / "index.json";
