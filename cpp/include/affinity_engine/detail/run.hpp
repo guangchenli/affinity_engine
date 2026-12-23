@@ -116,6 +116,12 @@ struct WithLeanInputs {
     fs::path run_search_py;           // search/run_search.py
     fs::path python;                  // interpreter for lean_build_graph.py
     fs::path lean_build_graph;        // search/lean_build_graph.py
+    // M5 §"生成端与验收": the independent audit is the out-of-library ``ae-audit``
+    // (interface v3), not the Python ``lean_build_graph.py``.
+    fs::path ae_audit;
+    fs::path policy;
+    fs::path schema;
+    fs::path trusted_lean;
 };
 struct WithLeanOutcome {
     bool audited{false};
@@ -151,6 +157,10 @@ struct WordRunInputs {
     fs::path run_search_py;
     fs::path python;
     fs::path lean_build_graph;
+    fs::path ae_audit;
+    fs::path policy;
+    fs::path schema;
+    fs::path trusted_lean;
     fs::path report;                  // default <out>/word-report.json
 };
 struct WordRunOutcome {

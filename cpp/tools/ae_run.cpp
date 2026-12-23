@@ -73,6 +73,10 @@ struct Common {
     std::string python = "python3";
     std::string search_python = "python3";
     std::string lean;
+    std::string ae_audit;
+    std::string policy;
+    std::string schema;
+    std::string trusted_lean;
     std::vector<fs::path> lean_paths;
     int solver_seconds = 16;
     long long conflicts = 5000000;
@@ -109,6 +113,18 @@ void fill_common(Common& c, bool& resume_lean) {
     if (c.no_cert) return;
     if (c.lean.empty()) c.lean = env_or("LEAN", which("lean"));
     if (c.lean.empty()) usage("set LEAN or --lean to the Lean executable, or pass --no-cert");
+    // The out-of-library independent auditor and its trusted inputs default
+    // relative to the repository (the parent of --search-dir).
+    const fs::path repo = search.parent_path();
+    if (c.ae_audit.empty()) {
+        for (const fs::path p : {repo / "build" / "audit" / "ae-audit",
+                                 repo / "audit" / "build" / "ae-audit"})
+            if (fs::exists(p)) { c.ae_audit = p.string(); break; }
+        if (c.ae_audit.empty()) c.ae_audit = (repo / "build" / "audit" / "ae-audit").string();
+    }
+    if (c.policy.empty()) c.policy = (repo / "schemas" / "axiom-policy.json").string();
+    if (c.schema.empty()) c.schema = (repo / "audit" / "statement-schema.json").string();
+    if (c.trusted_lean.empty()) c.trusted_lean = (repo / "audit" / "lean").string();
 }
 
 }  // namespace
@@ -143,6 +159,10 @@ int main(int argc, char** argv) {
             else if (flag == "--python") c.python = next();
             else if (flag == "--search-python") c.search_python = next();
             else if (flag == "--lean") c.lean = next();
+            else if (flag == "--ae-audit") c.ae_audit = next();
+            else if (flag == "--policy") c.policy = next();
+            else if (flag == "--schema") c.schema = next();
+            else if (flag == "--trusted-lean") c.trusted_lean = next();
             else if (flag == "--lean-path") c.lean_paths.emplace_back(next());
             else if (flag == "--solver-seconds") c.solver_seconds = std::stoi(next());
             else if (flag == "--conflicts") c.conflicts = std::stoll(next());
@@ -184,6 +204,10 @@ int main(int argc, char** argv) {
             in.resume_lean = resume_lean;
             in.lean = c.lean;
             in.lean_paths = c.lean_paths;
+            in.ae_audit = c.ae_audit;
+            in.policy = c.policy;
+            in.schema = c.schema;
+            in.trusted_lean = c.trusted_lean;
             in.support_dir = search;
             in.search_python = c.search_python;
             in.run_search_py = search / "run_search.py";
@@ -215,6 +239,10 @@ int main(int argc, char** argv) {
         in.affine_extractor = c.affine_extractor;
         in.lean = c.lean;
         in.lean_paths = c.lean_paths;
+        in.ae_audit = c.ae_audit;
+        in.policy = c.policy;
+        in.schema = c.schema;
+        in.trusted_lean = c.trusted_lean;
         in.support_dir = search;
         in.search_python = c.search_python;
         in.run_search_py = search / "run_search.py";

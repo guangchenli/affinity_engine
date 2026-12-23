@@ -33,6 +33,7 @@
 #include "support.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -162,6 +163,28 @@ bool under_protected_decl_root(const std::string& name) {
     return false;
 }
 
+// A safe Lean module prefix: dot-separated identifier segments, none of which is
+// a protected trusted root.  The prefix is a *trusted* calling parameter (design
+// §1), so the auditor refuses anything that could alias a trusted module.
+bool valid_module_prefix(const std::string& prefix) {
+    if (prefix.empty()) return true;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t d = prefix.find('.', start);
+        const std::string seg =
+            prefix.substr(start, d == std::string::npos ? std::string::npos : d - start);
+        if (seg.empty()) return false;
+        if (!(std::isalpha(static_cast<unsigned char>(seg[0])) || seg[0] == '_')) return false;
+        for (char c : seg)
+            if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_')) return false;
+        for (const std::string& r : kProtectedModuleRoots)
+            if (seg == r) return false;
+        if (d == std::string::npos) break;
+        start = d + 1;
+    }
+    return true;
+}
+
 // Parse ``AE_DECL <module> <name>`` lines into a module -> names map.
 std::map<std::string, std::vector<std::string>> parse_decl_lines(const std::string& log) {
     std::map<std::string, std::vector<std::string>> out;
@@ -186,6 +209,10 @@ struct Options {
     std::string schema;
     std::string out;
     std::string lean = "lean";
+    // A trusted, caller-supplied module prefix (design §1: bits aggregated as
+    // ``Bit{k}`` carry a prefix; a plain run may use one for isolation).  The
+    // auditor is told the prefix directly, never from the producer manifest.
+    std::string module_prefix;
     std::vector<std::string> lean_path;
     // The trusted installation root of the AEAudit canonical semantics sources
     // (AEAudit/Semantics.lean, Finish.lean, Check.lean).  The auditor takes a
@@ -216,6 +243,7 @@ Options parse(int argc, char** argv) {
         else if (flag == "--out") o.out = next();
         else if (flag == "--lean") o.lean = next();
         else if (flag == "--trusted-lean") o.trusted_lean = next();
+        else if (flag == "--module-prefix") o.module_prefix = next();
         else if (flag == "--lean-path") o.lean_path.push_back(next());
         else if (flag == "--jobs" || flag == "--cpus") next();  // single core, ignored
         else die("unknown argument " + flag);
@@ -1742,7 +1770,16 @@ int main(int argc, char** argv) {
             blocked.push_back(std::string("the statement schema does not declare a string ") + key);
             return std::string();
         };
-        const std::string entry_ns = schema_str("entry_namespace");
+        std::string entry_ns = schema_str("entry_namespace");
+        // A trusted caller-supplied prefix replaces the default entry namespace
+        // (design §1: prefixed per-bit runs name ``AffinityEngine.<P>.End2End``).
+        if (!o.module_prefix.empty()) {
+            if (!valid_module_prefix(o.module_prefix))
+                blocked.push_back("the caller-supplied module prefix is not a safe identifier: " +
+                                  o.module_prefix);
+            else
+                entry_ns = "AffinityEngine." + o.module_prefix + ".End2End";
+        }
         // The entry theorem's namespace is fixed by the manifest entry module;
         // the trusted schema must agree with it (the re-audit's entry/schema
         // inconsistency).
