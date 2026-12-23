@@ -36,11 +36,15 @@ struct CarrySearchInputs {
     int jobs{1};  // cap on predecessor options per target (carry_edges --jobs)
     bool allow_relaxed_window{false};
     // Endpoint refinement (carry_refine.py) and the recovery rounds that follow
-    // a stalled terminal check (carry_recovery.py).
+    // a stalled terminal check (carry_recovery.py).  ``recovery_rounds`` mirrors
+    // ``run_search.py --recovery-rounds`` (default four): each round extends the
+    // screened edges, refines, propagates, relaxes a deep exact candidate,
+    // brackets new column cuts (find_bracket), screens and retries the terminal.
     bool refine{false};
     int refine_attempts{5};
     int refine_samples{65536};
     bool prefer_short_chain{false};
+    int recovery_rounds{4};
     std::vector<int> exclude_cuts{};  // target cuts deferred to refine/terminal
     bool no_cert{false};
 };

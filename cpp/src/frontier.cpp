@@ -1,12 +1,17 @@
 #include "affinity_engine/detail/frontier.hpp"
 
+#include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/pyrng.hpp"
+#include "affinity_engine/detail/search.hpp"
 #include "affinity_engine/detail/util.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 namespace affinity_engine::detail::frontier {
 namespace {
@@ -900,6 +905,929 @@ PeelResult run_peel(Builder& b, const Json& splice, const Json* repairs, const I
     result.exact_local_candidates = static_cast<long long>(banks.size());
     result.oriented_rules = static_cast<long long>(rules.size());
     result.rank = rank;
+    return result;
+}
+
+namespace {
+
+// booth_candidates.signed_eval over a batch of simulation words (one word per
+// primary input); a literal reads ``value[node] ^ (mask if complemented)``.
+std::vector<mpz_class> signature_eval(unsigned n, const std::vector<Pair>& gates,
+                                      const std::vector<mpz_class>& words,
+                                      const mpz_class& mask) {
+    std::vector<mpz_class> values(n + gates.size() + 1, mpz_class(0));
+    for (unsigned j = 0; j < n; ++j) values[j + 1] = words[j];
+    for (std::size_t idx = 0; idx < gates.size(); ++idx) {
+        const Pair& g = gates[idx];
+        mpz_class left = values[g[0] >> 1];
+        if (g[0] & 1) left ^= mask;
+        mpz_class right = values[g[1] >> 1];
+        if (g[1] & 1) right ^= mask;
+        values[n + 1 + idx] = left & right;
+    }
+    return values;
+}
+
+}  // namespace
+
+bool peel_is_weak(const PeelResult& peel) {
+    const long long slots = std::max<long long>(1, peel.booth_group_count);
+    return static_cast<long long>(peel.steps.size()) < std::max<long long>(1, slots / 4);
+}
+
+std::vector<affine::Relation> recover_compressors(const InputSpec& s, unsigned n,
+                                                   const std::vector<Pair>& gates, int max_leaves) {
+    std::vector<affine::Relation> rules;
+    if (gates.empty()) return rules;
+
+    // canon: AND gate (sorted descending) -> its even literal 2*(n+i+1).
+    std::map<std::pair<long long, long long>, long long> canon;
+    for (std::size_t idx = 0; idx < gates.size(); ++idx) {
+        const Pair& g = gates[idx];
+        const long long ga = static_cast<long long>(g[0]);
+        const long long gb = static_cast<long long>(g[1]);
+        canon[{std::max(ga, gb), std::min(ga, gb)}] =
+            2 * (static_cast<long long>(n) + static_cast<long long>(idx) + 1);
+    }
+    std::map<int, std::vector<long long>> products;
+    for (unsigned j = 0; j < s.a.width; ++j) {
+        const long long a = static_cast<long long>(s.a.bits[j].literal());
+        for (unsigned k = 0; k < s.b.width; ++k) {
+            const long long b = static_cast<long long>(s.b.bits[k].literal());
+            if (a <= 1 || b <= 1) continue;
+            auto it = canon.find({std::max(a, b), std::min(a, b)});
+            if (it != canon.end())
+                products[static_cast<int>(j) + static_cast<int>(k)].push_back(it->second);
+        }
+    }
+    if (products.empty()) return rules;
+
+    const mpz_class sim_mask = (mpz_class(1) << 256) - 1;
+    PyRandom rng;
+    rng.reseed(mpz_class(4913));
+    std::vector<mpz_class> words(n);
+    for (unsigned i = 0; i < n; ++i) words[i] = rng.getrandbits_mpz(256);
+    const std::vector<mpz_class> values = signature_eval(n, gates, words, sim_mask);
+
+    // _supports: primary-input support of every node (bit ``2*j`` for PI ``j``).
+    std::vector<mpz_class> sup(n + gates.size() + 1, mpz_class(0));
+    for (unsigned j = 1; j <= n; ++j) mpz_setbit(sup[j].get_mpz_t(), 2 * j);
+    for (std::size_t idx = 0; idx < gates.size(); ++idx) {
+        const Pair& g = gates[idx];
+        sup[n + 1 + idx] = sup[g[0] >> 1] | sup[g[1] >> 1];
+    }
+    std::map<mpz_class, std::vector<long long>> by_signature;
+    for (std::size_t idx = 0; idx < gates.size(); ++idx) {
+        const unsigned node = n + 1 + static_cast<unsigned>(idx);
+        if (mpz_popcount(sup[node].get_mpz_t()) <= static_cast<unsigned long>(max_leaves)) {
+            by_signature[values[node]].push_back(2 * static_cast<long long>(node));
+            by_signature[values[node] ^ sim_mask].push_back(2 * static_cast<long long>(node) + 1);
+        }
+    }
+
+    std::set<std::tuple<std::vector<long long>, mpz_class, mpz_class>> seen;
+    for (const auto& [column, literals] : products) {
+        (void)column;
+        for (int size : {2, 3}) {
+            if (static_cast<int>(literals.size()) < size) continue;
+            std::vector<int> index(static_cast<std::size_t>(size));
+            for (int t = 0; t < size; ++t) index[static_cast<std::size_t>(t)] = t;
+            while (true) {
+                std::vector<long long> ins;
+                for (int t = 0; t < size; ++t) ins.push_back(literals[static_cast<std::size_t>(index[static_cast<std::size_t>(t)])]);
+                std::vector<mpz_class> abc;
+                for (long long t : ins) abc.push_back(values[t >> 1]);
+                while (abc.size() < 3) abc.push_back(mpz_class(0));
+                const mpz_class sum_sig = abc[0] ^ abc[1] ^ abc[2];
+                const mpz_class carry_sig = (abc[0] & abc[1]) | (abc[1] & abc[2]) | (abc[2] & abc[0]);
+                auto sm_it = by_signature.find(sum_sig);
+                if (sm_it != by_signature.end())
+                    for (long long sm : sm_it->second) {
+                        auto co_it = by_signature.find(carry_sig);
+                        if (co_it == by_signature.end()) continue;
+                        for (long long co : co_it->second) {
+                            mpz_class leaves_bits = 0;
+                            for (long long t : ins) leaves_bits |= sup[t >> 1];
+                            leaves_bits |= sup[sm >> 1];
+                            leaves_bits |= sup[co >> 1];
+                            std::vector<Lit> leaves;
+                            for (unsigned bit = 0; bit <= 2 * n; ++bit)
+                                if (mpz_tstbit(leaves_bits.get_mpz_t(), bit))
+                                    leaves.push_back(static_cast<Lit>(bit));
+                            if (leaves.empty() ||
+                                static_cast<int>(leaves.size()) > max_leaves)
+                                continue;
+                            std::vector<long long> sorted_ins = ins;
+                            std::sort(sorted_ins.begin(), sorted_ins.end());
+                            if (std::min(sm & ~1LL, co & ~1LL) <= sorted_ins.back()) continue;
+
+                            // row = linear([(t,-1) ...] + [(sm,1),(co,2)]): the
+                            // shared helper normalizes complemented literals into
+                            // the constant and the negated literal, dropping zero
+                            // shares.
+                            std::map<long long, mpz_class> rowmap;
+                            auto bump = [&](long long l, const mpz_class& c) {
+                                if (l == 0) return;
+                                if (l == 1 || l == -1) rowmap[-1] += c;
+                                else if (l & 1) { rowmap[-1] += c; rowmap[l ^ 1] -= c; }
+                                else rowmap[l] += c;
+                            };
+                            for (long long t : ins) bump(t, mpz_class(-1));
+                            bump(sm, mpz_class(1));
+                            bump(co, mpz_class(2));
+                            affine::Relation relation;
+                            for (const auto& [l, c] : rowmap)
+                                if (c != 0) relation.terms[static_cast<int>(l)] = c;
+                            relation.boundary = leaves;
+
+                            bool oriented = false;
+                            for (const Orientation& o : orient(relation)) {
+                                if (o.ins.size() != sorted_ins.size()) continue;
+                                if (!std::equal(o.ins.begin(), o.ins.end(), sorted_ins.begin())) continue;
+                                if (o.sum != sm) continue;
+                                if (o.carries.size() != 1 || o.carries[0] != co) continue;
+                                oriented = true;
+                                break;
+                            }
+                            if (!oriented) continue;
+                            if (!verify_peel_step(n, gates, leaves, ins, sm, {co})) continue;
+                            std::tuple<std::vector<long long>, mpz_class, mpz_class> key =
+                                std::make_tuple(sorted_ins, mz(sm), mz(co));
+                            if (!seen.insert(key).second) continue;
+                            rules.push_back(std::move(relation));
+                        }
+                    }
+                // advance the combination index
+                int t = size - 1;
+                while (t >= 0 && index[static_cast<std::size_t>(t)] ==
+                                      static_cast<int>(literals.size()) - size + t)
+                    --t;
+                if (t < 0) break;
+                ++index[static_cast<std::size_t>(t)];
+                for (int s2 = t + 1; s2 < size; ++s2)
+                    index[static_cast<std::size_t>(s2)] = index[static_cast<std::size_t>(s2 - 1)] + 1;
+            }
+        }
+    }
+    return rules;
+}
+
+namespace {
+
+// input_spec.pack_operand_inputs over ``count`` samples starting at ``offset``
+// bit positions: the per-primary-input packed bit vector of the sampled operand
+// values, honouring fixed/constant bits and signedness.
+void pack_samples(const InputSpec& s, unsigned n, unsigned long long seed, int count, int offset,
+                  std::vector<mpz_class>& vectors) {
+    PyRandom rng;
+    rng.reseed(seed);
+    for (int sample = 0; sample < count; ++sample) {
+        std::vector<int> bits(n, 0);
+        for (unsigned i = 0; i < n; ++i) bits[i] = static_cast<int>(rng.getrandbits(1));
+        for (const Operand* op : s.operands()) {
+            mpz_class value = operand_value(*op, bits);
+            mpz_class word = nonneg_mod(value, mpz_class(1) << op->width);
+            for (std::size_t k = 0; k < op->bits.size(); ++k) {
+                const BitSource& bit = op->bits[k];
+                if (bit.kind != BitSource::Kind::Pi) continue;
+                if (mpz_tstbit(word.get_mpz_t(), static_cast<unsigned long>(k)))
+                    mpz_setbit(vectors[bit.index].get_mpz_t(), static_cast<unsigned long>(offset + sample));
+            }
+        }
+    }
+}
+
+}  // namespace
+
+Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, const Json& prior,
+               const std::filesystem::path& out_dir, const std::string& solver_path,
+               const std::string& checker_path, long long conflicts, int seconds) {
+    const bool swap = prior.has("swap_operands") && prior.at("swap_operands").as_bool();
+    std::vector<long> math_sign_rows;
+    if (prior.has("math_sign_rows"))
+        for (const Json& v : prior.at("math_sign_rows").as_array())
+            math_sign_rows.push_back(v.as_int().get_si());
+    const std::string model = prior.has("model") ? prior.at("model").as_string() : "radix8";
+    const long product_bit = prior.at("product_bit").as_int().get_si();
+
+    Builder b(n);
+    b.set_gates_with_canon(gates);
+    const std::vector<Row> rows = make_rows(b, s, swap, math_sign_rows, model);
+    const std::vector<long> shifts = row_layout(model, s, swap);
+
+    // Two 640-sample batches packed into one 1280-bit signature vector per input.
+    std::vector<mpz_class> vectors(n, mpz_class(0));
+    pack_samples(s, n, 0x9ea33577ULL, 640, 0, vectors);
+    pack_samples(s, n, 0x2373eb92ULL, 640, 640, vectors);
+    const mpz_class mask = (mpz_class(1) << 1280) - 1;
+    const std::vector<mpz_class> values = signature_eval(n, b.gates(), vectors, mask);
+    const int nodes = static_cast<int>(n) + static_cast<int>(b.gates().size());
+
+    std::map<mpz_class, std::vector<long long>> by_signature;
+    for (int k = 0; k <= nodes; ++k) {
+        const mpz_class lo = values[static_cast<std::size_t>(k)];
+        by_signature[lo].push_back(2 * static_cast<long long>(k));
+        by_signature[lo ^ mask].push_back(2 * static_cast<long long>(k) + 1);
+    }
+
+    std::set<std::pair<long, long>> named;
+    for (const Json& gr : prior.at("group_records").as_array()) {
+        if (gr.at("status").as_string() != "exact_RUP") continue;
+        for (const Json& entry : gr.at("group").as_array())
+            named.insert({entry.as_array()[0].as_int().get_si(), entry.as_array()[1].as_int().get_si()});
+    }
+
+    search::SolverConfig solver;
+    solver.solver_path = solver_path;
+    solver.checker_path = checker_path;
+    solver.inproc_rup = checker_path.empty();
+    solver.conflicts = conflicts > 0 ? conflicts : 5000000;
+
+    // One row's screened group: (slot, repaired literal, reference literal).
+    struct GroupEntry {
+        long j, k, lit, reference;
+    };
+    struct RowRecord {
+        long j;
+        std::string status;
+        long long root;
+        std::vector<GroupEntry> group;
+    };
+
+    std::filesystem::create_directories(out_dir);
+    std::vector<Json> candidates_json;
+    std::vector<Json> checks;
+    std::vector<RowRecord> records;
+
+    for (long j = 0; j < static_cast<long>(rows.size()); ++j) {
+        std::vector<GroupEntry> group;
+        std::vector<Json> info;
+        const std::vector<Lit>& bits = rows[static_cast<std::size_t>(j)].bits;
+        for (long k = 0; k < static_cast<long>(bits.size()); ++k) {
+            if (named.count({j, k})) continue;
+            if (shifts[static_cast<std::size_t>(j)] + k > product_bit) continue;
+            const long w = static_cast<long>(bits[static_cast<std::size_t>(k)]);
+            const mpz_class target = (w & 1)
+                                         ? (values[static_cast<std::size_t>(w >> 1)] ^ mask)
+                                         : values[static_cast<std::size_t>(w >> 1)];
+            std::vector<std::pair<long long, long long>> pairs;
+            for (long long u = 2; u < 2LL * (nodes + 1); u += 2) {
+                const mpz_class q = values[static_cast<std::size_t>(u >> 1)];
+                auto it = by_signature.find(q ^ target);
+                if (it == by_signature.end()) continue;
+                const std::size_t take = std::min<std::size_t>(3, it->second.size());
+                for (std::size_t t = 0; t < take; ++t) {
+                    const long long z = it->second[t];
+                    if (z >> 1 <= u >> 1) continue;
+                    pairs.emplace_back(u, z);
+                }
+            }
+            std::vector<std::pair<std::string, Json>> entry;
+            entry.emplace_back("row", Json::integer(j));
+            entry.emplace_back("slot", Json::integer(k));
+            entry.emplace_back("reference", Json::integer(w));
+            entry.emplace_back("candidate_count", Json::integer(static_cast<long long>(pairs.size())));
+            auto wire = by_signature.find(target);
+            if (wire != by_signature.end()) {
+                const long long direct = wire->second.front();
+                entry.emplace_back("choice", Json::array({Json::string("wire"), Json::integer(direct)}));
+                group.push_back({j, k, direct, w});
+            } else if (!pairs.empty()) {
+                auto min_pair = *std::min_element(
+                    pairs.begin(), pairs.end(),
+                    [](const std::pair<long long, long long>& a,
+                       const std::pair<long long, long long>& c) {
+                        const long long ma = std::max(a.first, a.second);
+                        const long long mc = std::max(c.first, c.second);
+                        if (ma != mc) return ma < mc;
+                        return (a.first + a.second) < (c.first + c.second);
+                    });
+                entry.emplace_back("choice",
+                                   Json::array({Json::string("xor"), Json::integer(min_pair.first),
+                                                Json::integer(min_pair.second)}));
+                group.push_back({j, k,
+                                 static_cast<long>(b.lxor(static_cast<Lit>(min_pair.first),
+                                                          static_cast<Lit>(min_pair.second))),
+                                 w});
+            }
+            info.push_back(Json::object(std::move(entry)));
+        }
+        for (const Json& item : info) candidates_json.push_back(item);
+        if (!group.empty()) {
+            long root = 0;
+            for (const GroupEntry& e : group)
+                root = static_cast<long>(
+                    b.lor(static_cast<Lit>(root),
+                          b.lxor(static_cast<Lit>(e.lit), static_cast<Lit>(e.reference))));
+            const std::filesystem::path d = out_dir / ("row" + std::to_string(j));
+            std::filesystem::create_directories(d);
+            write_file(d / "mismatch.cnf", aig::dimacs(b.gates(), n, static_cast<Lit>(root)));
+            const std::string status = search::run_solver(solver, d, seconds, 32, conflicts);
+            std::string mapped = "solver_failed";
+            if (status == "rup_checked") mapped = "exact_RUP";
+            else if (status == "counterexample_to_local_abstraction") mapped = "SAT";
+            else if (status == "timeout") mapped = "timeout";
+            records.push_back({j, mapped, root, group});
+        }
+    }
+
+    std::vector<Json> group_records;
+    for (const RowRecord& rec : records) {
+        std::vector<Json> group_json;
+        for (const GroupEntry& e : rec.group)
+            group_json.push_back(Json::array({Json::integer(e.j), Json::integer(e.k),
+                                              Json::integer(e.lit), Json::integer(e.reference)}));
+        std::vector<std::pair<std::string, Json>> obj;
+        obj.emplace_back("row", Json::integer(rec.j));
+        obj.emplace_back("status", Json::string(rec.status));
+        obj.emplace_back("group", Json::array(std::move(group_json)));
+        obj.emplace_back("root", Json::integer(rec.root));
+        obj.emplace_back("path", Json::string("row" + std::to_string(rec.j)));
+        group_records.push_back(Json::object(std::move(obj)));
+    }
+    for (const RowRecord& rec : records)
+        checks.push_back(Json::object({
+            {"row", Json::integer(rec.j)},
+            {"status", Json::string(rec.status)},
+            {"covered", Json::integer(static_cast<long long>(rec.group.size()))},
+            {"bad", Json::array({})},
+        }));
+    long exact_rup = 0;
+    for (const Json& c : checks)
+        if (c.at("status").as_string() == "exact_RUP") exact_rup += c.at("covered").as_int().get_si();
+    long found = 0;
+    for (const Json& x : candidates_json)
+        if (x.find("choice")) ++found;
+    Json counts = Json::object({
+        {"missing", Json::integer(static_cast<long long>(candidates_json.size()))},
+        {"found", Json::integer(found)},
+        {"exact_rup", Json::integer(exact_rup)},
+    });
+    std::vector<Lit> roots;
+    for (const RowRecord& rec : records) roots.push_back(static_cast<Lit>(rec.root));
+    write_file(out_dir / "combined.aig", b.encode(roots));
+    return Json::object({
+        {"counts", counts},
+        {"candidates", Json::array(std::move(candidates_json))},
+        {"checks", Json::array(std::move(checks))},
+        {"group_records", Json::array(std::move(group_records))},
+    });
+}
+
+namespace {
+
+// Python ``(x >> k) & 1`` for a possibly negative integer.
+int py_bit(const mpz_class& x, int k) {
+    if (x >= 0) return mpz_tstbit(x.get_mpz_t(), static_cast<unsigned long>(k)) ? 1 : 0;
+    mpz_class q;
+    mpz_fdiv_q_2exp(q.get_mpz_t(), x.get_mpz_t(), static_cast<unsigned long>(k));
+    return mpz_tstbit(q.get_mpz_t(), 0) ? 1 : 0;
+}
+
+// booth_candidates.bits: bit ``j`` of the mask is ``(vec[j] >> k) & 1``.
+mpz_class bits_mask(const std::vector<mpz_class>& vec, int k) {
+    mpz_class m = 0;
+    for (std::size_t j = 0; j < vec.size(); ++j)
+        if (py_bit(vec[j], k)) mpz_setbit(m.get_mpz_t(), j);
+    return m;
+}
+
+// booth_candidates.digits: the signed Booth digit of ``x`` in row ``j``.
+long long booth_digits(const mpz_class& x, int j, int stride) {
+    const int z = stride * j;
+    auto b = [&](int k) -> long long { return k < 0 ? 0 : py_bit(x, k); };
+    long long value = b(z - 1);
+    for (int k = 0; k < stride - 1; ++k) value += (1LL << k) * b(z + k);
+    value -= (1LL << (stride - 1)) * b(z + stride - 1);
+    return value;
+}
+
+// input_spec.pack_operand_inputs for a list of operand-value tuples.
+std::vector<mpz_class> pack_operand_values(const InputSpec& s,
+                                           const std::vector<std::vector<mpz_class>>& values,
+                                           unsigned n) {
+    std::vector<mpz_class> vectors(n, mpz_class(0));
+    for (std::size_t sample = 0; sample < values.size(); ++sample) {
+        std::size_t operand_index = 0;
+        for (const Operand* op : s.operands()) {
+            mpz_class word = nonneg_mod(values[sample][operand_index],
+                                        mpz_class(1) << op->width);
+            for (std::size_t k = 0; k < op->bits.size(); ++k) {
+                const BitSource& bit = op->bits[k];
+                if (bit.kind != BitSource::Kind::Pi) continue;
+                if (mpz_tstbit(word.get_mpz_t(), static_cast<unsigned long>(k)))
+                    mpz_setbit(vectors[bit.index].get_mpz_t(), sample);
+            }
+            ++operand_index;
+        }
+    }
+    return vectors;
+}
+
+}  // namespace
+
+Json booth_candidates_results(const InputSpec& s, unsigned n, const std::vector<Pair>& gates,
+                              const std::vector<Lit>& outputs, const std::string& raw_sha256,
+                              const std::string& model, int samples) {
+    const unsigned na = s.a.width;
+    const unsigned nb = s.b.width;
+    const long cov_target = std::min<long>(static_cast<long>(s.result_bit),
+                                           static_cast<long>(na + nb - 1));
+
+    std::vector<std::vector<mpz_class>> points;
+    for (const std::pair<unsigned long long, int>& batch :
+         {std::pair<unsigned long long, int>{0x239031ULL, samples},
+          std::pair<unsigned long long, int>{0xFE49827ULL, samples}}) {
+        PyRandom rng;
+        rng.reseed(batch.first);
+        for (int t = 0; t < batch.second; ++t) {
+            std::vector<int> bits(n, 0);
+            for (unsigned i = 0; i < n; ++i) bits[i] = static_cast<int>(rng.getrandbits(1));
+            std::vector<mpz_class> values;
+            for (const Operand* op : s.operands()) values.push_back(operand_value(*op, bits));
+            points.push_back(std::move(values));
+        }
+    }
+    const std::size_t sample_count = points.size();
+    const mpz_class mask = (mpz_class(1) << static_cast<unsigned>(sample_count)) - 1;
+    const std::vector<mpz_class> words = pack_operand_values(s, points, n);
+    const std::vector<mpz_class> node_values = signature_eval(n, gates, words, mask);
+
+    std::map<mpz_class, std::vector<long long>> lookup;
+    for (std::size_t i = n + 1; i < node_values.size(); ++i) {
+        const mpz_class& v = node_values[i];
+        if (v == 0 || v == mask) continue;
+        lookup[v].push_back(2 * static_cast<long long>(i));
+        lookup[v ^ mask].push_back(2 * static_cast<long long>(i) + 1);
+    }
+
+    auto fanin_counts = [&](long long lit) {
+        std::vector<long long> todo{lit >> 1};
+        std::set<long long> gate_set, pi_set;
+        while (!todo.empty()) {
+            const long long i = todo.back();
+            todo.pop_back();
+            if (i == 0) continue;
+            if (i <= static_cast<long long>(n)) { pi_set.insert(i); continue; }
+            if (gate_set.count(i)) continue;
+            gate_set.insert(i);
+            const Pair& g = gates[static_cast<std::size_t>(i - n - 1)];
+            todo.push_back(g[0] >> 1);
+            todo.push_back(g[1] >> 1);
+        }
+        return std::make_pair(static_cast<long long>(gate_set.size()),
+                              static_cast<long long>(pi_set.size()));
+    };
+
+    auto row_feature = [](long j, const std::string& kind, long k) {
+        std::vector<Json> f;
+        f.push_back(Json::string("row"));
+        f.push_back(Json::integer(j));
+        f.push_back(Json::string(kind));
+        f.push_back(Json::integer(k));
+        return f;
+    };
+
+    // Expected signature per feature family (booth_candidates.signatures).
+    auto signatures = [&](const std::vector<std::vector<mpz_class>>& pts,
+                          const std::string& mdl, unsigned recoder_width,
+                          unsigned data_width, bool recoder_signed, bool data_signed, long cross) {
+        std::vector<std::pair<std::vector<Json>, mpz_class>> out;
+        const std::size_t count = pts.size();
+        std::vector<mpz_class> A(count), B(count);
+        for (std::size_t j = 0; j < count; ++j) { A[j] = pts[j][0]; B[j] = pts[j][1]; }
+        if (mdl == "simple") {
+            std::vector<mpz_class> a_words(recoder_width), b_words(data_width);
+            for (unsigned j = 0; j < recoder_width; ++j) a_words[j] = bits_mask(A, static_cast<int>(j));
+            for (unsigned k = 0; k < data_width; ++k) b_words[k] = bits_mask(B, static_cast<int>(k));
+            for (unsigned j = 0; j < recoder_width; ++j)
+                for (unsigned k = 0; k < data_width; ++k)
+                    out.push_back({row_feature(static_cast<long>(j), "bit_inverted_control",
+                                               static_cast<long>(k)), a_words[j] & b_words[k]});
+            if (recoder_signed) {
+                std::vector<mpz_class> sigma(count);
+                for (std::size_t t = 0; t < count; ++t)
+                    sigma[t] = py_bit(A[t], static_cast<int>(recoder_width) - 1);
+                for (unsigned k = 0; k < data_width; ++k) {
+                    std::vector<mpz_class> word(count);
+                    for (std::size_t t = 0; t < count; ++t)
+                        word[t] = sigma[t] & (mpz_class(1) - py_bit(B[t], static_cast<int>(k)));
+                    out.push_back({row_feature(static_cast<long>(recoder_width),
+                                               "bit_inverted_control", static_cast<long>(k)),
+                                   bits_mask(word, 0)});
+                }
+            }
+            if (data_signed) {
+                std::vector<mpz_class> sigma(count);
+                for (std::size_t t = 0; t < count; ++t)
+                    sigma[t] = py_bit(B[t], static_cast<int>(data_width) - 1);
+                const long row = static_cast<long>(recoder_width) + (recoder_signed ? 1 : 0);
+                for (unsigned k = 0; k < recoder_width; ++k) {
+                    std::vector<mpz_class> word(count);
+                    for (std::size_t t = 0; t < count; ++t)
+                        word[t] = sigma[t] & (mpz_class(1) - py_bit(A[t], static_cast<int>(k)));
+                    out.push_back({row_feature(row, "bit_inverted_control", static_cast<long>(k)),
+                                   bits_mask(word, 0)});
+                }
+            }
+            if (cross >= 0) {
+                std::vector<mpz_class> sa(count), sb(count), sig(count);
+                for (std::size_t t = 0; t < count; ++t) {
+                    sa[t] = py_bit(A[t], static_cast<int>(recoder_width) - 1);
+                    sb[t] = py_bit(B[t], static_cast<int>(data_width) - 1);
+                    sig[t] = sa[t] & sb[t];
+                }
+                out.push_back({row_feature(cross, "cross", 0), bits_mask(sig, 0)});
+            }
+            return out;
+        }
+        const int stride = static_cast<int>(stride_of(mdl));
+        const int limit = 1 << (stride - 1);
+        const long W = row_width(mdl, static_cast<long>(data_width));
+        if (mdl == "radix8") {
+            std::vector<mpz_class> mag3(count);
+            for (std::size_t t = 0; t < count; ++t) mag3[t] = mpz_class(3) * B[t];
+            for (long k = 0; k < W; ++k) {
+                std::vector<Json> f{Json::string("triple"), Json::integer(k)};
+                out.push_back({f, bits_mask(mag3, static_cast<int>(k))});
+            }
+        }
+        const long rc = row_count(mdl, static_cast<long>(recoder_width));
+        for (long j = 0; j < rc; ++j) {
+            std::vector<long long> d(count);
+            std::vector<mpz_class> ctrl(count), neg(count);
+            for (std::size_t t = 0; t < count; ++t) {
+                d[t] = booth_digits(A[t], static_cast<int>(j), stride);
+                ctrl[t] = py_bit(A[t], stride * static_cast<int>(j) + stride - 1);
+                neg[t] = d[t] < 0 ? mpz_class(1) : mpz_class(0);
+            }
+            for (long k = -limit; k <= limit; ++k) {
+                std::vector<mpz_class> hit(count);
+                for (std::size_t t = 0; t < count; ++t)
+                    hit[t] = d[t] == k ? mpz_class(1) : mpz_class(0);
+                out.push_back({row_feature(j, "select", k), bits_mask(hit, 0)});
+            }
+            for (long k = 0; k <= limit; ++k) {
+                std::vector<mpz_class> hit(count);
+                for (std::size_t t = 0; t < count; ++t)
+                    hit[t] = std::llabs(d[t]) == k ? mpz_class(1) : mpz_class(0);
+                out.push_back({row_feature(j, "unsigned_mag", k), bits_mask(hit, 0)});
+            }
+            out.push_back({row_feature(j, "sign_control", 0), bits_mask(ctrl, 0)});
+            out.push_back({row_feature(j, "sign_math", 0), bits_mask(neg, 0)});
+            std::vector<mpz_class> mag(count), twos(count), inv_m(count), inv_c(count);
+            for (std::size_t t = 0; t < count; ++t) {
+                mag[t] = mz(std::llabs(d[t])) * B[t];
+                twos[t] = mz(d[t]) * B[t];
+                inv_m[t] = neg[t] == 1 ? (-mag[t] - 1) : mag[t];
+                inv_c[t] = ctrl[t] == 1 ? (-mag[t] - 1) : mag[t];
+            }
+            for (long k = 0; k < W; ++k) {
+                out.push_back({row_feature(j, "bit_magnitude", k), bits_mask(mag, static_cast<int>(k))});
+                out.push_back({row_feature(j, "bit_inverted_math", k), bits_mask(inv_m, static_cast<int>(k))});
+                out.push_back({row_feature(j, "bit_inverted_control", k), bits_mask(inv_c, static_cast<int>(k))});
+                out.push_back({row_feature(j, "bit_twos", k), bits_mask(twos, static_cast<int>(k))});
+            }
+        }
+        if (cross >= 0) {
+            std::vector<mpz_class> sa(count), sb(count), sig(count);
+            for (std::size_t t = 0; t < count; ++t) {
+                sa[t] = py_bit(A[t], static_cast<int>(recoder_width) - 1);
+                sb[t] = py_bit(B[t], static_cast<int>(data_width) - 1);
+                sig[t] = sa[t] & sb[t];
+            }
+            out.push_back({row_feature(cross, "cross", 0), bits_mask(sig, 0)});
+        }
+        return out;
+    };
+
+    auto find_matches = [&](const std::vector<std::vector<mpz_class>>& pts, const std::string& mdl,
+                            unsigned recoder_width, unsigned data_width, bool recoder_signed,
+                            bool data_signed, long cross) {
+        std::vector<Json> matches;
+        for (auto& [feature, sig] : signatures(pts, mdl, recoder_width, data_width, recoder_signed,
+                                               data_signed, cross)) {
+            auto it = lookup.find(sig);
+            if (it == lookup.end()) continue;
+            const std::size_t take = std::min<std::size_t>(6, it->second.size());
+            bool have = false;
+            long long best_gates = 0, best_support = 0, best_lit = 0;
+            for (std::size_t t = 0; t < take; ++t) {
+                const long long lit = it->second[t];
+                auto [gc, support] = fanin_counts(lit);
+                std::tuple<long long, long long, long long> cand{gc, support, lit};
+                if (!have || cand < std::tuple<long long, long long, long long>(best_gates, best_support,
+                                                                                best_lit)) {
+                    best_gates = gc; best_support = support; best_lit = lit; have = true;
+                }
+            }
+            std::vector<std::pair<std::string, Json>> obj;
+            obj.emplace_back("feature", Json::array(feature));
+            obj.emplace_back("literal", Json::integer(best_lit));
+            obj.emplace_back("cone_gates", Json::integer(best_gates));
+            obj.emplace_back("support", Json::integer(best_support));
+            obj.emplace_back("matches", Json::integer(static_cast<long long>(it->second.size())));
+            obj.emplace_back("status", Json::string("sample_match"));
+            matches.push_back(Json::object(std::move(obj)));
+        }
+        return matches;
+    };
+
+    std::vector<std::vector<mpz_class>> swapped_points(points.size());
+    for (std::size_t t = 0; t < points.size(); ++t) {
+        swapped_points[t].push_back(points[t][1]);
+        swapped_points[t].push_back(points[t][0]);
+    }
+
+    const std::vector<std::string> alternatives =
+        model == "auto" ? std::vector<std::string>{"radix8", "radix4", "radix2", "simple"}
+                        : std::vector<std::string>{model};
+    struct ModelEntry {
+        std::string name;
+        double score;
+        std::vector<Json> direct, swapped;
+    };
+    auto coverage = [&](const std::vector<Json>& matches, const std::string& m, unsigned recoder,
+                        unsigned data) {
+        const int stride = static_cast<int>(stride_of(m));
+        long slots = 0;
+        for (long j = 0; j < row_count(m, static_cast<long>(recoder)); ++j)
+            for (long k = 0; k < row_width(m, static_cast<long>(data)); ++k)
+                if (stride * j + k <= cov_target) ++slots;
+        std::map<long long, long long> found;
+        for (const Json& c : matches) {
+            const Json& f = c.at("feature");
+            if (f.as_array()[0].as_string() != "row") continue;
+            const std::string kind = f.as_array()[2].as_string();
+            if (kind != "bit_inverted_control" && kind != "bit_inverted_math") continue;
+            const long j = static_cast<long>(f.as_array()[1].as_int().get_si());
+            const long k = static_cast<long>(f.as_array()[3].as_int().get_si());
+            if (stride * j + k > cov_target) continue;
+            ++found[j * 2 + (kind == "bit_inverted_math" ? 1 : 0)];
+        }
+        long long numerator = 0;
+        for (long j = 0; j < row_count(m, static_cast<long>(recoder)); ++j)
+            numerator += std::max(found[j * 2], found[j * 2 + 1]);
+        return slots == 0 ? 0.0 : static_cast<double>(numerator) / static_cast<double>(slots);
+    };
+    std::vector<ModelEntry> models;
+    for (const std::string& m : alternatives) {
+        const std::vector<std::string> kinds = row_kinds(m, s, false);
+        long cross = -1;
+        for (std::size_t i = 0; i < kinds.size(); ++i)
+            if (kinds[i] == "cross") cross = static_cast<long>(i);
+        const std::vector<std::string> kinds_swap = row_kinds(m, s, true);
+        long cross_swap = -1;
+        for (std::size_t i = 0; i < kinds_swap.size(); ++i)
+            if (kinds_swap[i] == "cross") cross_swap = static_cast<long>(i);
+        auto direct = find_matches(points, m, na, nb, s.a.signed_, s.b.signed_, cross);
+        auto swapped = (m == "simple")
+                           ? std::vector<Json>{}
+                           : find_matches(swapped_points, m, nb, na, s.b.signed_, s.a.signed_, cross_swap);
+        const double score = std::max(coverage(direct, m, na, nb), coverage(swapped, m, nb, na));
+        models.push_back({m, score, std::move(direct), std::move(swapped)});
+    }
+    std::size_t best = 0;
+    for (std::size_t i = 1; i < models.size(); ++i)
+        if (models[i].score > models[best].score) best = i;
+
+    std::vector<std::pair<std::string, Json>> coverage_obj;
+    for (const ModelEntry& m : models) {
+        char text[64];
+        std::snprintf(text, sizeof(text), "%.17g", m.score);
+        coverage_obj.emplace_back(m.name, Json::real_literal(mpq_class(m.score), text));
+    }
+    std::vector<std::pair<std::string, Json>> book;
+    book.emplace_back("original_sha256", Json::string(raw_sha256));
+    book.emplace_back("inputs", Json::integer(static_cast<long long>(n)));
+    book.emplace_back("outputs", Json::array([&] {
+        std::vector<Json> items;
+        for (Lit o : outputs) items.push_back(Json::integer(static_cast<long long>(o)));
+        return items;
+    }()));
+    book.emplace_back("sampling_assignments", Json::integer(static_cast<long long>(sample_count)));
+    book.emplace_back("candidates", Json::array(models[best].direct));
+    book.emplace_back("swapped_candidates", Json::array(models[best].swapped));
+    if (s.c.has_value())
+        book.emplace_back("c_width", Json::integer(static_cast<long long>(s.c->width)));
+    book.emplace_back("model", Json::string(models[best].name));
+    book.emplace_back("model_coverage", Json::object(std::move(coverage_obj)));
+    book.emplace_back("spec", s.obj());
+    book.emplace_back("raw_sha256", Json::string(raw_sha256));
+    book.emplace_back("spec_sha256", Json::string(s.spec_sha256()));
+    book.emplace_back("spec_version", Json::integer(s.spec_version));
+    return Json::object(std::move(book));
+}
+
+Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates,
+                  const std::vector<Lit>& outputs, const Json& candidates_json,
+                  const std::filesystem::path& out_dir, const std::string& solver_path,
+                  const std::string& checker_path, long long conflicts, int seconds,
+                  int group_budget, int groups) {
+    const unsigned na = s.a.width;
+    const unsigned nb = s.b.width;
+    const std::string model_name = candidates_json.at("model").as_string();
+    const int stride = static_cast<int>(stride_of(model_name));
+    const long product_bit = static_cast<long>(s.result_bit);
+
+    Builder b(n);
+    b.set_gates_with_canon(gates);
+
+    struct Entry {
+        long j, k, lit, reference;
+    };
+    using Key = std::tuple<long, long, long>;
+    std::map<Key, std::vector<Entry>> grouped;
+    std::map<std::pair<long, long>, std::vector<Row>> models;
+    for (int sw = 0; sw < 2; ++sw) {
+        const bool swap = sw == 1;
+        const std::vector<long> shifts = row_layout(model_name, s, swap);
+        for (int ms = 0; ms < 2; ++ms) {
+            std::vector<long> math_sign_rows;
+            if (ms == 1)
+                for (std::size_t i = 0; i < shifts.size(); ++i)
+                    math_sign_rows.push_back(static_cast<long>(i));
+            models[{swap, ms != 0}] = make_rows(b, s, swap, math_sign_rows, model_name);
+        }
+        const std::vector<Json>& features =
+            swap ? candidates_json.at("swapped_candidates").as_array()
+                 : candidates_json.at("candidates").as_array();
+        for (const Json& c : features) {
+            const Json& feature = c.at("feature");
+            if (feature.as_array()[0].as_string() != "row") continue;
+            const long j = static_cast<long>(feature.as_array()[1].as_int().get_si());
+            const std::string kind = feature.as_array()[2].as_string();
+            const long k = static_cast<long>(feature.as_array()[3].as_int().get_si());
+            if (shifts[static_cast<std::size_t>(j)] + std::max(k, 0L) > product_bit) continue;
+            const long lit = static_cast<long>(c.at("literal").as_int().get_si());
+            if (kind == "bit_inverted_control" || kind == "bit_inverted_math") {
+                const bool math_sign = kind == "bit_inverted_math";
+                const Row& r = models[{swap, math_sign}][static_cast<std::size_t>(j)];
+                grouped[{swap, j, math_sign ? 1 : 0}].push_back(
+                    {j, k, lit, static_cast<long>(r.bits[static_cast<std::size_t>(k)])});
+            } else if (kind == "sign_math") {
+                const Row& r = models[{swap, true}][static_cast<std::size_t>(j)];
+                grouped[{swap, j, 1}].push_back({j, -1, lit, static_cast<long>(r.sign)});
+            }
+        }
+    }
+
+    search::SolverConfig solver;
+    solver.solver_path = solver_path;
+    solver.checker_path = checker_path;
+    solver.inproc_rup = checker_path.empty();
+    solver.conflicts = conflicts > 0 ? conflicts : 5000000;
+
+    auto sort_work = [](std::vector<std::pair<Key, std::vector<Entry>>>& w) {
+        std::stable_sort(w.begin(), w.end(), [](const auto& a, const auto& c) {
+            if (a.second.size() != c.second.size()) return a.second.size() > c.second.size();
+            return a.first < c.first;
+        });
+    };
+    std::vector<std::pair<Key, std::vector<Entry>>> work;
+    for (auto& [key, group] : grouped) work.emplace_back(key, group);
+    sort_work(work);
+
+    std::filesystem::create_directories(out_dir);
+    std::map<Key, std::vector<Json>> checked;
+    std::map<Key, long long> matches;
+    int trials = 0;
+    while (!work.empty() && trials < groups) {
+        const Key key = work.front().first;
+        std::vector<Entry> group = work.front().second;
+        work.erase(work.begin());
+        ++trials;
+        const std::filesystem::path d = out_dir / "row-groups" / std::to_string(trials);
+        long root = 0;
+        for (const Entry& e : group)
+            root = static_cast<long>(b.lor(static_cast<Lit>(root),
+                                           b.lxor(static_cast<Lit>(e.lit),
+                                                  static_cast<Lit>(e.reference))));
+        std::filesystem::create_directories(d);
+        write_file(d / "mismatch.cnf", aig::dimacs(b.gates(), n, static_cast<Lit>(root)));
+        const std::string status = search::run_solver(solver, d, group_budget, 48, conflicts);
+        std::string mapped = "solver_failed";
+        if (status == "rup_checked") mapped = "exact_RUP";
+        else if (status == "counterexample_to_local_abstraction") mapped = "SAT";
+        else if (status == "timeout") mapped = "timeout";
+        std::vector<Json> quad;
+        for (const Entry& e : group)
+            quad.push_back(Json::array({Json::integer(e.j), Json::integer(e.k),
+                                        Json::integer(e.lit), Json::integer(e.reference)}));
+        std::vector<std::pair<std::string, Json>> log;
+        log.emplace_back("row", Json::integer(std::get<1>(key)));
+        log.emplace_back("group", Json::array(quad));
+        log.emplace_back("root", Json::integer(root));
+        log.emplace_back("status", Json::string(mapped));
+        log.emplace_back("refused", Json::array({}));
+        log.emplace_back("path", Json::string("row-groups/" + std::to_string(trials)));
+        checked[key].push_back(Json::object(std::move(log)));
+        if (mapped == "exact_RUP") {
+            for (const Entry& e : group)
+                if (e.k >= 0) ++matches[key];
+        } else if (group.size() > 1 && (mapped == "timeout" || mapped == "SAT")) {
+            const std::size_t mid = group.size() / 2;
+            work.emplace_back(key,
+                              std::vector<Entry>(group.begin(), group.begin() + static_cast<long>(mid)));
+            work.emplace_back(key,
+                              std::vector<Entry>(group.begin() + static_cast<long>(mid), group.end()));
+            sort_work(work);
+        }
+    }
+
+    auto best_rows = [&](bool swap) {
+        std::vector<Key> rows;
+        const std::vector<long> layout = row_layout(model_name, s, swap);
+        const long row_n = static_cast<long>(layout.size());
+        for (long j = 0; j < row_n; ++j) {
+            Key t{swap, j, 1}, f{swap, j, 0};
+            bool any_exact = false;
+            for (const Json& e : checked[t])
+                if (e.at("status").as_string() == "exact_RUP") any_exact = true;
+            const bool use_math =
+                std::make_tuple(matches[t], any_exact) > std::make_tuple(matches[f], false);
+            rows.emplace_back(swap, j, use_math ? 1 : 0);
+        }
+        return rows;
+    };
+    std::vector<std::vector<Key>> choices{best_rows(false), best_rows(true)};
+    auto sum_matches = [&](const std::vector<Key>& rows) {
+        long long total = 0;
+        for (const auto& r : rows) total += matches[r];
+        return total;
+    };
+    const std::vector<Key>& winning =
+        sum_matches(choices[0]) >= sum_matches(choices[1]) ? choices[0] : choices[1];
+    const bool swapped = std::get<0>(winning.front());
+    std::vector<long> math_rows;
+    for (const auto& r : winning) if (std::get<2>(r)) math_rows.push_back(std::get<1>(r));
+    std::map<std::pair<long, long>, Lit> accepted;
+    for (const auto& r : winning)
+        for (const Json& log : checked[r])
+            if (log.at("status").as_string() == "exact_RUP")
+                for (const Json& e : log.at("group").as_array())
+                    accepted[{e.as_array()[0].as_int().get_si(), e.as_array()[1].as_int().get_si()}] =
+                        static_cast<Lit>(e.as_array()[2].as_int().get_si());
+    std::vector<Row> rows;
+    for (const auto& r : winning)
+        rows.push_back(models[{std::get<0>(r), std::get<2>(r) != 0}]
+                            [static_cast<std::size_t>(std::get<1>(r))]);
+
+    std::vector<Json> group_records;
+    for (const auto& r : winning)
+        for (const Json& e : checked[r]) {
+            if (e.at("status").as_string() != "exact_RUP") continue;
+            std::vector<std::pair<std::string, Json>> rec;
+            rec.emplace_back("group", e.at("group"));
+            rec.emplace_back("path", Json::string(e.at("path").as_string()));
+            rec.emplace_back("refused", Json::array({}));
+            rec.emplace_back("root", Json::integer(e.at("root").as_int().get_si()));
+            rec.emplace_back("row", Json::integer(std::get<1>(r)));
+            rec.emplace_back("status", Json::string("exact_RUP"));
+            group_records.push_back(Json::object(std::move(rec)));
+        }
+
+    long long references_spliced = 0;
+    for (const auto& [k, v] : accepted) { (void)v; if (k.second >= 0) ++references_spliced; }
+    long long original_row_matches = 0;
+    for (const auto& r : winning)
+        for (const Entry& e : grouped[r]) if (e.k >= 0) ++original_row_matches;
+    std::vector<Json> signs;
+    for (const Row& r : rows) signs.push_back(Json::integer(r.sign));
+    std::vector<Json> model_scores;
+    for (const auto& ms : choices) model_scores.push_back(Json::integer(sum_matches(ms)));
+
+    std::vector<std::pair<std::string, Json>> report;
+    report.emplace_back("original_sha256", candidates_json.at("original_sha256"));
+    report.emplace_back("input_widths", Json::array({Json::integer(static_cast<long long>(na)),
+                                                     Json::integer(static_cast<long long>(nb))}));
+    if (s.c.has_value())
+        report.emplace_back("c_width", Json::integer(static_cast<long long>(s.c->width)));
+    report.emplace_back("original_output", Json::integer(static_cast<long long>(outputs[s.output_index])));
+    report.emplace_back("product_bit", Json::integer(product_bit));
+    report.emplace_back("output_index", Json::integer(static_cast<long long>(s.output_index)));
+    report.emplace_back("references_spliced", Json::integer(references_spliced));
+    report.emplace_back("original_row_matches", Json::integer(original_row_matches));
+    report.emplace_back("swap_operands", Json::boolean(swapped));
+    report.emplace_back("math_sign_rows", Json::array([&] {
+        std::vector<Json> v;
+        for (long r : math_rows) v.push_back(Json::integer(r));
+        return v;
+    }()));
+    report.emplace_back("model", Json::string(model_name));
+    report.emplace_back("model_coverage", candidates_json.at("model_coverage"));
+    report.emplace_back("model_scores", Json::array(std::move(model_scores)));
+    report.emplace_back("signs", Json::array(std::move(signs)));
+    report.emplace_back("group_records", Json::array(std::move(group_records)));
+    report.emplace_back("reference_simulation", Json::integer(640));
+    report.emplace_back("top_reference", Json::string(s.c.has_value() ? "A*B+C" : "A*B"));
+    report.emplace_back("top_status", Json::string("not_run"));
+    report.emplace_back("spec", s.obj());
+    report.emplace_back("raw_sha256", candidates_json.at("raw_sha256"));
+    report.emplace_back("spec_sha256", Json::string(s.spec_sha256()));
+    report.emplace_back("spec_version", Json::integer(s.spec_version));
+    Json result = Json::object(std::move(report));
+    write_file(out_dir / "summary.json", pretty_dump(result, false) + "\n");
     return result;
 }
 

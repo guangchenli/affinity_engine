@@ -15,6 +15,7 @@
 
 #include <gmpxx.h>
 
+#include <filesystem>
 #include <map>
 #include <string>
 #include <utility>
@@ -109,6 +110,60 @@ struct PeelResult {
                                   const InputSpec& s, const std::string& model, long bound,
                                   const std::vector<affine::Relation>& banks,
                                   long rule_budget = 7000, const std::string& rank = "column");
+
+// recover_compressors.py: whether the structural peel stalled (applications below
+// max(1, slots//4)), which is when the bounded functional recovery runs.
+[[nodiscard]] bool peel_is_weak(const PeelResult& peel);
+
+// recover_compressors.py: verified direct partial-product full/half-adder
+// identities for the ``simple`` reference model.  Enumerates pairs and triples of
+// same-column ``a_j & b_k`` products, proposes sum/carry literals by a 256-bit
+// simulation signature, expands the cones to primary inputs and exhaustively
+// checks the full-adder relation over at most ``max_leaves`` leaves
+// (peel_miter.verify_step).  Returns the recoverable ``{"row":..,"leaves":..}``
+// rules in the affine extractor's shape.
+[[nodiscard]] std::vector<affine::Relation> recover_compressors(const InputSpec& s, unsigned n,
+                                                                 const std::vector<Pair>& gates,
+                                                                 int max_leaves = 6);
+
+// row_pairs.py: discover exact two-literal repairs for Booth slots without an
+// existing node.  Signature-pairs every unnamed row slot against a wire or a
+// XOR of two literals (simulation only proposes), then screens each row's group
+// with an exact external RUP check.  ``prior`` is the splice summary whose
+// ``exact_RUP`` group records already name some slots.  Returns the
+// ``repairs/summary.json`` document (candidates / checks / group_records /
+// counts) the frontier builder's ``apply_repairs`` consumes.
+[[nodiscard]] Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates,
+                             const Json& prior, const std::filesystem::path& out_dir,
+                             const std::string& solver_path, const std::string& checker_path,
+                             long long conflicts, int seconds);
+
+// booth_candidates.py main (the signature-enumeration half of the raw front end):
+// enumerate the partial-product feature families (triple / select / unsigned_mag
+// / sign_control / sign_math / bit_magnitude / bit_inverted_math /
+// bit_inverted_control / bit_twos / cross), match them against the simulated AIG
+// node signatures and pick the model + swap orientation + signedness by row
+// coverage.  Returns the ``candidates/results.json`` document (candidates /
+// swapped_candidates / model / model_coverage / model_scores).
+[[nodiscard]] Json booth_candidates_results(const InputSpec& s, unsigned n,
+                                            const std::vector<Pair>& gates,
+                                            const std::vector<Lit>& outputs,
+                                            const std::string& raw_sha256,
+                                            const std::string& model, int samples = 384);
+
+// booth_splice.py: screen the partial-product feature groups (each a row-local
+// two-literal alias set) with an exact external RUP check, pick the winning
+// swap/math-sign rows and materialize the spliced reference.  Returns the
+// ``splice/summary.json`` document the frontier builder consumes
+// (group_records / swap_operands / math_sign_rows / model / model_coverage /
+// signs / model_scores).  Note: the SAT/timeout refinement splits a group in
+// half (the SAT model's per-entry refusal is not parsed).
+[[nodiscard]] Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates,
+                                const std::vector<Lit>& outputs, const Json& candidates_json,
+                                const std::filesystem::path& out_dir,
+                                const std::string& solver_path, const std::string& checker_path,
+                                long long conflicts, int seconds, int group_budget = 8,
+                                int groups = 64);
 
 // ---- make_frontier (run_raw_frontier.py) -----------------------------------
 struct FrontierBuild {

@@ -42,6 +42,10 @@ struct Args {
     std::string splice;
     std::string repairs;
     std::string recover;
+    std::string solver;
+    std::string checker;
+    long long conflicts = 5000000;
+    int seconds = 16;
     std::string out;
     long a_width = -1;
     long b_width = -1;
@@ -59,8 +63,13 @@ struct Args {
                  "                   [--input-spec spec.json | --a-width N --b-width N "
                  "--product-bit N [--c-width N --output-index N]]\n"
                  "                   [--repairs repairs/summary.json] [--recover affine-recover.jsonl]\n"
+                 "                   [--solver CADICAL --checker CMD] [--conflicts N] [--seconds N]\n"
                  "                   [--model auto|simple|radix2|radix4|radix8] "
-                 "[--rule-budget N] [--rank column|...] [--jobs 1] [--cpus 1]\n";
+                 "[--rule-budget N] [--rank column|...] [--jobs 1] [--cpus 1]\n"
+                 "\n"
+                 "With no --repairs the row-slot repairs are discovered from the\n"
+                 "splice by signature pairing and re-screened (row_pairs.py); this\n"
+                 "needs --solver (and optionally --checker).\n";
     std::exit(2);
 }
 
@@ -77,6 +86,10 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--splice") args.splice = next();
         else if (flag == "--repairs") args.repairs = next();
         else if (flag == "--recover") args.recover = next();
+        else if (flag == "--solver") args.solver = next();
+        else if (flag == "--checker") args.checker = next();
+        else if (flag == "--conflicts") args.conflicts = std::stoll(next());
+        else if (flag == "--seconds") args.seconds = std::stoi(next());
         else if (flag == "--out") args.out = next();
         else if (flag == "--a-width") args.a_width = std::stol(next());
         else if (flag == "--b-width") args.b_width = std::stol(next());
@@ -92,7 +105,8 @@ Args parse_args(int argc, char** argv) {
     }
     if (positional.size() != 1) usage("expected exactly one RAW.aig path");
     args.raw = positional[0];
-    if (args.out.empty() || args.splice.empty()) usage("--out and --splice are required");
+    if (args.out.empty() || (args.splice.empty() && args.solver.empty()))
+        usage("--out and (--splice, or --solver for the auto front end) are required");
     // Reject unknown enumeration values instead of silently falling back to a
     // default while keeping the bad name (audit L4; run_raw_frontier.py:140 and
     // column_peel.py:72 constrain these with argparse choices).
@@ -162,11 +176,30 @@ int main(int argc, char** argv) {
         const std::string raw_bytes = ae::read_file(args.raw);
         const aig::Aig raw = aig::Aig::parse(raw_bytes);
         const unsigned n = raw.input_count;
-        const ae::Json splice = ae::parse_json(ae::read_file(args.splice), true);
         const std::string raw_sha = ae::sha256_hex(raw_bytes);
-        if (splice.has("original_sha256") &&
-            splice.at("original_sha256").as_string() != raw_sha)
-            throw std::runtime_error("the splice summary names a different raw AIG");
+        ae::Json splice;
+        if (!args.splice.empty()) {
+            splice = ae::parse_json(ae::read_file(args.splice), true);
+            if (splice.has("original_sha256") &&
+                splice.at("original_sha256").as_string() != raw_sha)
+                throw std::runtime_error("the splice summary names a different raw AIG");
+        } else {
+            // Auto front end (booth_candidates.py + booth_splice.py): enumerate
+            // the partial-product feature families from the raw AIG, pick the
+            // model/swap/sign rows by coverage and screen the row groups.
+            const sp::InputSpec spec0 = resolve_spec(args, ae::Json::object({}), n);
+            spec0.validate(n);
+            const ae::Json candidates = fr::booth_candidates_results(spec0, n, raw.ands, raw.outputs,
+                                                                     raw_sha, args.model, 384);
+            std::filesystem::create_directories(std::filesystem::path(args.out) / "candidates");
+            ae::write_file(std::filesystem::path(args.out) / "candidates" / "results.json",
+                           fr::pretty_dump(candidates, false) + "\n");
+            splice = fr::booth_splice(spec0, n, raw.ands, raw.outputs, candidates,
+                                      std::filesystem::path(args.out) / "splice", args.solver,
+                                      args.checker, args.conflicts, args.seconds);
+            ae::write_file(std::filesystem::path(args.out) / "splice" / "summary.json",
+                           fr::pretty_dump(splice, false) + "\n");
+        }
 
         const sp::InputSpec spec = resolve_spec(args, splice, n);
         spec.validate(n);
@@ -191,6 +224,16 @@ int main(int argc, char** argv) {
         if (!args.repairs.empty()) {
             repairs = ae::parse_json(ae::read_file(args.repairs), true);
             have_repairs = true;
+        } else if (!args.solver.empty() && splice.has("product_bit") && splice.has("group_records")) {
+            // row_pairs.py: signature-pair the unnamed row slots against the splice
+            // groups and re-screen each row's miter with the external RUP check.
+            const std::filesystem::path repairs_dir = std::filesystem::path(args.out) / "repairs";
+            repairs = fr::row_pairs(spec, n, raw.ands, splice, repairs_dir, args.solver,
+                                    args.checker, args.conflicts, args.seconds);
+            ae::write_file(repairs_dir / "summary.json", fr::pretty_dump(repairs, false) + "\n");
+            have_repairs = true;
+        }
+        if (have_repairs) {
             aig::Builder rb(n);
             rb.set_gates_with_canon(raw.ands);
             fr::apply_repairs(rb, repairs);
@@ -215,8 +258,22 @@ int main(int argc, char** argv) {
         // 4. Peel (produces the compressor trace) and the frontier reconstruction.
         const ae::Json* repairs_ptr = have_repairs ? &repairs : nullptr;
         fr::FrontierRecords ft = fr::frontier_tokens(b, splice, repairs_ptr, spec, model, width);
-        const fr::PeelResult peel =
+        fr::PeelResult peel =
             fr::run_peel(b, splice, repairs_ptr, spec, model, width, banks, args.rule_budget, args.rank);
+        // Aggressive AIG rewriting reassociates partial products so the peel
+        // stalls; for the simple model recover the direct partial-product
+        // full/half-adder identities (verified by the shared truth-table check)
+        // and re-peel (run_raw_frontier.py:205-215).  Only runs when the peel is
+        // weak and no explicit ``--recover`` bank was supplied.
+        if (model == "simple" && args.recover.empty() && fr::peel_is_weak(peel)) {
+            const auto recovered_rules = fr::recover_compressors(spec, n, raw.ands, 6);
+            if (!recovered_rules.empty()) {
+                banks.insert(banks.end(), recovered_rules.begin(), recovered_rules.end());
+                recovered_count += static_cast<long>(recovered_rules.size());
+                peel = fr::run_peel(b, splice, repairs_ptr, spec, model, width, banks, args.rule_budget,
+                                    args.rank);
+            }
+        }
 
         ae::Json model_coverage = ae::Json::object({});
         if (splice.has("model_coverage")) model_coverage = splice.at("model_coverage");
