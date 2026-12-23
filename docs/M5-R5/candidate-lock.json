@@ -1,0 +1,151 @@
+{
+  "candidate": {
+    "branch": "guangchenli/m5-relock5",
+    "head_sha": "67da188439df38a1b467e8a2eb83563a29819975",
+    "head_sha_short": "67da188",
+    "head_subject": "Merge branch 'guangchenli/m5-fix-d5'",
+    "head_parents": ["20ba70113fd7ce4f14e3099f67009be2c5122e00", "341121bd3b916a7f6b714353c9294ac081832a10"],
+    "line_R4_lock_sha": "276dd6c4f83923e823f52d7a032f8a526c9dd854",
+    "line_R4_locked_head_sha": "607f8a4f8e4a46a75a5acd7dab6fb182f14479b7",
+    "line_R4_merge_sha": "20ba70113fd7ce4f14e3099f67009be2c5122e00",
+    "line_D5_fix_sha": "341121bd3b916a7f6b714353c9294ac081832a10",
+    "note": "R5 light re-lock.  HEAD 67da188 = the R4-locked line (merge 20ba701, whose code tree is the R4-locked HEAD 607f8a4 + the R4 lock commit 276dd6c) + line-D5 (341121b).  Line D5 changed audit/src/audit.cpp and audit/statement-schema.json (compiled/installed inputs) plus tests/schema/test_cpp_audit.py and scripts/m5_fix_audit_poc.py (Python, not compiled).  Because the only changed compiled input is audit/src/audit.cpp and the only changed installed audit input is audit/statement-schema.json (shipped in the audit component), only build/audit/ae-audit changes among the build artifacts and only the audit package changes among the two packages; every SDK artifact and the SDK package tree is byte-identical to the R4 lock.  See docs/M5-R5-status.md.",
+    "cpu_constraint": "--jobs 1 --cpus 1 (cmake --build build -j1, ctest -j1); AFFINITY_ENGINE_CPUS=1; no taskset; nproc=1 in this worktree"
+  },
+  "artifacts_sha256": {
+    "build/cpp/libaffinity_engine.a": "8781ec3224787766147906ace1f249f7cb8a6b2ace052a3e0c59866662b68c4b",
+    "build/cpp/ae-emit": "1740d96cae4f851084c7665f66f139581de8c085cbab81c02633d61d6f71e241",
+    "build/cpp/ae-carry": "a396ebbdca70cb0863b22da15290df4a2e8dc96d7a7ec97e971da6d961a5832e",
+    "build/audit/ae-audit": "5074502a60f4f503ec5f7d337e5c3476fe569b0d715577e4eda2ff7a6c8cecf4",
+    "build/cpp/ae-frontier": "9b594786143fe69ff348f41ad74bd3333eb726c2c5d52110930463e69a0d55b3",
+    "build/cpp/ae-discover": "b1f7feb848650990b29b6136de251e97a8f9e28cd1481c581fde6f27b4f66f28",
+    "build/cpp/affinity-extract": "d43085c789a3127a3dd48a317386600c64bdd41bd186bfa37611624908d9a88d",
+    "build/cpp/affinity-engine-consumer": "a9ca4849bf5fed73479a98d09302bd8fb78384f209a425c036a88c247e80a7f1",
+    "affine-extract": "bf57fd5b0dccc7685802e661ab37ee3a195a9f79626e36f015a6481238b7380b",
+    "build/cpp/ae-run": "c1d1e4e811ebb7ee7347b1927ff3ee515c0bac3617c5197518f7efa24d7be1e5",
+    "log": "logs/g0_artifacts.log"
+  },
+  "artifacts_vs_line_R4": {
+    "result": "changed only build/audit/ae-audit; every other artifact is byte-identical to the R4 lock",
+    "changed": {
+      "build/audit/ae-audit": {
+        "line_R4": "f13a5710a094c59bb19b244d3c3620ad09ad86d4494227e62248c43c09b5d336",
+        "line_R5": "5074502a60f4f503ec5f7d337e5c3476fe569b0d715577e4eda2ff7a6c8cecf4",
+        "reason": "line D5 rewrote audit/src/audit.cpp: it binds the delivered terminal source to a canonical value rebuilt from the trusted raw AIG (aigEq obligation in AigBindCheck.lean, rejection 'the terminal source does not bind the trusted raw AIG ...'), isolates generated objects in an exclusive <out>/ae-oleans dir with import paths that exclude generator roots (stale-olean shadowing defence), enforces entry-source existence, adds the <aig_module>. foundation-shadowing guard, and reorders the index to conform to the frozen audit-index contract (no new top-level fields; native_provenance into axiom_policy; statement_binding/subchain into the audit artifact; audit_theorem_type; empty blocked={}).  This matches the fixed-binary hash the D5 status itself recorded (5074502a…)."
+      }
+    },
+    "unchanged_identical_to_line_R4": [
+      "build/cpp/libaffinity_engine.a",
+      "build/cpp/ae-emit",
+      "build/cpp/ae-carry",
+      "build/cpp/ae-frontier",
+      "build/cpp/ae-discover",
+      "build/cpp/affinity-extract",
+      "build/cpp/affinity-engine-consumer",
+      "affine-extract",
+      "build/cpp/ae-run"
+    ],
+    "why_unaffected": "line D5 touched only audit/src/audit.cpp as a compiled input (the other changed files are Python: tests/schema/test_cpp_audit.py and scripts/m5_fix_audit_poc.py, or the audit-package-only audit/statement-schema.json).  No library/CLI source, no cpp/CMakeLists.txt and no schemas/*.json changed, so libaffinity_engine.a, the top-level affine-extract, ae-run, affinity-engine-consumer and the 5 numerics-linking SDK CLIs are rebuilt byte-identically (reproducible build).",
+    "log": "logs/g0_artifacts.log"
+  },
+  "packages_sha256": {
+    "sdk.tar.gz": "7a1249d829f3c7a023c4692c9068faabb9b5aeb4729f42ef689a152be2bfb919",
+    "audit.tar.gz": "4c5513e36b16df7a1ebab5b8798861eb3ba0d3e93395f736c8ad8bad0c121deb",
+    "sdk_contents": [
+      "bin/{affinity-extract,ae-frontier,ae-discover,ae-carry,ae-emit}",
+      "include/affinity_engine/{version,types,engine}.hpp",
+      "lib/libaffinity_engine.a",
+      "lib/affinity_engine/numerics/{libhighs.so.1,libopenblas.so.0,liblapacke.a}",
+      "lib/cmake/AffinityEngine/*",
+      "share/affinity_engine/support/{BoothMathSign,PartialProductModels,SignedArithmetic}.lean"
+    ],
+    "audit_contents": [
+      "bin/ae-audit",
+      "share/affinity_engine/audit/statement-schema.json",
+      "share/affinity_engine/audit/axiom-policy.json",
+      "share/affinity_engine/audit/lean-foundation/",
+      "share/affinity_engine/audit/toolchain/"
+    ],
+    "entry_counts": {"sdk": 31, "audit": 75},
+    "entry_counts_match_line_R4": true,
+    "sdk_tree_byte_identical_to_line_R4": {
+      "result": "diff -r <R4>/sdk <R5>/sdk  ->  identical",
+      "log": "logs/g0_package_diff.log"
+    },
+    "audit_tree_vs_line_R4": {
+      "result": "differs only in bin/ae-audit (rebuilt) and share/affinity_engine/audit/statement-schema.json (added top-level \"aig_module\":\"PacSat\")",
+      "statement_schema_sha256": {
+        "line_R4": "749cb3f0d02996e794e40848d47314803c47e3f172fe4fe24cc281c2d5d912a6",
+        "line_R5": "a3f0ab9796321940e8f700170bcc3fc61ee990af726490fbcd58743d6ec51b18"
+      },
+      "log": "logs/g0_package_diff.log"
+    },
+    "sdk_numerics_byte_identical_to_sysroot": {
+      "libhighs.so.1": "15fc7b6a6a542c6d24cc7be9c5f4f17539bf1db5b11025cc7bf345e2011cb2d7",
+      "libopenblas.so.0": "be2e7d119279836105e0361be92c78dbcd8a6e7357e74339bdbb32a5195ee35e",
+      "liblapacke.a": "8408e512cc85b0a8b79b096471af35ba34c3a9f1c74d061fed7405afe786c551"
+    },
+    "how": "cmake --install build --prefix <P> --component sdk|audit; (cd <P> && tar czf sdk.tar.gz .)",
+    "local_factor": "audit.tar.gz contains a toolchain/.lake symlink to the same-version local PacSat cache (bundled toolchain/.lake absent; G0 permits same-version reuse) and the generated lean-foundation/*.olean; tar records install mtimes/metadata, so the tar.gz SHA-256 is host-dependent (line-R sdk.tar.gz 7270c57…, line-J 52ec5cc…, line-R2 f47a952…, line-R3 001dd51…/0120218…, line-R4 c7db14e…/46fd556…, this line 7a1249d…/4c5513e…).  The sdk package tree is byte-identical to R4 (D5 does not touch the SDK), so only its tar metadata differs; audit.tar.gz differs because it carries the rebuilt ae-audit and the changed statement-schema.json.  Contents/entry-counts are unchanged from R4.",
+    "log": "logs/g0_packages.log"
+  },
+  "frozen_inputs_alignment": {
+    "tests/frozen_inputs.json": "regenerated by scripts/freeze_inputs.py --check; source_sha=67da188439df38a1b467e8a2eb83563a29819975, branch=guangchenli/m5-relock5, foundation_built=true, pacsat_built=true",
+    "diff_vs_R4_record": "vs the R4 lock record (source_sha=607f8a4…, branch=guangchenli/m5-relock4): only source/branch lines (git diff --stat: 1 file changed, 2 insertions(+), 2 deletions(-))",
+    "catalog_sha256": "e56e0946048757a919466f512ed84583397c921907122eff5b72808629c4580e",
+    "case_count": 339,
+    "f2": "27/27 match",
+    "log": "logs/g2_freeze_f2.log"
+  },
+  "toolchain": {
+    "python": "3.14.4",
+    "lean": "4.31.0 (commit 68218e876d2a38b1985b8590fff244a83c321783)",
+    "cadical": "2.1.3",
+    "g++": "Ubuntu 15.2.0-16ubuntu1 / 15.2.0",
+    "clang": "Ubuntu clang 21.1.8 (6ubuntu1)",
+    "cmake": "4.2.3",
+    "pacsat_reuse": "PAC_SAT_LEAN_DIR=/home/phil/development/affinity_engine/toolchain (bundled toolchain/.lake symlinks that same-version cache; no network); G0 permits reusing a same-version PacSat build",
+    "numeric_sysroot": "AFFINITY_ENGINE_NUMERIC_SYSROOT=/tmp/opencode/m5deps/root (HiGHS 1.12.0 / LAPACKE 3.12.1 / OpenBLAS 0.3.32, pinned by scripts/fetch_m5_deps.sh)"
+  },
+  "gate_evidence": {
+    "g0_ctest": {"command": "(cd build && ctest --output-on-failure -j1)", "tests": 10, "passed": 10, "failed": 0, "exit": 0, "log": "logs/g0_ctest.log"},
+    "schema_test_cpp_audit": {
+      "command": "AE_AUDIT=$PWD/build/audit/ae-audit python3 -m unittest tests.schema.test_cpp_audit -v",
+      "ran": 56, "passed": 56, "failed": 0, "exit": 0, "seconds": 66.155,
+      "new_d5_regressions": ["test_rejects_consistent_zero_lie_in_source", "test_rejects_detached_source_not_an_aig", "test_rejects_entry_source_deleted_with_stale_object", "test_rejects_stale_object_shadowing_dependency", "test_signed_audit_index_conforms_to_frozen_contract"],
+      "log": "logs/g0_schema_test_cpp_audit.log"
+    },
+    "schema_f2_replay": {
+      "command": "AE_AUDIT=$PWD/build/audit/ae-audit AE_F2_REPLAY=1 python3 -m unittest discover -s tests/schema -v",
+      "ran": 230, "ok": 228, "skipped": 2, "failed": 0, "exit": 0, "seconds": 1066.797,
+      "log": "logs/g0_schema_f2_replay.log"
+    },
+    "install_consumer": {
+      "unittest": {"command": "AE_G3_COEXIST=1 python3 -m unittest tests.test_g3_coexist -v", "ran": 2, "passed": 2, "failed": 0, "exit": 0, "seconds": 1.705, "result": "test_audit_driver_links_no_engine_symbols OK; test_two_libraries_coexist_in_both_include_orders OK", "log": "logs/g0_install_consumer.log"},
+      "clean_env_consumer": {
+        "command": "cmake -S tests/g3_coexist -B <b> -DCMAKE_PREFIX_PATH=<installed-sdk> -DCMAKE_BUILD_TYPE=Release; cmake --build <b> -j1; <b>/coexist (AFFINITY_ENGINE_CPUS=1)",
+        "configure_exit": 0, "build_exit": 0, "run_exit": 0,
+        "result": "coexistence failures: order-a=0 order-b=0",
+        "note": "only the installed SDK on CMAKE_PREFIX_PATH; AFFINITY_ENGINE_NUMERIC_SYSROOT unset; environment cleaned (env -u ...)",
+        "log": "logs/g0_install_consumer_clean.log"
+      },
+      "exported_interface": "INTERFACE_LINK_LIBRARIES \"Eigen3::Eigen;gmpxx;gmp;Threads::Threads;AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas\" ; INTERFACE_LINK_OPTIONS \"-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>\"",
+      "consumer_runpath": "/tmp/opencode/m5R5/install/sdk/lib/affinity_engine/numerics",
+      "log": "logs/g0_numerics_export.log"
+    },
+    "cli_clean_env": {
+      "command": "env -i PATH=/usr/bin:/bin HOME=<h> AFFINITY_ENGINE_CPUS=1 <sdk>/bin/{ae-frontier,ae-discover,ae-carry,ae-emit} (no LD_LIBRARY_PATH)",
+      "installed_cli_runpath": "$ORIGIN/../lib/affinity_engine/numerics",
+      "result": "all four CLIs load and print usage (exit 2 = missing-argument usage); no 'error while loading shared libraries'; ldd resolves libhighs.so.1 / libopenblas.so.0 to <sdk>/bin/../lib/affinity_engine/numerics; also verified from a relocated copy and under bwrap with the build sysroot /tmp/opencode/m5deps hidden",
+      "log": "logs/g0_cli_clean_env.log"
+    },
+    "audit_driver_independence": {"command": "nm -C build/audit/ae-audit | grep -c affinity_engine", "result": 0, "log": "logs/g0_git_delta.log"}
+  },
+  "referenced_from_line_R4": {
+    "reason": "line D5 changed only audit/src/audit.cpp, audit/statement-schema.json (audit-package input) and the two Python files tests/schema/test_cpp_audit.py / scripts/m5_fix_audit_poc.py.  No non-audit test or runner source changed; the main suite, differential, word E2E and bridge sources are byte-identical to R4, whose own lock references the R3 evidence (R4 changed no such source either).  The only member of those suites that changed is tests/schema/test_cpp_audit.py, whose subset is re-run here (56 OK) and is also included in the schema F2 replay (230 OK).",
+    "g0_main_suite": {"command": "python3 -m unittest discover -s tests -v", "ran": 639, "ok": 595, "skipped": 44, "exit": 0, "seconds": 1294.831, "log": "docs/M5-R3/logs/g0_main.log", "chain": "R5 -> R4 candidate-lock.referenced_from_line_R3 -> R3 g0_main.log"},
+    "g0_differential": {"command": "python3 -m unittest discover -s tests/differential -v", "ran": 17, "ok": 17, "exit": 0, "seconds": 0.638, "log": "docs/M5-R3/logs/g0_differential.log", "chain": "R5 -> R4 candidate-lock -> R3 g0_differential.log"},
+    "word_e2e": {"command": "AE_WORD_E2E=1 python3 -m unittest tests.test_word_end_to_end.WordEndToEndTest.<method> -v", "passed": 7, "failed": 0, "log": "docs/M5-R3/logs/g0_word_e2e.log", "chain": "R5 -> R4 candidate-lock -> R3 g0_word_e2e.log"},
+    "bridge": {"command": "search/run_with_lean.py ... ; AE_BRIDGE_RUN=... GuardBridgeAuditTest; AE_BRIDGE_NAMING=1 tests.test_word_bridge_naming", "result": "screened/audited, independently_audited=true, audit_theorem=Bit0.End2End.mult; AE_BRIDGE_RUN 2 OK; AE_BRIDGE_NAMING 1 OK", "log": "docs/M5-R3/logs/g0_bridge_run.log", "chain": "R5 -> R4 candidate-lock -> R3 g0_bridge_run.log"}
+  }
+}

@@ -1,0 +1,31 @@
+=== code delta: R4 HEAD 607f8a4 -> HEAD 67da188 (excluding docs) ===
+ audit/src/audit.cpp            | 242 +++++++++--
+ audit/statement-schema.json    |   3 +-
+ scripts/m5_fix_audit_poc.py    | 325 +++++----------
+ tests/frozen_inputs.json       |   4 +-
+ tests/schema/test_cpp_audit.py | 913 +++++++++++++++++++++++++----------------
+ 5 files changed, 868 insertions(+), 619 deletions(-)
+
+=== tests/frozen_inputs.json diff vs R4 lock (276dd6c) ===
+diff --git a/tests/frozen_inputs.json b/tests/frozen_inputs.json
+index b99c00e..453002f 100644
+--- a/tests/frozen_inputs.json
++++ b/tests/frozen_inputs.json
+@@ -904,8 +904,8 @@
+     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
+   },
+   "source": {
+-    "branch": "guangchenli/m5-relock4",
+-    "source_sha": "607f8a4f8e4a46a75a5acd7dab6fb182f14479b7"
++    "branch": "guangchenli/m5-relock5",
++    "source_sha": "67da188439df38a1b467e8a2eb83563a29819975"
+   },
+   "toolchain": {
+     "cadical": {
+
+=== installed statement-schema.json sha256 (R5) ===
+a3f0ab9796321940e8f700170bcc3fc61ee990af726490fbcd58743d6ec51b18  /tmp/opencode/m5R5/install/audit/share/affinity_engine/audit/statement-schema.json
+749cb3f0d02996e794e40848d47314803c47e3f172fe4fe24cc281c2d5d912a6  /tmp/opencode/m5R4/install/audit/share/affinity_engine/audit/statement-schema.json
+
+=== ae-audit independence: count of affinity_engine symbols ===
+0

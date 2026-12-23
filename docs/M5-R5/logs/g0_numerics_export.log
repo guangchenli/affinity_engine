@@ -1,0 +1,7 @@
+=== exported target interface ===
+64:  INTERFACE_LINK_LIBRARIES "Eigen3::Eigen;gmpxx;gmp;Threads::Threads;AffinityEngine::m5_highs;AffinityEngine::m5_lapacke;AffinityEngine::m5_openblas"
+65:  INTERFACE_LINK_OPTIONS "-Wl,-rpath,\$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>"
+=== consumer RUNPATH ===
+ 0x000000000000001d (RUNPATH)            Library runpath: [/tmp/opencode/m5R5/install/sdk/lib/affinity_engine/numerics]
+=== absolute sysroot leak check ===
+no /tmp/opencode/m5deps hits
