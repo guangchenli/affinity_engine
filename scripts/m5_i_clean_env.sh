@@ -105,6 +105,7 @@ run_isolated "$SDK/bin/ae-emit" prepare-lean "$INPUTS/raw.aig" "$WORK" "$WORK/pr
 run_isolated "$AUDIT/bin/ae-audit" --manifest "$WORK/proof/build-manifest.json" \
     --raw "$INPUTS/raw.aig" --spec "$INPUTS/records/input-spec.json" \
     --policy "$INPUTS/axiom-policy.json" --schema "$INPUTS/statement-schema.json" \
+    --trusted-lean "$AUDIT/share/affinity_engine/audit/lean" \
     --out "$WORK/audit" --lean "$LEAN" --lean-path "$LEAN_PATH_ASSEMBLY" \
     --jobs 1 --cpus 1 >"$WORK/step5-audit.log" 2>&1
 
