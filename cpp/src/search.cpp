@@ -44,12 +44,23 @@ Carry Carry::from_record(const Json& record) {
     Carry carry;
     carry.cut = as_int(record.at("cut"));
     carry.offset = record.at("offset").as_int();
-    const Json* bracket = record.find("bracket_only");
-    if (bracket && !bracket->is_null()) {
-        if (bracket->is_bool()) carry.width = bracket->as_bool() ? 1 : 0;
-        else carry.width = static_cast<int>(bracket->as_int().get_si());
+    // Round-trip fidelity (audit A): ``to_json`` writes ``width`` and never
+    // ``bracket_only``, so a state decoded from its own encoding must read the
+    // explicit ``width`` first.  Only roster records, which carry the bracket
+    // width in ``bracket_only`` and omit ``width``, fall back to it.  Reading
+    // the bracket flag first silently turned every screened unit interval into
+    // an exact value and let the terminal close on an unproven carry.
+    const Json* width = record.find("width");
+    if (width && !width->is_null()) {
+        carry.width = static_cast<int>(width->as_int().get_si());
     } else {
-        carry.width = 0;
+        const Json* bracket = record.find("bracket_only");
+        if (bracket && !bracket->is_null()) {
+            if (bracket->is_bool()) carry.width = bracket->as_bool() ? 1 : 0;
+            else carry.width = static_cast<int>(bracket->as_int().get_si());
+        } else {
+            carry.width = 0;
+        }
     }
     for (const Json& term : record.at("terms").as_array())
         carry.terms[as_ll(term.as_array()[0])] = term.as_array()[1].as_int();
@@ -270,6 +281,9 @@ std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
     const Int& max_scale) const {
     const Row src = t;
     if (std::get<0>(rank_of(src, threshold, lower)) == 0) return {src, {}};
+    // A non-positive beam is an empty beam: the Python reference's
+    // ``heapq.nsmallest(0, ...)`` returns no states and stops (audit M2).
+    if (width <= 0) return {src, {}};
 
     struct Point { Row row; std::vector<std::pair<long long, Int>> trace; };
     Point best{src, {}};
@@ -356,9 +370,10 @@ std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
             if (ra != rb) return ra < rb;
             return row_less(a->row, b->row);
         });
-        const std::size_t keep = std::min<std::size_t>(width, items.size());
+        const std::size_t keep = std::min<std::size_t>(static_cast<std::size_t>(width), items.size());
         beam.clear();
         for (std::size_t k = 0; k < keep; ++k) beam.push_back(*items[k]);
+        if (beam.empty()) break;
         for (const Point& point : beam) visited.insert(state_key(point.row));
         if (rank_of(beam[0].row, threshold, lower) < rank_of(best.row, threshold, lower))
             best = beam[0];
@@ -444,9 +459,16 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
     for (std::size_t j = 0; j < rules_.size(); ++j)
         for (const auto& [l, c] : rules_[j].second) reverse[l].emplace_back(j, c);
 
-    std::map<long long, Int> residual;
-    for (const auto& [l, c] : difference) residual[l] = c;
-    std::map<long long, Int> lambda;
+    // The residual starts *negated*: eliminating it to zero yields a trace whose
+    // rule combination sums to ``reduced - initial``, so replaying it from
+    // ``initial`` lands on ``reduced`` (audit H1: the previous sign made the
+    // replay land on ``2*initial - reduced``).  The elimination runs over
+    // rationals so a fractional rule factor can be scaled by the common
+    // denominator (Python's ``scale``); when no rule can cancel a residual
+    // literal it is left unmatched, which is the ±identity residual fallback.
+    std::map<long long, mpq_class> residual;
+    for (const auto& [l, c] : difference) residual[l] = -mpq_class(c.get_str());
+    std::map<std::size_t, mpq_class> lambda;
     const std::size_t step_cap = 20000;
     bool converged = true;
     for (std::size_t step = 0; !residual.empty(); ++step) {
@@ -461,13 +483,13 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
                 lit = l; have = true;
             }
         auto it = reverse.find(lit);
-        if (it == reverse.end()) { converged = false; break; }
+        if (it == reverse.end()) { residual.erase(lit); continue; }
         std::size_t bestj = 0;
         Int best_coef = 0;
         int best_fill = std::numeric_limits<int>::max();
         bool found = false;
         for (const auto& [j, coef] : it->second) {
-            if (coef == 0 || !mpz_divisible_p(residual[lit].get_mpz_t(), coef.get_mpz_t())) continue;
+            if (coef == 0) continue;
             bool all_lower = true;
             for (const auto& [l, c] : rules_[j].second)
                 if (l != lit && (l >> 1) > (lit >> 1)) { all_lower = false; break; }
@@ -477,30 +499,45 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
                 if (l != lit && residual.count(l) == 0) ++fill;
             if (!found || fill < best_fill) { found = true; best_fill = fill; bestj = j; best_coef = coef; }
         }
-        if (!found) { converged = false; break; }
-        const Int factor = -residual[lit] / best_coef;
+        if (!found) { residual.erase(lit); continue; }  // ±identity residual fallback
+        const mpq_class factor = -residual[lit] / mpq_class(best_coef.get_str());
         lambda[bestj] += factor;
         for (const auto& [l, c] : rules_[bestj].second) {
             auto& cell = residual[l];
-            cell += factor * c;
+            cell += factor * mpq_class(c.get_str());
             if (cell == 0) residual.erase(l);
         }
     }
-    if (!converged || !residual.empty()) return std::nullopt;
+    if (!converged) return std::nullopt;
+
+    // Common denominator of the rational rule factors (Python's ``scale``).
+    mpz_class scale = 1;
+    for (const auto& [j, factor] : lambda) {
+        if (factor == 0) continue;
+        mpz_class den = factor.get_den();
+        mpz_class g;
+        mpz_gcd(g.get_mpz_t(), scale.get_mpz_t(), den.get_mpz_t());
+        scale = (scale / g) * den;
+    }
+    if (scale > 16) return std::nullopt;
 
     std::vector<std::pair<long long, Int>> steps;
-    for (const auto& [j, factor] : lambda)
-        if (factor != 0) steps.emplace_back(static_cast<long long>(rules_[j].first), factor);
+    for (const auto& [j, factor] : lambda) {
+        if (factor == 0) continue;
+        const mpq_class scaled = factor * mpq_class(scale.get_str());
+        mpz_class value = scaled.get_num() / scaled.get_den();
+        steps.emplace_back(static_cast<long long>(rules_[j].first), Int(value));
+    }
     Row start = initial;
+    for (auto& [l, c] : start) c *= scale;
     Row end = start;
     for (const auto& [bank, factor] : steps) {
         for (const auto& [l, c] : linear(source_.at(static_cast<std::size_t>(bank)).row))
             add(end, l, factor * c);
     }
-    const mpz_class scale = 1;
-    for (const auto& [l, c] : end)
-        if (mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t()) == 0) return std::nullopt;
     Row clean;
+    for (const auto& [l, c] : end)
+        if (!mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t())) return std::nullopt;
     for (const auto& [l, c] : end)
         if (c != 0) clean[l] = c;
     try {
@@ -661,6 +698,14 @@ std::vector<mpz_class> special_vectors(unsigned n) {
         mpz_xor(cleared.get_mpz_t(), cleared.get_mpz_t(), mask.get_mpz_t());
         out.push_back(cleared);
     }
+    return out;
+}
+
+std::vector<mpz_class> make_random_points(unsigned n, int dim, unsigned long seed) {
+    std::vector<mpz_class> out;
+    out.reserve(static_cast<std::size_t>(std::max(dim, 0)));
+    PyRandom rng(seed);
+    for (int i = 0; i < dim; ++i) out.push_back(rng.getrandbits_mpz(n));
     return out;
 }
 

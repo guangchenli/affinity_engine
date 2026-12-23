@@ -874,10 +874,10 @@
     "search/emit_word_aggregate.py": "4ee8df01d074af04d0e231c359531018704269bb69749a0adb52db3c4b984175",
     "search/input_spec.py": "7ff97f2e7debd9183bde9924abf722c0303d7da975e11c5b2fcf9f89a8d4e841",
     "search/lean_build_graph.py": "e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5",
-    "search/prepare_lean.py": "3a83099f9595a3d476ed471de09e107ece779fa344b9505111d57aad49a1b64c",
+    "search/prepare_lean.py": "441ac002b16ea893f53150c4f3a8498e3d14382f85c163b8d90f414fd4903654",
     "search/prepare_lean_assumed.py": "6c56d697de9f45cf15856d76d24c15c8e26c78623a3e8cd6e3a2eec121a3cd4d",
     "search/run_search.py": "998cf95469ebe0c2b77495496c9214f3a515cf2f0f5d4819c1866c37d97106a1",
-    "search/run_with_lean.py": "96a3f7fa140c0ab167a15fa172986e4c9d4063341674308df86bef0892e952e4",
+    "search/run_with_lean.py": "33db3dfdea260f0601ac5139c59b433fb843b52256373f79461414c60eb84fcd",
     "search/run_word.py": "11ba8d3c8e5ff04d94220012d76129f90a17a2e975875e00fba684c20286267a",
     "search/word_spec.py": "54fa73d1629e7964ad3f47456197a78d1acf8c43daf45e38488278e5655c6628",
     "tests/regression.py": "d90a617d32db2668a1b192ee9e5eeb08479bc703fa61e9cc2d4643dbb2ae9daf",
@@ -904,20 +904,20 @@
     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
   },
   "source": {
-    "branch": "guangchenli/m5-fix-d7-2",
-    "source_sha": "756f12c4e1272e8b63b6f1fbf17d46d25620620d"
+    "branch": "guangchenli/m5-fix-d9",
+    "source_sha": "e14b6eab18e6711b1a89f5eac524601ff909bbae"
   },
   "toolchain": {
     "cadical": {
       "path": "/usr/bin/cadical",
       "version": "2.1.3"
     },
-    "foundation_built": true,
+    "foundation_built": false,
     "lean": {
       "path": "/usr/bin/lean",
       "version": "Lean (version 4.31.0, x86_64-unknown-linux-gnu, commit 68218e876d2a38b1985b8590fff244a83c321783, Release)"
     },
-    "pacsat_built": true,
+    "pacsat_built": false,
     "python": "3.14.4"
   },
   "version": 1

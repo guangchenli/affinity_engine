@@ -672,10 +672,92 @@ std::vector<Orientation> orient(const affine::Relation& rule) {
     return out;
 }
 
+namespace {
+
+// peel_miter.verify_step: an applied compressor step's arithmetic relation
+// ``sum(consumed) == sum + 2*sum(carry_terms)`` must hold over every assignment
+// of the rule's boundary leaves.  Without this check a rule supplied through
+// ``--recover`` is replayed by shape and token availability alone and an
+// incorrect receipt is silently accepted (audit H5).
+bool verify_peel_step(unsigned n, const std::vector<Pair>& gates,
+                      const std::vector<Lit>& leaves, const std::vector<long long>& consumed,
+                      long long sum, const std::vector<long long>& carries) {
+    if (leaves.empty() || leaves.size() > 7) return false;
+    std::set<Lit> unique(leaves.begin(), leaves.end());
+    if (unique.size() != leaves.size()) return false;
+    std::vector<long long> literals(consumed.begin(), consumed.end());
+    literals.push_back(sum);
+    for (long long c : carries) literals.push_back(c);
+    for (long long l : literals) {
+        const long long node = l >> 1;
+        if (node < 0 || node > static_cast<long long>(n) + static_cast<long long>(gates.size()))
+            return false;
+    }
+    const std::size_t rows = std::size_t{1} << leaves.size();
+    std::map<unsigned, std::vector<std::uint8_t>> memo;
+    memo[0] = std::vector<std::uint8_t>(rows, 0);
+    for (std::size_t j = 0; j < leaves.size(); ++j) {
+        std::vector<std::uint8_t> mask(rows);
+        for (std::size_t i = 0; i < rows; ++i)
+            mask[i] = static_cast<std::uint8_t>((i >> j) & 1u);
+        memo[static_cast<unsigned>(leaves[j] >> 1)] = std::move(mask);
+    }
+    std::set<unsigned> needed;
+    std::vector<unsigned> stack;
+    for (long long l : literals) stack.push_back(static_cast<unsigned>(l >> 1));
+    for (Lit leaf : leaves) stack.push_back(static_cast<unsigned>(leaf >> 1));
+    while (!stack.empty()) {
+        const unsigned v = stack.back();
+        stack.pop_back();
+        if (v == 0 || memo.count(v) || v <= n) continue;
+        if (!needed.insert(v).second) continue;
+        for (Lit fanin : gates[v - n - 1]) stack.push_back(fanin >> 1);
+    }
+    for (unsigned v : needed) {
+        const Pair& fanins = gates[v - n - 1];
+        auto left = memo.find(fanins[0] >> 1);
+        auto right = memo.find(fanins[1] >> 1);
+        if (left == memo.end() || right == memo.end()) return false;
+        const int left_complement = static_cast<int>(fanins[0] & 1);
+        const int right_complement = static_cast<int>(fanins[1] & 1);
+        std::vector<std::uint8_t> out(rows);
+        for (std::size_t i = 0; i < rows; ++i)
+            out[i] = static_cast<std::uint8_t>((left->second[i] ^ left_complement) &
+                                               (right->second[i] ^ right_complement));
+        memo[v] = std::move(out);
+    }
+    auto bit = [&](long long l, std::size_t i) -> int {
+        auto it = memo.find(static_cast<unsigned>(l >> 1));
+        if (it == memo.end()) return -1;
+        return static_cast<int>(it->second[i]) ^ static_cast<int>(l & 1);
+    };
+    for (std::size_t i = 0; i < rows; ++i) {
+        long long lhs = 0;
+        for (long long l : consumed) {
+            const int b = bit(l, i);
+            if (b < 0) return false;
+            lhs += b;
+        }
+        const int s = bit(sum, i);
+        if (s < 0) return false;
+        long long c = 0;
+        for (long long l : carries) {
+            const int b = bit(l, i);
+            if (b < 0) return false;
+            c += b;
+        }
+        if (lhs != s + 2 * c) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 // ---- peel --------------------------------------------------------------------
 PeelResult run_peel(Builder& b, const Json& splice, const Json* repairs, const InputSpec& s,
                     const std::string& model, long bound, const std::vector<affine::Relation>& banks,
                     long rule_budget, const std::string& rank) {
+    const std::vector<Pair> verify_gates = b.gates();
     FrontierRecords ft = frontier_tokens(b, splice, repairs, s, model, bound);
     Tokens tokens = ft.tokens;
 
@@ -780,6 +862,16 @@ PeelResult run_peel(Builder& b, const Json& splice, const Json* repairs, const I
             return a.column < bq.column;
         };
         const Cand best = *std::min_element(candidates.begin(), candidates.end(), less);
+        // The rule must be a valid local identity over its boundary leaves before
+        // it is replayed (audit H5: reject an incorrect recovered/external rule).
+        if (!verify_peel_step(b.input_count(), verify_gates,
+                              banks[static_cast<std::size_t>(best.rule)].boundary, best.ins,
+                              best.sum, best.carries)) {
+            std::ostringstream detail;
+            detail << "Compressor rule " << best.rule << " (column " << best.column
+                   << ") failed its local truth-table check";
+            throw std::runtime_error(detail.str());
+        }
         for (long long l : best.ins) tokens[{best.column, l}] -= 1;
         tokens[{best.column, best.sum}] += 1;
         if (best.column + 1 < bound)
@@ -817,6 +909,9 @@ FrontierBuild make_frontier(Builder& b, const FrontierRecords& ft, const PeelRes
                             const std::vector<Lit>& raw_outputs, const Json& model_coverage,
                             const std::string& raw_sha256, const std::string& model, bool swap,
                             const std::vector<long>& math_sign_rows, long peel_recovered_identities) {
+    if (output_index < 0 ||
+        static_cast<std::size_t>(output_index) >= raw_outputs.size())
+        throw std::runtime_error("output index is outside the AIG output list");
     Tokens before = ft.tokens;
     for (const PeelStep& step : peel.steps) {
         const long long col = step.column;

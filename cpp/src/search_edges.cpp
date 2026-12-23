@@ -21,21 +21,39 @@ bool proof_limit_exceeded(int returncode) {
     return returncode == -SIGXFSZ || returncode == 128 + SIGXFSZ;
 }
 
-// Run a shell command with a wall-clock timeout, redirecting stdout/stderr into
-// ``log``.  Returns the exit code or -1 on timeout.  fork/exec lets the child be
-// killed at expiry on the single-core host.
-int run_with_timeout(const std::string& command, int seconds, const std::filesystem::path& log) {
+// Run an argv vector with a wall-clock timeout, redirecting stdout/stderr into
+// ``log`` and (optionally) stdin from ``stdin_path``.  Returns the exit code or
+// -1 on timeout.  An argument vector -- not a shell string -- is used so solver
+// and checker paths containing spaces are passed intact (audit M7); ``bash`` is
+// still used to set ``ulimit -f`` before ``exec``-ing the real program.
+int run_argv_with_timeout(const std::vector<std::string>& argv, int seconds,
+                          const std::filesystem::path& log, const std::filesystem::path& stdin_path) {
     const int fd = ::open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) throw std::runtime_error("cannot open solver log");
+    int in_fd = -1;
+    if (!stdin_path.empty()) {
+        in_fd = ::open(stdin_path.c_str(), O_RDONLY);
+        if (in_fd < 0) { ::close(fd); throw std::runtime_error("cannot open checker input"); }
+    }
     const pid_t pid = ::fork();
-    if (pid < 0) { ::close(fd); throw std::runtime_error("fork failed"); }
+    if (pid < 0) {
+        if (in_fd >= 0) ::close(in_fd);
+        ::close(fd);
+        throw std::runtime_error("fork failed");
+    }
     if (pid == 0) {
+        if (in_fd >= 0) { ::dup2(in_fd, 0); ::close(in_fd); }
         ::dup2(fd, 1);
         ::dup2(fd, 2);
         ::close(fd);
-        ::execl("/bin/sh", "sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        std::vector<char*> cargv;
+        cargv.reserve(argv.size() + 1);
+        for (const std::string& arg : argv) cargv.push_back(const_cast<char*>(arg.c_str()));
+        cargv.push_back(nullptr);
+        ::execvp(cargv[0], cargv.data());
         ::_exit(127);
     }
+    if (in_fd >= 0) ::close(in_fd);
     ::close(fd);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     int status = 0;
@@ -53,6 +71,17 @@ int run_with_timeout(const std::string& command, int seconds, const std::filesys
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return -WTERMSIG(status);
     return -2;
+}
+
+// ``zstd -q --rm`` without a shell, so a proof path with spaces is removed intact.
+void remove_compressed(const std::filesystem::path& proof) {
+    if (!std::filesystem::exists(proof)) return;
+    const std::filesystem::path log = proof.parent_path() / "zstd.log";
+    try {
+        run_argv_with_timeout({"zstd", "-q", "--rm", proof.string()}, 60, log, {});
+    } catch (const std::exception&) {
+        std::filesystem::remove(proof);
+    }
 }
 
 Json pair_list(const std::vector<std::pair<long long, Int>>& items) {
@@ -87,15 +116,15 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
     const int wall = nconf > 0 ? std::max(seconds, cfg.hang_seconds) : seconds;
     int limit = mib;
     while (true) {
-        const std::string budget = nconf > 0 ? ("-c " + std::to_string(nconf) + " ") : "";
-        const std::string tail = cfg.no_cert
-                                     ? (budget + cnf.string())
-                                     : ("--lrat --no-binary " + budget + cnf.string() + " " +
-                                        proof.string());
-        const std::string command =
-            "ulimit -f " + std::to_string(limit * 1024) + "; exec " + cfg.solver_path + " " + tail;
+        std::vector<std::string> argv{"bash", "-c", "ulimit -f \"$1\"; shift; exec \"$@\"",
+                                      "bounded-solver", std::to_string(limit * 1024),
+                                      cfg.solver_path};
+        if (nconf > 0) { argv.push_back("-c"); argv.push_back(std::to_string(nconf)); }
+        if (!cfg.no_cert) { argv.push_back("--lrat"); argv.push_back("--no-binary"); }
+        argv.push_back(cnf.string());
+        if (!cfg.no_cert) argv.push_back(proof.string());
         int rc;
-        try { rc = run_with_timeout(command, wall, folder / "solver.log"); }
+        try { rc = run_argv_with_timeout(argv, wall, folder / "solver.log", {}); }
         catch (const std::exception&) { rc = -2; }
         if (rc == -1) { std::filesystem::remove(proof); return "timeout"; }
         if (rc == 10) { std::filesystem::remove(proof); return "counterexample_to_local_abstraction"; }
@@ -113,18 +142,18 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         // Project-owned in-process RUP screen: no Python, no external checker.
         const bool ok = emit::screen_rup_check(cnf, read_file(proof));
         if (!ok) return "rup_rejected";
-        std::system(("zstd -q --rm " + proof.string()).c_str());
+        remove_compressed(proof);
         return "rup_checked";
     }
     const int check_wall = std::max(30, seconds);
-    const std::string command = cfg.checker_path + " " + cnf.string() + " < " + proof.string() +
-                                " > " + (folder / "proof-check.log").string() + " 2>&1";
     int rc;
-    try { rc = run_with_timeout(command, check_wall, folder / "proof-check.log"); }
-    catch (const std::exception&) { rc = -2; }
+    try {
+        rc = run_argv_with_timeout({cfg.checker_path, cnf.string()}, check_wall,
+                                   folder / "proof-check.log", proof);
+    } catch (const std::exception&) { rc = -2; }
     if (rc == -1) { std::filesystem::remove(proof); return "checker_timeout"; }
     if (rc != 0) return "rup_rejected";
-    std::system(("zstd -q --rm " + proof.string()).c_str());
+    remove_compressed(proof);
     return "rup_checked";
 }
 
@@ -144,7 +173,9 @@ std::pair<long long, long long> gate_cofactors(Builder& builder, long long root,
     };
     for (unsigned node : aig::cone(gates, n, static_cast<aig::Lit>(root))) {
         if (node == cut_node) continue;
-        const Pair& fanins = gates[node - n - 1];
+        // Copy the fanins: ``builder.land`` below appends to ``gates`` and can
+        // reallocate the vector, so a reference into it would dangle (audit H2).
+        const Pair fanins = gates[node - n - 1];
         const unsigned xn = fanins[0] >> 1;
         const unsigned yn = fanins[1] >> 1;
         if (cofactors.count(xn) == 0 && cofactors.count(yn) == 0) continue;
@@ -185,7 +216,9 @@ std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
         if (size > best || (size == best && choice > cut)) { best = size; cut = choice; }
     }
     cut &= ~1ll;
-    auto [zero, one] = gate_cofactors(builder, root, static_cast<unsigned>(cut));
+    // ``gate_cofactors`` indexes by AIG node; ``cut`` is a literal (2*node), so
+    // divide by two before the call (audit H2; Python halves inside the helper).
+    auto [zero, one] = gate_cofactors(builder, root, static_cast<unsigned>(cut >> 1));
     auto cone_size = [&](long long lit) {
         return builder.gates().empty() ? std::size_t{0}
                                        : aig::cone(builder.gates(), n, static_cast<aig::Lit>(lit)).size();

@@ -454,12 +454,16 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
     solver.solver_path = in.solver.string();
     solver.checker_path = in.checker.string();
     solver.conflicts = in.conflicts;
+    solver.no_cert = in.no_cert;  // L3: refinement must inherit --no-cert
     solver.inproc_rup = in.checker.empty();
 
     std::map<std::string, Carry> parents;
+    // carry_refine.py:227 builds the parent map over ``reversed(attempts)``, so
+    // the *first* successful screened edge for a target wins.  Forward
+    // assignment would let a later duplicate overwrite it (audit M6).
     for (const Json& record : supported.at("attempts").as_array())
         if (record.at("status").as_string() == "screened")
-            parents[state_of(record.at("target")).key()] = state_of(record.at("base"));
+            parents.emplace(state_of(record.at("target")).key(), state_of(record.at("base")));
     std::set<std::string> closed;
     std::map<std::string, Carry> closed_carries;
     for (const Json& record : supported.at("verified_up_to_screen_only").as_array()) {
@@ -506,14 +510,22 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
             work.push_back({dest, state, chain});
         }
     }
-    std::sort(work.begin(), work.end(), [&](const Work& a, const Work& b) {
+    // carry_refine.py:243 sorts by (cut<threshold, span(+chain penalty),
+    // chain length, dst.cut, src.terms).  The final ``src.terms`` tie-break and
+    // stable ordering matter under a finite budget (audit M6).
+    auto terms_less = [](const Row& a, const Row& b) {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+    };
+    std::stable_sort(work.begin(), work.end(), [&](const Work& a, const Work& b) {
         auto key = [&](const Work& w) {
             return std::make_tuple(w.dst.cut < 7 * width / 8,
                                    w.dst.cut - w.src.cut +
                                        (in.prefer_short_chain ? 14 * static_cast<int>(w.chain.size()) : 0),
                                    static_cast<int>(w.chain.size()), w.dst.cut);
         };
-        return key(a) < key(b);
+        const auto ka = key(a), kb = key(b);
+        if (ka != kb) return ka < kb;
+        return terms_less(a.src.terms, b.src.terms);
     });
 
     const std::size_t limit = work.size() < static_cast<std::size_t>(in.attempts)

@@ -33,13 +33,17 @@ std::vector<Carry> merge_receipts(const std::filesystem::path& edges,
                                   const std::filesystem::path& endpoint) {
     Json direct = parse_json(read_file(edges / "index.json"), true);
     Json joined = parse_json(read_file(tail / "index.json"), true);
-    std::map<std::string, Json> states;
+    // Preserve insertion order (Python's dict): direct states, then any new
+    // tail states, then endpoint destinations (carry_recovery.py:18-30).
+    std::vector<std::pair<std::string, Json>> states;
+    std::set<std::string> seen_states;
+    auto add_state = [&](const std::string& key, const Json& record) {
+        if (seen_states.insert(key).second) states.emplace_back(key, record);
+    };
     for (const Json& record : direct.at("verified_up_to_screen_only").as_array())
-        states.emplace(state_of(record).key(), record);
-    for (const Json& record : joined.at("verified_up_to_screen_only").as_array()) {
-        const std::string key = state_of(record).key();
-        if (!states.count(key)) states[key] = record;
-    }
+        add_state(state_of(record).key(), record);
+    for (const Json& record : joined.at("verified_up_to_screen_only").as_array())
+        add_state(state_of(record).key(), record);
     std::vector<Json> bridges = joined.at("refinements_and_tail_edges").as_array();
     std::set<std::string> recorded;
     for (const Json& record : bridges)
@@ -52,12 +56,12 @@ std::vector<Carry> merge_receipts(const std::filesystem::path& edges,
             if (recorded.count(receipt.at("path").as_string())) continue;
             const Carry dest = state_of(receipt.at("dst"));
             const std::string key = dest.key();
-            if (!states.count(key)) {
+            if (!seen_states.count(key)) {
                 const Json& dst = receipt.at("dst");
                 std::vector<std::pair<std::string, Json>> members;
                 for (const auto& [k, v] : dst.members()) members.emplace_back(k, v);
                 members.emplace_back("path", Json::string((endpoint / receipt.at("path").as_string()).string()));
-                states.emplace(key, Json::object(std::move(members)));
+                add_state(key, Json::object(std::move(members)));
             }
             bridges.push_back(receipt);
         }
@@ -76,7 +80,12 @@ std::vector<Carry> merge_receipts(const std::filesystem::path& edges,
     save_json(edges / "index.json", Json::object(std::move(direct_doc)));
     std::vector<std::pair<std::string, Json>> joined_doc;
     for (const auto& [k, v] : joined.members())
-        if (k != "verified_up_to_screen_only") joined_doc.emplace_back(k, v);
+        if (k != "verified_up_to_screen_only" && k != "refinements_and_tail_edges")
+            joined_doc.emplace_back(k, v);
+    // Audit H3: the appended endpoint bridges must be written back with the tail
+    // index.  The previous writeback replaced only the state array, silently
+    // dropping ``refinements_and_tail_edges`` that ``receipt_route`` reads.
+    joined_doc.emplace_back("refinements_and_tail_edges", Json::array(bridges));
     joined_doc.emplace_back("verified_up_to_screen_only", Json::array(checked));
     save_json(tail / "index.json", Json::object(std::move(joined_doc)));
     return carries;

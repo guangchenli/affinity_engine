@@ -59,7 +59,15 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     const fs::path out = in.out;
     fs::create_directories(out);
 
-    const auto raw = aig::Aig::parse(read_file(in.raw_aig));
+    const std::string raw_bytes = read_file(in.raw_aig);
+    // The roster must name the same raw AIG as the frontier and the graph
+    // (carry_edges.py:513-518); the ordinary carry path previously skipped this
+    // so a stale or mixed roster could be searched (audit M4).
+    if (const Json* roster_sha = roster.find("input_sha256"); !roster_sha || roster_sha->is_null() ||
+        roster_sha->as_string() != sha256_hex(raw_bytes))
+        throw WorkspaceError("the roster does not match the raw AIG");
+
+    const auto raw = aig::Aig::parse(raw_bytes);
     const auto augmented = aig::Aig::parse(read_file(in.frontier / "augmented.aig"));
     if (raw.input_count != augmented.input_count || augmented.ands.size() < raw.ands.size() ||
         !std::equal(raw.ands.begin(), raw.ands.end(), augmented.ands.begin())) {
@@ -77,11 +85,19 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     solver.inproc_rup = in.checker_path.empty();
 
     std::vector<Carry> candidates;
-    for (const Json& record : roster.at("exact").as_array())
-        candidates.push_back(Carry::from_record(record));
-    for (const Json& record : roster.at("interval").as_array())
-        candidates.push_back(Carry::from_record(record));
-    std::sort(candidates.begin(), candidates.end(), [](const Carry& a, const Carry& b) {
+    {
+        // carry_edges.py:541 builds a *set* of decoded carries before sorting, so
+        // a record repeated across exact/interval is searched once.  Searching a
+        // duplicate twice changed the edge folder numbering (audit L2).
+        std::set<std::string> seen;
+        auto add = [&](const Json& record) {
+            Carry carry = Carry::from_record(record);
+            if (seen.insert(carry.key()).second) candidates.push_back(std::move(carry));
+        };
+        for (const Json& record : roster.at("exact").as_array()) add(record);
+        for (const Json& record : roster.at("interval").as_array()) add(record);
+    }
+    std::stable_sort(candidates.begin(), candidates.end(), [](const Carry& a, const Carry& b) {
         if (a.cut != b.cut) return a.cut < b.cut;
         if (a.width != b.width) return a.width < b.width;
         if (a.offset != b.offset) return a.offset < b.offset;
@@ -92,6 +108,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     const Carry start;
     std::map<std::string, std::optional<std::string>> latest;
     latest.emplace(carry_key(start), std::nullopt);
+    // Provenance (audit A): every certified state records the screened state it
+    // was reached from, so a terminal candidate can be traced back to the zero
+    // state along recorded screenings.  A state whose width was read from a
+    // default rather than its record keys differently and is not reachable.
+    std::map<std::string, std::string> provenance;
+    provenance.emplace(carry_key(start), std::string());
     std::vector<Json> attempts;
     std::set<std::string> attempted;
 
@@ -123,8 +145,10 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             in.exclude_cuts.end())
             continue;
         // A recognized carry group makes a window up to MAX_GROUP_WINDOW
-        // eligible; a relaxed (wider) unit interval widens the plain window.
-        const bool relaxed = relaxed_keys.count(carry_key(target)) > 0;
+        // eligible; a relaxed (wider) unit interval widens the plain window only
+        // when ``--allow-relaxed-window`` is set (carry_edges.py:543-560,
+        // audit M5: the flag previously did not gate this at all).
+        const bool relaxed = in.allow_relaxed_window && relaxed_keys.count(carry_key(target)) > 0;
         const int window = relaxed ? std::max(in.max_window, search::MAX_REFINEMENT_WINDOW)
                                    : in.max_window;
         struct Opt {
@@ -189,6 +213,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 if (edge.accepted && !latest.count(carry_key(target))) {
                     latest.emplace(carry_key(target), name);
                     carry_records.emplace(carry_key(target), target.to_json());
+                    provenance[carry_key(target)] = carry_key(lo.state);
                     break;
                 }
             }
@@ -238,6 +263,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         ref.attempts = in.refine_attempts;
         ref.samples = in.refine_samples;
         ref.conflicts = in.conflicts;
+        ref.no_cert = in.no_cert;
         ref.prefer_short_chain = in.prefer_short_chain;
         search::run_endpoint_refinement(ref);
         if (fs::exists(out / "endpoint" / "index.json")) {
@@ -256,6 +282,11 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                         "path", Json::string("endpoint/" + record.at("path").as_string()));
                     endpoint_verified.push_back(Json::object(std::move(with_path)));
                     endpoint_carries.push_back(carry);
+                    // The bridge (src interval -> dst exact) joins the provenance
+                    // chain so a refined terminal state remains traceable to zero.
+                    if (record.find("src") && !record.at("src").is_null())
+                        provenance.emplace(carry.key(),
+                                           search::Carry::from_record(record.at("src")).key());
                 }
             }
         }
@@ -284,9 +315,27 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     // Terminal check.
     const int product_bit = static_cast<int>(summary.at("product_bit").as_int().get_si());
     const int output_index = static_cast<int>(summary.at("output_index").as_int().get_si());
+    if (output_index < 0 || static_cast<std::size_t>(output_index) >= raw.outputs.size())
+        throw WorkspaceError("output index is outside the AIG output list");
     std::vector<Carry> states;
-    for (const auto& [key2, path] : latest) states.push_back(Carry::from_record(carry_records[key2]));
-    for (const Carry& carry : endpoint_carries) states.push_back(carry);
+    auto reachable = [&](const std::string& key) {
+        std::set<std::string> seen;
+        std::string cur = key;
+        while (true) {
+            if (!seen.insert(cur).second) return false;  // cycle: not traceable
+            auto it = provenance.find(cur);
+            if (it == provenance.end()) return false;     // no recorded parent
+            if (it->second.empty()) return true;          // reached the zero state
+            cur = it->second;
+        }
+    };
+    for (const auto& [key2, path] : latest) {
+        const Carry state = Carry::from_record(carry_records[key2]);
+        if (!reachable(state.key())) continue;
+        states.push_back(state);
+    }
+    for (const Carry& carry : endpoint_carries)
+        if (reachable(carry.key())) states.push_back(carry);
     const auto selection = search::select_terminal(Carry{product_bit, 0, 0, {}}, states, 13);
     const fs::path terminal = out / "terminal";
     fs::create_directories(terminal);
