@@ -7,7 +7,9 @@
 #include "affinity_engine/detail/spec.hpp"
 #include "affinity_engine/detail/workspace.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +36,71 @@ std::string spec_digest(const std::string& spec_json, int& spec_version) {
 
 Error request_error(const std::string& reason, const std::string& diagnostic = {}) {
     return Error{Stage::Request, reason, {}, diagnostic};
+}
+
+// The base single-bit InputSpec a request normalises to: a WordSpec/AssumedSpec
+// wraps one (M5 word/assumed), otherwise the request is already an InputSpec.
+detail::spec::InputSpec base_input_spec(const std::string& spec_json) {
+    using detail::Json;
+    const Json obj = detail::parse_json(spec_json);
+    if (obj.has("word_version")) return detail::spec::load_word_spec(spec_json).base;
+    if (obj.has("picks")) return detail::spec::load_assumed_spec(spec_json).base;
+    return detail::spec::load_input_spec(spec_json);
+}
+
+// Cross-check the request identity against the *prepared* frontier bundle and
+// candidate roster before any search runs.  Without this the public Engine could
+// search a request's AIG/specification while submitting another specification's
+// prepared frontier and record the success under the request (audit R1).  The
+// prepared inputs must name the same raw AIG, the same base InputSpec and the
+// same candidate raw digest as the request.
+std::optional<Error> check_request_inputs(const std::filesystem::path& inputs,
+                                          const std::string& raw_sha,
+                                          const detail::spec::InputSpec& base_spec) {
+    using detail::Json;
+    const std::string base_sha = base_spec.spec_sha256();
+    try {
+        const Json roster = detail::parse_json(
+            detail::read_file(inputs / "candidates" / "candidate-roster.json"), true);
+        if (const Json* sha = roster.find("input_sha256");
+            sha && !sha->is_null() && sha->as_string() != raw_sha)
+            return Error{Stage::Search, "the candidate roster is for a different AIG",
+                         {inputs / "candidates"}, {}};
+    } catch (const std::exception& error) {
+        return Error{Stage::Search, "cannot read the candidate roster", {inputs / "candidates"},
+                     error.what()};
+    }
+    try {
+        const Json summary =
+            detail::parse_json(detail::read_file(inputs / "frontier" / "summary.json"), true);
+        for (const char* key : {"raw_sha256", "original_sha256"})
+            if (const Json* sha = summary.find(key); sha && !sha->is_null() &&
+                                                     sha->as_string() != raw_sha)
+                return Error{Stage::Search, "the prepared frontier is for a different AIG",
+                             {inputs / "frontier"}, {}};
+        if (const Json* sha = summary.find("spec_sha256");
+            sha && !sha->is_null() && sha->as_string() != base_sha)
+            return Error{Stage::Search, "the prepared frontier is for a different specification",
+                         {inputs / "frontier"}, {}};
+    } catch (const std::exception& error) {
+        return Error{Stage::Search, "cannot read the prepared frontier", {inputs / "frontier"},
+                     error.what()};
+    }
+    // The frontier's own input-spec.json must be exactly the request's base spec,
+    // so a matching summary digest cannot mask an inconsistent frontier bundle.
+    if (std::filesystem::is_regular_file(inputs / "frontier" / "input-spec.json")) {
+        try {
+            const auto frontier_spec = detail::spec::load_input_spec(
+                detail::read_file(inputs / "frontier" / "input-spec.json"));
+            if (frontier_spec.canonical_json() != base_spec.canonical_json())
+                return Error{Stage::Search, "the prepared frontier spec does not match the request",
+                             {inputs / "frontier"}, {}};
+        } catch (const std::exception& error) {
+            return Error{Stage::Search, "cannot read the prepared frontier spec",
+                         {inputs / "frontier"}, error.what()};
+        }
+    }
+    return std::nullopt;
 }
 
 detail::StageManifest make_manifest(const std::string& stage, const std::string& raw,
@@ -111,6 +178,17 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
     if (!std::filesystem::is_regular_file(inputs / "candidates" / "candidate-roster.json"))
         return Error{Stage::Search, "candidate roster missing", {inputs / "candidates"}, {}};
 
+    // The prepared frontier and roster must belong to *this* request before the
+    // search runs (audit R1); otherwise a successful search for one
+    // specification could be committed under another.
+    try {
+        if (auto mismatch = check_request_inputs(inputs, result.raw_sha256,
+                                                 base_input_spec(request.spec_json)))
+            return *mismatch;
+    } catch (const std::exception& error) {
+        return request_error("malformed specification", error.what());
+    }
+
     std::optional<detail::RunSession> session;
     try {
         session.emplace(open_session(config.workspace));
@@ -134,6 +212,11 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
         in.checker_path = config.checker_path.string();
         in.seconds = static_cast<int>(config.budget.solver_seconds ? *config.budget.solver_seconds : 16);
         in.conflicts = static_cast<long long>(config.budget.conflicts);
+        // The caller's recovery-rounds budget is honoured by the search (audit
+        // R6): without this the library silently ran the driver default of four
+        // rounds even when the caller asked for none.
+        in.recovery_rounds = static_cast<int>(std::min<unsigned>(
+            config.budget.recovery_rounds, static_cast<unsigned>(std::numeric_limits<int>::max())));
         detail::run::CarrySearchOutcome outcome = detail::run::run_carry_search(in, control);
 
         if (outcome.cancelled) {

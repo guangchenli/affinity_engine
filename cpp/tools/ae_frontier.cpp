@@ -104,7 +104,12 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--solver") args.solver = next();
         else if (flag == "--checker") args.checker = next();
         else if (flag == "--conflicts") args.conflicts = parse_ll(flag, next());
-        else if (flag == "--seconds") args.seconds = static_cast<int>(parse_ll(flag, next()));
+        else if (flag == "--seconds") {
+            const long long seconds = parse_ll(flag, next());
+            if (seconds < 0 || seconds > std::numeric_limits<int>::max())
+                usage("integer out of range for --seconds");
+            args.seconds = static_cast<int>(seconds);
+        }
         else if (flag == "--out") args.out = next();
         else if (flag == "--a-width") args.a_width = parse_ll(flag, next());
         else if (flag == "--b-width") args.b_width = parse_ll(flag, next());
@@ -130,6 +135,10 @@ Args parse_args(int argc, char** argv) {
                                              "reuse", "half-first"};
     if (!models.count(args.model)) usage("unknown --model " + args.model);
     if (!ranks.count(args.rank)) usage("unknown --rank " + args.rank);
+    // run_search.py rejects a negative conflict budget; the front end previously
+    // accepted ``--conflicts -1`` and then silently fell back to the environment
+    // (audit R5).
+    if (args.conflicts < 0) usage("--conflicts must be nonnegative");
     return args;
 }
 
@@ -293,15 +302,10 @@ int main(int argc, char** argv) {
         // full/half-adder identities (verified by the shared truth-table check)
         // and re-peel (run_raw_frontier.py:205-215).  Only runs when the peel is
         // weak and no explicit ``--recover`` bank was supplied.
+        std::vector<aff::Relation> recovered_rules;
         if (model == "simple" && args.recover.empty() && fr::peel_is_weak(peel)) {
-            const auto recovered_rules = fr::recover_compressors(spec, n, raw.ands, 6);
+            recovered_rules = fr::recover_compressors(spec, n, raw.ands, 6);
             if (!recovered_rules.empty()) {
-                // Persist the recovered peel rule bank exactly as
-                // run_raw_frontier.py:206-215 writes affine-recover.jsonl, so the
-                // trace's ``source_rule`` indices and the recovered identities are
-                // reproducible from the evidence (audit N10).
-                ae::write_file(std::filesystem::path(args.out) / "affine-recover.jsonl",
-                               fr::affine_jsonl(recovered_rules));
                 banks.insert(banks.end(), recovered_rules.begin(), recovered_rules.end());
                 recovered_count += static_cast<long>(recovered_rules.size());
                 peel = fr::run_peel(b, splice, repairs_ptr, spec, model, width, banks, args.rule_budget,
@@ -346,6 +350,11 @@ int main(int argc, char** argv) {
         ae::write_file(out / "affine.jsonl", fr::affine_jsonl(affine));
         ae::write_file(out / "affine-four.jsonl", fr::affine_jsonl(affine_four));
         ae::write_file(out / "affine-repair.jsonl", fr::affine_jsonl(affine_repair));
+        // Publish the recovered peel bank on every run (empty when nothing was
+        // recovered).  Writing it only when recovery fires left a reused output
+        // directory holding the *previous* run's bank (audit R9): persist the
+        // whole file set so a reused ``--out`` can never present stale evidence.
+        ae::write_file(out / "affine-recover.jsonl", fr::affine_jsonl(recovered_rules));
         const ae::Json rows_json = fr::arithmetic_rows(
             build.augmented_gates, n, spec, swap, [&] {
                 std::vector<long> rows;

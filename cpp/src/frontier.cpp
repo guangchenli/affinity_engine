@@ -32,26 +32,11 @@ long stride_of(const std::string& model) {
     return 1;  // radix2, simple
 }
 
-// solver_budget.resolve_conflicts: a positive ``--conflicts`` cap, otherwise the
-// environment's AFFINITY_ENGINE_CONFLICTS (0 => use the time budget, not a fixed
-// 5e6 cap).  The previous fallback silently replaced ``--conflicts 0`` with a
-// deterministic cap (audit N7).
-long long resolve_conflicts(long long value) {
-    if (value > 0) return value;
-    const char* env = std::getenv("AFFINITY_ENGINE_CONFLICTS");
-    if (!env || !*env) return 0;
-    std::size_t pos = 0;
-    long long n = 0;
-    try {
-        n = std::stoll(env, &pos);
-    } catch (const std::exception&) {
-        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
-    }
-    if (pos != std::strlen(env))
-        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
-    if (n < 0) throw std::runtime_error("conflict budget must be nonnegative");
-    return n;
-}
+// solver_budget.resolve_conflicts is shared with the carry-edge driver
+// (search::resolve_conflicts): a positive ``--conflicts`` cap, otherwise the
+// environment's AFFINITY_ENGINE_CONFLICTS (0 => use the time budget, not a
+// fixed 5e6 cap).  The previous fallback silently replaced ``--conflicts 0``
+// with a deterministic cap (audit N7; unified in R5).
 
 // The positive variables set by the last CaDiCaL query (its ``v`` model lines);
 // ``aig::dimacs`` maps AIG node ``v`` to variable ``v+1``.
@@ -1204,7 +1189,7 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
     solver.solver_path = solver_path;
     solver.checker_path = checker_path;
     solver.inproc_rup = checker_path.empty();
-    solver.conflicts = resolve_conflicts(conflicts);
+    solver.conflicts = search::resolve_conflicts(conflicts);
 
     // One row's screened group: (slot, repaired literal, reference literal).
     struct GroupEntry {
@@ -1754,7 +1739,7 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
     solver.solver_path = solver_path;
     solver.checker_path = checker_path;
     solver.inproc_rup = checker_path.empty();
-    solver.conflicts = resolve_conflicts(conflicts);
+    solver.conflicts = search::resolve_conflicts(conflicts);
 
     auto sort_work = [](std::vector<std::pair<Key, std::vector<Entry>>>& w) {
         std::stable_sort(w.begin(), w.end(), [](const auto& a, const auto& c) {

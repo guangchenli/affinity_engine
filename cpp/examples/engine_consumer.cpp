@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
         else if (flag == "--module-prefix") config.module_prefix = next();
         else if (flag == "--seconds") config.budget.solver_seconds = std::stod(next());
         else if (flag == "--wall-seconds") config.budget.wall_seconds = std::stod(next());
+        else if (flag == "--recovery-rounds") config.budget.recovery_rounds = std::stoul(next());
         else if (flag == "--evidence") evidence = next();
         else if (flag == "--no-cert") config.cert_mode = CertMode::None;
         else { std::cerr << "unknown argument " << flag << "\n"; return 2; }
