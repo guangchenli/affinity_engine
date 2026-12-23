@@ -51,14 +51,15 @@ int poll(const RunControl& control) {
     return 0;
 }
 
-// ``candidate not in roster['interval']`` (carry_recovery.relax_exact_candidates /
-// find_bracket append): compare cut, offset and the positional term list.
+// ``candidate (not) in roster['interval']`` (carry_recovery.relax_exact_candidates
+// / find_bracket append): Python compares the *whole* record, so a relaxed unit
+// interval that shares cut/offset/terms with a plain interval is a distinct entry
+// (audit N3).  Comparing only cut/offset/terms dropped the ``relaxed_from_exact``
+// qualification and the relaxed edge was never searched.
 bool interval_contains(const std::vector<Json>& interval, const Json& candidate) {
-    for (const Json& record : interval) {
-        if (record.at("cut").as_int() != candidate.at("cut").as_int()) continue;
-        if (record.at("offset").as_int() != candidate.at("offset").as_int()) continue;
-        if (record.at("terms").canonical_dump() == candidate.at("terms").canonical_dump()) return true;
-    }
+    const std::string want = candidate.canonical_dump();
+    for (const Json& record : interval)
+        if (record.canonical_dump() == want) return true;
     return false;
 }
 
@@ -69,7 +70,33 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     const Json summary = parse_json(read_file(in.frontier / "summary.json"), true);
     const Json identity = identity_of(summary);
     const fs::path out = in.out;
+    // Python's run_search requires a fresh output directory (run_search.py:87,
+    // ``exist_ok=False``); carry_recovery only extends the *current* run's
+    // evidence.  A reused directory would let a previous run's bridge/terminal
+    // close a different specification (audit N1).  The Engine always hands a
+    // fresh stage temp dir, so this rejects a reused CLI output directory only.
+    if (fs::exists(out / "edges" / "index.json") || fs::exists(out / "tail" / "index.json") ||
+        fs::exists(out / "endpoint" / "index.json") || fs::exists(out / "terminal" / "result.json"))
+        throw WorkspaceError(
+            "the output directory already contains a search result; refusing to reuse it "
+            "(run_search.py requires a fresh directory)");
     fs::create_directories(out);
+
+    // Any evidence read back from disk (tail/endpoint indices) must belong to
+    // this run's raw/spec identity, so a stale bridge from another run can never
+    // be merged into the current terminal (audit N1).
+    auto check_evidence_identity = [&](const fs::path& path) {
+        if (!fs::exists(path)) return;
+        const Json doc = parse_json(read_file(path), true);
+        for (const char* key : {"raw_sha256", "spec_sha256", "spec_version"}) {
+            const Json* want = identity.find(key);
+            if (!want || want->is_null()) continue;
+            const Json* have = doc.find(key);
+            if (!have || have->is_null() || have->canonical_dump() != want->canonical_dump())
+                throw WorkspaceError(std::string("stale evidence (") + key +
+                                     ") does not match the current frontier");
+        }
+    };
 
     const std::string raw_bytes = read_file(in.raw_aig);
     const std::string raw_sha = sha256_hex(raw_bytes);
@@ -593,7 +620,20 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 parse_json(read_file(endpoint_dir / "index.json"), true).at("attempts").as_array().size());
         };
 
-        std::vector<Carry> states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+        // Merge the on-disk evidence, first checking that it belongs to this
+        // run's raw/spec identity (audit N1).
+        auto merge_states = [&]() {
+            check_evidence_identity(tail_dir / "index.json");
+            check_evidence_identity(endpoint_dir / "index.json");
+            return search::merge_receipts(edges, tail_dir, endpoint_dir);
+        };
+        // Propagate a run_edges/refine/poll abort code so a cancellation or a
+        // deadline during recovery is not reported as a plain unclosed run
+        // (audit N6).
+        auto note = [&](int rc) { if (rc != 0) abort_code = rc; return rc != 0; };
+        auto poll_abort = [&]() { const int p = poll(control); if (p != 0) abort_code = p; return p != 0; };
+
+        std::vector<Carry> states = merge_states();
         terminal_inputs = exact_window(states);
 
         auto abort_now = [&]() -> bool {
@@ -608,15 +648,19 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             const long long previous_attempts = refinement_count();
 
             // extend + refine
-            if (run_edges(roster, true, true) != 0) break;
-            states = search::merge_receipts(edges, tail_dir, endpoint_dir);
-            if (in.refine_attempts > 0) run_refine(expanded, edges / "index.json", true, true);
-            states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+            if (note(run_edges(roster, true, true))) break;
+            states = merge_states();
+            if (in.refine_attempts > 0) {
+                if (poll_abort()) break;
+                run_refine(expanded, edges / "index.json", true, true);
+                if (poll_abort()) break;
+            }
+            states = merge_states();
 
             if (keys_of(states) != before) {
                 // new states: propagate
-                if (run_edges(roster, true, true) != 0) break;
-                states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+                if (note(run_edges(roster, true, true))) break;
+                states = merge_states();
             } else {
                 // no progress: relax the deepest exact candidate into a unit interval
                 std::vector<Json> relaxed =
@@ -635,15 +679,16 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     members.emplace_back("interval", Json::array(std::move(interval)));
                     roster = Json::object(std::move(members));
                     search::save_json(expanded, roster);
-                    if (run_edges(roster, true, true) != 0) break;
-                    states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+                    if (note(run_edges(roster, true, true))) break;
+                    states = merge_states();
                     if (in.refine_attempts > 0)
                         run_refine(expanded, edges / "index.json", true, true);
-                    states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+                    states = merge_states();
                 }
             }
 
             if (keys_of(states) == before) {
+                if (poll_abort()) break;
                 std::vector<int> cuts = search::probe_cuts(states, product_bit, probed);
                 if (cuts.empty()) {
                     // An interval at the output can exhaust the column probes
@@ -658,10 +703,16 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 bc.budget = candidates::Budget{};
                 std::vector<candidates::BracketRecord> records;
                 try {
+                    // find_bracket wants the frontier *directory* and appends
+                    // ``weighted-frontiers.json`` itself; passing the file made
+                    // every recovery fit read a bogus path and be dropped (N2).
                     records = candidates::find_bracket(in.raw_aig,
                                                        in.frontier / "augmented.aig",
-                                                       in.frontier / "weighted-frontiers.json", bc);
-                } catch (const std::exception&) {
+                                                       in.frontier, bc);
+                } catch (const std::exception& error) {
+                    // Report a fit failure explicitly; an empty ``records`` from a
+                    // successful call means "no bracket", not "fit failed" (N2).
+                    std::cerr << "recovery find_bracket failed: " << error.what() << '\n';
                     records.clear();
                 }
                 std::vector<Json> interval = roster.at("interval").as_array();
@@ -687,12 +738,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     roster = Json::object(std::move(members));
                     search::save_json(expanded, roster);
                 }
-                if (run_edges(roster, true, true) != 0) break;
-                states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+                if (note(run_edges(roster, true, true))) break;
+                states = merge_states();
                 if (in.refine_attempts > 0) run_refine(expanded, edges / "index.json", true, true);
-                states = search::merge_receipts(edges, tail_dir, endpoint_dir);
-                if (run_edges(roster, true, true) != 0) break;
-                states = search::merge_receipts(edges, tail_dir, endpoint_dir);
+                states = merge_states();
+                if (note(run_edges(roster, true, true))) break;
+                states = merge_states();
             }
 
             std::set<std::string> new_inputs = exact_window(states);

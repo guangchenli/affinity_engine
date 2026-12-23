@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,23 @@ struct Args {
     std::exit(2);
 }
 
+// Reject a non-integer or trailing-garbage value instead of silently reading a
+// prefix (``-1`` was skipped, ``1junk`` became 1); run_search.py:76,83-84 rejects
+// the same inputs (audit N7/N8).
+int parse_int(const std::string& flag, const std::string& text) {
+    std::size_t pos = 0;
+    long long value = 0;
+    try {
+        value = std::stoll(text, &pos);
+    } catch (const std::exception&) {
+        usage("invalid integer for " + flag + ": " + text);
+    }
+    if (pos != text.size()) usage("invalid integer for " + flag + ": " + text);
+    if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
+        usage("integer out of range for " + flag);
+    return static_cast<int>(value);
+}
+
 Args parse_args(int argc, char** argv) {
     Args args;
     std::vector<std::string> positional;
@@ -64,23 +82,23 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--out") args.out = next();
         else if (flag == "--solver") args.solver = next();
         else if (flag == "--checker") args.checker = next();
-        else if (flag == "--seconds") args.seconds = std::stoi(next());
-        else if (flag == "--conflicts") args.conflicts = std::stoll(next());
-        else if (flag == "--max-window") args.max_window = std::stoi(next());
-        else if (flag == "--beam") args.beam = std::stoi(next());
-        else if (flag == "--jobs") args.jobs = std::stoi(next());
+        else if (flag == "--seconds") args.seconds = parse_int(flag, next());
+        else if (flag == "--conflicts") args.conflicts = parse_int(flag, next());
+        else if (flag == "--max-window") args.max_window = parse_int(flag, next());
+        else if (flag == "--beam") args.beam = parse_int(flag, next());
+        else if (flag == "--jobs") args.jobs = parse_int(flag, next());
         else if (flag == "--allow-relaxed-window") args.allow_relaxed_window = true;
         else if (flag == "--refine") args.refine = true;
-        else if (flag == "--refine-attempts") args.refine_attempts = std::stoi(next());
-        else if (flag == "--refine-samples") args.refine_samples = std::stoi(next());
+        else if (flag == "--refine-attempts") args.refine_attempts = parse_int(flag, next());
+        else if (flag == "--refine-samples") args.refine_samples = parse_int(flag, next());
         else if (flag == "--prefer-short-chain") args.prefer_short_chain = true;
-        else if (flag == "--recovery-rounds") args.recovery_rounds = std::stoi(next());
+        else if (flag == "--recovery-rounds") args.recovery_rounds = parse_int(flag, next());
         else if (flag == "--exclude-cut") {
             const std::string first = next();
             if (first.starts_with("--")) usage("missing value for --exclude-cut");
-            args.exclude_cuts.push_back(std::stoi(first));
+            args.exclude_cuts.push_back(parse_int(flag, first));
             while (i + 1 < argc && !std::string(argv[i + 1]).starts_with("--"))
-                args.exclude_cuts.push_back(std::stoi(argv[++i]));
+                args.exclude_cuts.push_back(parse_int(flag, argv[++i]));
         } else if (flag == "--no-cert") args.no_cert = true;
         else if (flag.starts_with("--")) usage("unknown flag " + flag);
         else positional.push_back(flag);
@@ -89,6 +107,9 @@ Args parse_args(int argc, char** argv) {
     args.raw = positional[0];
     if (args.frontier.empty() || args.roster.empty() || args.out.empty() || args.solver.empty())
         usage("--frontier, --roster, --out and --solver are required");
+    // run_search.py:83-84 rejects a negative recovery-rounds / conflicts budget.
+    if (args.recovery_rounds < 0) usage("--recovery-rounds must be nonnegative");
+    if (args.conflicts < 0) usage("--conflicts must be nonnegative");
     return args;
 }
 

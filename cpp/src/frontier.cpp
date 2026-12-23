@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -28,6 +30,51 @@ long stride_of(const std::string& model) {
     if (model == "radix8") return 3;
     if (model == "radix4") return 2;
     return 1;  // radix2, simple
+}
+
+// solver_budget.resolve_conflicts: a positive ``--conflicts`` cap, otherwise the
+// environment's AFFINITY_ENGINE_CONFLICTS (0 => use the time budget, not a fixed
+// 5e6 cap).  The previous fallback silently replaced ``--conflicts 0`` with a
+// deterministic cap (audit N7).
+long long resolve_conflicts(long long value) {
+    if (value > 0) return value;
+    const char* env = std::getenv("AFFINITY_ENGINE_CONFLICTS");
+    if (!env || !*env) return 0;
+    std::size_t pos = 0;
+    long long n = 0;
+    try {
+        n = std::stoll(env, &pos);
+    } catch (const std::exception&) {
+        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+    }
+    if (pos != std::strlen(env))
+        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+    if (n < 0) throw std::runtime_error("conflict budget must be nonnegative");
+    return n;
+}
+
+// The positive variables set by the last CaDiCaL query (its ``v`` model lines);
+// ``aig::dimacs`` maps AIG node ``v`` to variable ``v+1``.
+std::set<long long> solver_model_vars(const std::filesystem::path& log_path) {
+    std::set<long long> model;
+    if (!std::filesystem::exists(log_path)) return model;
+    std::istringstream stream(read_file(log_path));
+    std::string line;
+    while (std::getline(stream, line)) {
+        if (line.size() < 2 || line[0] != 'v' || line[1] != ' ') continue;
+        std::istringstream values(line.substr(2));
+        long long value = 0;
+        while (values >> value) {
+            if (value > 0) model.insert(value);
+            else if (value < 0) model.erase(-value);
+        }
+    }
+    return model;
+}
+
+// The value of AIG literal ``l`` under a model: node bit XOR the inversion bit.
+bool model_literal_value(const std::set<long long>& model, long long l) {
+    return (model.count((l >> 1) + 1) > 0) != ((l & 1) != 0);
 }
 
 Json intj(long long value) { return Json::integer(value); }
@@ -949,15 +996,26 @@ std::vector<affine::Relation> recover_compressors(const InputSpec& s, unsigned n
         canon[{std::max(ga, gb), std::min(ga, gb)}] =
             2 * (static_cast<long long>(n) + static_cast<long long>(idx) + 1);
     }
-    std::map<int, std::vector<long long>> products;
+    // Insertion-ordered like Python's ``defaultdict`` (a plain ``std::map``
+    // sorted the columns, so the recovered rules -- and every later
+    // ``source_rule`` index -- disagreed with recover_compressors.py:48-60,93-120;
+    // audit N10).
+    std::vector<std::pair<int, std::vector<long long>>> products;
+    std::map<int, std::size_t> product_index;
     for (unsigned j = 0; j < s.a.width; ++j) {
         const long long a = static_cast<long long>(s.a.bits[j].literal());
         for (unsigned k = 0; k < s.b.width; ++k) {
             const long long b = static_cast<long long>(s.b.bits[k].literal());
             if (a <= 1 || b <= 1) continue;
             auto it = canon.find({std::max(a, b), std::min(a, b)});
-            if (it != canon.end())
-                products[static_cast<int>(j) + static_cast<int>(k)].push_back(it->second);
+            if (it == canon.end()) continue;
+            const int column = static_cast<int>(j) + static_cast<int>(k);
+            auto idx = product_index.find(column);
+            if (idx == product_index.end()) {
+                product_index.emplace(column, products.size());
+                products.emplace_back(column, std::vector<long long>{});
+            }
+            products[product_index[column]].second.push_back(it->second);
         }
     }
     if (products.empty()) return rules;
@@ -1121,7 +1179,12 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
     pack_samples(s, n, 0x2373eb92ULL, 640, 640, vectors);
     const mpz_class mask = (mpz_class(1) << 1280) - 1;
     const std::vector<mpz_class> values = signature_eval(n, b.gates(), vectors, mask);
-    const int nodes = static_cast<int>(n) + static_cast<int>(b.gates().size());
+    // row_pairs.py:44 enumerates only the *original* graph's nodes (``len(g)``,
+    // not the extended ``b.gates``); the reference rows synthesized by make_rows
+    // are used for simulation/miter only, never as pairing candidates.  Using the
+    // extended count made every reference literal its own wire candidate so the
+    // XOR repair branch was unreachable (audit N4).
+    const int nodes = static_cast<int>(n) + static_cast<int>(gates.size());
 
     std::map<mpz_class, std::vector<long long>> by_signature;
     for (int k = 0; k <= nodes; ++k) {
@@ -1141,7 +1204,7 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
     solver.solver_path = solver_path;
     solver.checker_path = checker_path;
     solver.inproc_rup = checker_path.empty();
-    solver.conflicts = conflicts > 0 ? conflicts : 5000000;
+    solver.conflicts = resolve_conflicts(conflicts);
 
     // One row's screened group: (slot, repaired literal, reference literal).
     struct GroupEntry {
@@ -1152,6 +1215,7 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
         std::string status;
         long long root;
         std::vector<GroupEntry> group;
+        std::vector<std::pair<long, long>> bad;  // SAT-refused slots (row_pairs.py)
     };
 
     std::filesystem::create_directories(out_dir);
@@ -1227,7 +1291,15 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
             if (status == "rup_checked") mapped = "exact_RUP";
             else if (status == "counterexample_to_local_abstraction") mapped = "SAT";
             else if (status == "timeout") mapped = "timeout";
-            records.push_back({j, mapped, root, group});
+            // row_pairs.py:164 records the model-refused slots of a SAT group.
+            std::vector<std::pair<long, long>> bad;
+            if (mapped == "SAT") {
+                const std::set<long long> model = solver_model_vars(d / "solver.log");
+                for (const GroupEntry& e : group)
+                    if (model_literal_value(model, e.lit) != model_literal_value(model, e.reference))
+                        bad.emplace_back(e.j, e.k);
+            }
+            records.push_back({j, mapped, root, group, bad});
         }
     }
 
@@ -1245,13 +1317,17 @@ Json row_pairs(const InputSpec& s, unsigned n, const std::vector<Pair>& gates, c
         obj.emplace_back("path", Json::string("row" + std::to_string(rec.j)));
         group_records.push_back(Json::object(std::move(obj)));
     }
-    for (const RowRecord& rec : records)
+    for (const RowRecord& rec : records) {
+        std::vector<Json> bad;
+        for (const auto& [bj, bk] : rec.bad)
+            bad.push_back(Json::array({Json::integer(bj), Json::integer(bk)}));
         checks.push_back(Json::object({
             {"row", Json::integer(rec.j)},
             {"status", Json::string(rec.status)},
             {"covered", Json::integer(static_cast<long long>(rec.group.size()))},
-            {"bad", Json::array({})},
+            {"bad", Json::array(std::move(bad))},
         }));
+    }
     long exact_rup = 0;
     for (const Json& c : checks)
         if (c.at("status").as_string() == "exact_RUP") exact_rup += c.at("covered").as_int().get_si();
@@ -1626,6 +1702,8 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
                   int group_budget, int groups) {
     const unsigned na = s.a.width;
     const unsigned nb = s.b.width;
+    if (static_cast<std::size_t>(s.output_index) >= outputs.size())
+        throw std::runtime_error("output index is outside the AIG output list");
     const std::string model_name = candidates_json.at("model").as_string();
     const int stride = static_cast<int>(stride_of(model_name));
     const long product_bit = static_cast<long>(s.result_bit);
@@ -1676,7 +1754,7 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
     solver.solver_path = solver_path;
     solver.checker_path = checker_path;
     solver.inproc_rup = checker_path.empty();
-    solver.conflicts = conflicts > 0 ? conflicts : 5000000;
+    solver.conflicts = resolve_conflicts(conflicts);
 
     auto sort_work = [](std::vector<std::pair<Key, std::vector<Entry>>>& w) {
         std::stable_sort(w.begin(), w.end(), [](const auto& a, const auto& c) {
@@ -1710,6 +1788,20 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
         if (status == "rup_checked") mapped = "exact_RUP";
         else if (status == "counterexample_to_local_abstraction") mapped = "SAT";
         else if (status == "timeout") mapped = "timeout";
+        // On SAT, extract the model's refused entries (booth_splice.solve_group):
+        // a pair whose repaired literal and reference literal disagree is dropped
+        // and the remainder is retried, instead of blindly halving the group
+        // (audit N7).  Variables are AIG nodes + 1 (see aig::dimacs).
+        std::set<std::pair<long long, long long>> bad_set;
+        std::vector<Json> refused;
+        if (mapped == "SAT") {
+            const std::set<long long> model = solver_model_vars(d / "solver.log");
+            for (const Entry& e : group)
+                if (model_literal_value(model, e.lit) != model_literal_value(model, e.reference)) {
+                    bad_set.insert({e.j, e.k});
+                    refused.push_back(Json::array({Json::integer(e.j), Json::integer(e.k)}));
+                }
+        }
         std::vector<Json> quad;
         for (const Entry& e : group)
             quad.push_back(Json::array({Json::integer(e.j), Json::integer(e.k),
@@ -1719,19 +1811,23 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
         log.emplace_back("group", Json::array(quad));
         log.emplace_back("root", Json::integer(root));
         log.emplace_back("status", Json::string(mapped));
-        log.emplace_back("refused", Json::array({}));
+        log.emplace_back("refused", Json::array(refused));
         log.emplace_back("path", Json::string("row-groups/" + std::to_string(trials)));
         checked[key].push_back(Json::object(std::move(log)));
         if (mapped == "exact_RUP") {
             for (const Entry& e : group)
                 if (e.k >= 0) ++matches[key];
+        } else if (mapped == "SAT" && !bad_set.empty()) {
+            std::vector<Entry> left;
+            for (const Entry& e : group)
+                if (!bad_set.count({e.j, e.k})) left.push_back(e);
+            if (!left.empty()) work.emplace_back(key, std::move(left));  // Python work.append
         } else if (group.size() > 1 && (mapped == "timeout" || mapped == "SAT")) {
             const std::size_t mid = group.size() / 2;
             work.emplace_back(key,
                               std::vector<Entry>(group.begin(), group.begin() + static_cast<long>(mid)));
             work.emplace_back(key,
                               std::vector<Entry>(group.begin() + static_cast<long>(mid), group.end()));
-            sort_work(work);
         }
     }
 
@@ -1773,27 +1869,31 @@ Json booth_splice(const InputSpec& s, unsigned n, const std::vector<Pair>& gates
         rows.push_back(models[{std::get<0>(r), std::get<2>(r) != 0}]
                             [static_cast<std::size_t>(std::get<1>(r))]);
 
+    // booth_splice.py:254 records *every* screened group for the winning models
+    // (including SAT/timeout groups and their refused entries), not only the
+    // accepted ones; downstream consumers still read status == exact_RUP (N7).
     std::vector<Json> group_records;
     for (const auto& r : winning)
-        for (const Json& e : checked[r]) {
-            if (e.at("status").as_string() != "exact_RUP") continue;
-            std::vector<std::pair<std::string, Json>> rec;
-            rec.emplace_back("group", e.at("group"));
-            rec.emplace_back("path", Json::string(e.at("path").as_string()));
-            rec.emplace_back("refused", Json::array({}));
-            rec.emplace_back("root", Json::integer(e.at("root").as_int().get_si()));
-            rec.emplace_back("row", Json::integer(std::get<1>(r)));
-            rec.emplace_back("status", Json::string("exact_RUP"));
-            group_records.push_back(Json::object(std::move(rec)));
-        }
+        for (const Json& e : checked[r]) group_records.push_back(e);
 
     long long references_spliced = 0;
     for (const auto& [k, v] : accepted) { (void)v; if (k.second >= 0) ++references_spliced; }
     long long original_row_matches = 0;
     for (const auto& r : winning)
         for (const Entry& e : grouped[r]) if (e.k >= 0) ++original_row_matches;
+    // booth_splice.py:305 reports the *accepted* physical sign for a row whose
+    // sign came from a screened ``sign_math`` group (slot -1); otherwise the
+    // synthesized reference sign (audit N11).
     std::vector<Json> signs;
-    for (const Row& r : rows) signs.push_back(Json::integer(r.sign));
+    for (const auto& r : winning) {
+        const long j = std::get<1>(r);
+        auto it = accepted.find({j, -1});
+        if (it != accepted.end())
+            signs.push_back(Json::integer(static_cast<long long>(it->second)));
+        else
+            signs.push_back(Json::integer(models[{std::get<0>(r), std::get<2>(r) != 0}]
+                                                  [static_cast<std::size_t>(j)].sign));
+    }
     std::vector<Json> model_scores;
     for (const auto& ms : choices) model_scores.push_back(Json::integer(sum_matches(ms)));
 
