@@ -2323,6 +2323,9 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     man.emplace_back("roots", Json::array({Json::string(odir.string()), Json::string(rows_root.string())}));
     man.emplace_back("audit_theorem", Json::string(e2e + "." + top_name));
     man.emplace_back("root_lrat_wrappers", Json::integer(static_cast<long>(checked)));
+    // M5 design §6: the proof interface version is fixed at 3 (target
+    // ``AEAudit.Claim R``); it may only cause the auditor to refuse.
+    man.emplace_back("proof_interface_version", Json::integer(3));
     man.emplace_back("status", Json::string("sources_generated_not_audited"));
     result.manifest = datadir / "build-manifest.json";
     write_file(result.manifest, Json::object(std::move(man)).canonical_dump() + "\n");

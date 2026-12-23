@@ -67,6 +67,8 @@ def main():
     p.add_argument('--lean', type=Path, default=None, help='Lean executable (audit)')
     p.add_argument('--lean-path', type=Path, action='append', default=[],
                    help='LEAN_PATH entries for the audit (foundation + PacSat)')
+    p.add_argument('--trusted-lean', type=Path, default=REPO / 'audit' / 'lean',
+                   help='trusted AEAudit canonical-semantics source root (interface v3)')
     p.add_argument('--policy', type=Path, default=REPO / 'schemas' / 'axiom-policy.json')
     p.add_argument('--schema', type=Path, default=REPO / 'audit' / 'statement-schema.json')
     p.add_argument('--no-audit', action='store_true', help='stop after the proof source')
@@ -143,6 +145,7 @@ def main():
     audit = out / 'audit'
     audit_args = [ae_audit, '--manifest', manifest, '--raw', raw, '--spec', spec,
                   '--policy', a.policy, '--schema', a.schema, '--out', audit,
+                  '--trusted-lean', a.trusted_lean,
                   '--lean', lean, '--jobs', '1', '--cpus', '1']
     for q in lean_path:
         audit_args += ['--lean-path', q]

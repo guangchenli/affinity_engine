@@ -200,7 +200,8 @@ end {e2e}
               **({'spec':spec.obj()} if signed else {}),
               entry=str(top),roots=[str(out),str(ro)],
               audit_theorem=f'{mp.namespace("End2End",P)}.{top_name}',
-              root_lrat_wrappers=len(checked),status='sources_generated_not_audited')
+              root_lrat_wrappers=len(checked),proof_interface_version=3,
+              status='sources_generated_not_audited')
     (datadir/'build-manifest.json').write_text(json.dumps(desc,indent=2)+'\n')
     print(json.dumps(desc,indent=2))
 if __name__=='__main__':main()

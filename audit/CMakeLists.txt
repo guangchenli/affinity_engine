@@ -26,4 +26,9 @@ if(AFFINITY_ENGINE_AUDIT_INSTALL)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/affinity_engine/audit COMPONENT audit)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../schemas/axiom-policy.json
             DESTINATION ${CMAKE_INSTALL_DATADIR}/affinity_engine/audit COMPONENT audit)
+    # The trusted canonical semantics sources (AEAudit/Semantics.lean,
+    # Finish.lean, Check.lean).  The auditor takes a read-only snapshot of these
+    # and recompiles them into its private build directory (M5 design §2, §4).
+    install(DIRECTORY lean
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/affinity_engine/audit COMPONENT audit)
 endif()

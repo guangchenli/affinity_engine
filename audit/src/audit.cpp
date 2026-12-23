@@ -41,6 +41,7 @@
 #include <map>
 #include <optional>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -69,6 +70,108 @@ const char* kFrozenNativePattern =
 const std::vector<std::string> kFrozenCore = {"propext", "Classical.choice", "Quot.sound"};
 const std::string kFrozenForbidden = "sorryAx";
 
+// ---- trusted canonical-semantics installation (design decision §1–§3) ------
+// The AEAudit Lean package is owned by the auditor, not the generator.  These
+// are the frozen sha256 digests of the trusted source snapshot the auditor
+// compiles; a replaced semantics module is refused before any package Lean is
+// touched (the trusted installation is a read-only input, never read from the
+// proof bundle).
+const std::vector<std::pair<std::string, std::string>> kTrustedLean = {
+    {"AEAudit/Semantics.lean",
+     "196a6926ea43b6209bff016d8326e228f883f494750b9223d10f3e522bbac941"},
+    {"AEAudit/Finish.lean",
+     "0d8107505d303ef886a9446cd00f7855b10c2b24369188c9f6e68e6b2c910b9c"},
+    {"AEAudit/Check.lean",
+     "10f6ea64dd67ea1210a5a15e64aa60aade1c5b58091dbb52444a46eae189d84b"},
+};
+const std::string kClaimName = "AEAudit.Claim";
+const std::string kRequestModule = "AEAudit.Request";
+const std::string kCheckModule = "AEAudit.Check";
+const long kProofInterfaceVersion = 3;
+
+// The closed-namespace check by *module name*: no generated module may be, or
+// be nested under, a trusted module.  The declaration-level check (run inside
+// the pinned Lean kernel through AEAudit.aeScanDecls) covers the rest.
+const std::vector<std::string> kProtectedModuleRoots = {
+    "Init", "Lean", "Std", "PacSat", "AEAudit", "Mathlib",
+    "OriginalAIG", "BoothArithmetic", "CertifiedLRAT", "IntervalBridge", "Tseitin",
+    "OrTree", "FreeCutTruth", "WeightedTraceGeneric", "LinearTrace", "LinearBinding",
+    "ModularWeights", "CarryArithmetic", "FreshBoothBase", "FiniteMux", "AffineFrontier",
+    "FiniteThreshold", "PairCheck", "ListAlias", "AffineCertificate", "SearchArithmetic",
+    "TseitinLast", "WordAggregation", "ModularWeights"};
+// NOTE: `BoothMathSign`, `PartialProductModels` and `SignedArithmetic` are the
+// generator's fixed arithmetic support.  The M5 design moves them into the
+// trusted installation (design §2: "生成端必须改"); until the generator stops
+// copying them, the auditor does not protect their module names, because the
+// canonical target `AEAudit.Claim R` never references them — a faked support
+// module can only make the package's own chain proof fail.
+
+// Declaration-level roots: a generated module may not introduce a declaration
+// under one of these trusted namespaces (only compiler auxiliaries of a
+// *trusted* declaration are allowed).
+const std::vector<std::string> kProtectedDeclRoots = {
+    "Init", "Lean", "Std", "PacSat", "AEAudit", "Mathlib",
+    "AffinityEngine.WeightedTraceGeneric", "AffinityEngine.Original",
+    "AffinityEngine.CarryArithmetic", "AffinityEngine.FreshBoothBase",
+    "AffinityEngine.FiniteMux", "AffinityEngine.ListAlias", "AffinityEngine.PairCheck",
+    "AffinityEngine.WordAggregation"};
+// (BoothMathSign / PartialProductModels / SignedArithmetic are generated support
+// modules today; see the note above the module-name list.)
+
+// A compiler-generated auxiliary component (equation lemma, matcher, ...).
+bool is_aux_component(const std::string& s) {
+    static const std::regex pat(
+        R"(^(eq|match|proof|rec|_proof|_rec|_eq|_match|_closed|_redArg|splitter|_unary|_sunfold|_unfold|_box|_lift|_simp|_congr|_fvar|_c)(_[0-9]+)?$|^[0-9]+$)",
+        std::regex::ECMAScript);
+    return std::regex_match(s, pat);
+}
+
+std::string aux_base(const std::string& name) {
+    std::vector<std::string> segs;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t d = name.find('.', start);
+        segs.push_back(name.substr(start, d == std::string::npos ? std::string::npos : d - start));
+        if (d == std::string::npos) break;
+        start = d + 1;
+    }
+    while (segs.size() > 1 && is_aux_component(segs.back())) segs.pop_back();
+    std::string out;
+    for (std::size_t i = 0; i < segs.size(); ++i) {
+        if (i) out += '.';
+        out += segs[i];
+    }
+    return out;
+}
+
+bool under_root(const std::string& name, const std::string& root) {
+    return name == root ||
+           (name.size() > root.size() && name.compare(0, root.size(), root) == 0 &&
+            name[root.size()] == '.');
+}
+
+bool under_protected_decl_root(const std::string& name) {
+    for (const std::string& r : kProtectedDeclRoots)
+        if (under_root(name, r)) return true;
+    return false;
+}
+
+// Parse ``AE_DECL <module> <name>`` lines into a module -> names map.
+std::map<std::string, std::vector<std::string>> parse_decl_lines(const std::string& log) {
+    std::map<std::string, std::vector<std::string>> out;
+    std::istringstream in(log);
+    std::string line;
+    const std::string marker = "AE_DECL ";
+    while (std::getline(in, line)) {
+        const std::size_t pos = line.find(marker);
+        if (pos == std::string::npos) continue;
+        std::istringstream rest(line.substr(pos + marker.size()));
+        std::string mod, name;
+        if (rest >> mod >> name) out[mod].push_back(name);
+    }
+    return out;
+}
+
 struct Options {
     std::string manifest;
     std::string raw;
@@ -78,6 +181,12 @@ struct Options {
     std::string out;
     std::string lean = "lean";
     std::vector<std::string> lean_path;
+    // The trusted installation root of the AEAudit canonical semantics sources
+    // (AEAudit/Semantics.lean, Finish.lean, Check.lean).  The auditor takes a
+    // read-only snapshot of these, recompiles them into its private object
+    // directory together with the request module it generates, and verifies
+    // their content hashes against the frozen digests below.
+    std::string trusted_lean;
 };
 
 [[noreturn]] void die(const std::string& message) {
@@ -100,6 +209,7 @@ Options parse(int argc, char** argv) {
         else if (flag == "--schema") o.schema = next();
         else if (flag == "--out") o.out = next();
         else if (flag == "--lean") o.lean = next();
+        else if (flag == "--trusted-lean") o.trusted_lean = next();
         else if (flag == "--lean-path") o.lean_path.push_back(next());
         else if (flag == "--jobs" || flag == "--cpus") next();  // single core, ignored
         else die("unknown argument " + flag);
@@ -182,6 +292,8 @@ struct GenSource {
     std::string relpath;
     std::uint64_t length{0};
     std::string sha256;
+    int rc{1};
+    bool compiled{false};
 };
 
 std::vector<LeanModule> collect_modules(const std::string& root,
@@ -225,35 +337,51 @@ std::vector<LeanModule> collect_modules(const std::string& root,
 void compile_graph(const std::vector<std::string>& roots, const std::string& lean,
                    const std::string& lean_path, const std::vector<std::string>& excludes,
                    const std::string& log_dir, const std::string& obj_dir,
-                   const std::string& entry_module, const std::string& aig_module,
+                   const std::string& entry_module,
+                   const std::vector<std::string>& protected_roots,
                    std::vector<std::string>& blocked, std::vector<GenSource>& sources) {
     std::vector<LeanModule> modules;
     std::map<std::string, std::size_t> index;
     bool entry_found = false;
-    for (const std::string& root : roots)
+    // The generator declares roots like ``[out, out/rows]`` where ``out/rows`` is
+    // nested inside ``out``.  Scanning both would name the same file twice (its
+    // relative path under each root), so the same module would appear as both
+    // ``InputSpec`` and ``rows.InputSpec``.  The design (§4.1) requires removing
+    // that double scan: each source file belongs to the *deepest* declared root
+    // that contains it, and re-appearances are dropped.
+    std::map<std::string, std::pair<std::size_t, LeanModule>> by_path;
+    for (const std::string& root : roots) {
+        const std::size_t rlen = fs::weakly_canonical(root).string().size();
         for (LeanModule& m : collect_modules(root, excludes)) {
+            const std::string canon = fs::weakly_canonical(m.file).string();
+            auto it = by_path.find(canon);
+            if (it == by_path.end() || rlen > it->second.first)
+                by_path[canon] = {rlen, std::move(m)};
+        }
+    }
+    for (auto& item : by_path) {
+            LeanModule m = std::move(item.second.second);
             if (!index.emplace(m.name, modules.size()).second) {
                 blocked.push_back("ambiguous generated module: " + m.name);
                 sources.clear();
                 return;
             }
-            // A generated source may not shadow a *submodule* of the trusted AIG
-            // foundation: a rogue ``PacSat/Aig.lean`` under a roots directory
-            // would otherwise redefine ``Aig``/``aigEq``/``Aig.denote`` and defeat
-            // the binding.  (The exact ``<aig_module>`` module is allowed so a
-            // self-contained foundation such as the test harness's ``ToyAig``
-            // remains usable.)
-            if (m.name.rfind(aig_module + ".", 0) == 0 || m.name.rfind("Lean.", 0) == 0) {
-                blocked.push_back("a generated module shadows the trusted AIG foundation: " + m.name);
-                sources.clear();
-                return;
-            }
+            // Closed namespace by module name: a generated source may be neither
+            // a trusted module nor nested under one.  A rogue ``PacSat/Aig.lean``
+            // or ``AEAudit/Semantics.lean`` under a roots directory would
+            // otherwise be able to redefine the trusted representation.
+            for (const std::string& r : protected_roots)
+                if (m.name == r || m.name.rfind(r + ".", 0) == 0) {
+                    blocked.push_back("a generated module shadows a trusted module: " + m.name);
+                    sources.clear();
+                    return;
+                }
             if (m.name == entry_module) entry_found = true;
             // Compile into the auditor's own exclusive object directory, never
             // in place under the producer's roots (a stale ``.olean`` there must
             // not shadow the freshly compiled dependency).
             {
-                const std::string rel = fs::path(m.file).lexically_relative(fs::path(root)).generic_string();
+                const std::string rel = fs::path(m.file).lexically_relative(fs::path(m.root)).generic_string();
                 fs::path opath = rel;
                 opath.replace_extension(".olean");
                 m.olean = fs::path(obj_dir) / opath;
@@ -263,12 +391,12 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             const std::string bytes = aeaudit::read_text(m.file.string());
             GenSource g;
             g.module = m.name;
-            g.relpath = fs::path(m.file).lexically_relative(fs::path(root)).generic_string();
+            g.relpath = fs::path(m.file).lexically_relative(fs::path(m.root)).generic_string();
             g.length = static_cast<std::uint64_t>(bytes.size());
             g.sha256 = aeaudit::sha256_hex(bytes);
             sources.push_back(std::move(g));
             modules.push_back(std::move(m));
-        }
+    }
     if (!entry_found) {
         blocked.push_back("the manifest entry module " + entry_module +
                           " has no generated source under the declared roots");
@@ -299,6 +427,10 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
             const int rc = run_command(command, env, 600, log);
             if (rc != 0)
                 blocked.push_back("module " + modules[i].name + " failed to compile");
+            if (i < sources.size()) {
+                sources[i].rc = rc;
+                sources[i].compiled = rc == 0;
+            }
             done[i] = true;
             --remaining;
             ++progress;
@@ -309,69 +441,10 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
 }
 
 // ---- native_decide provenance introspection --------------------------------
-// The exact environment introspection of search/lean_build_graph.py.  The audit
-// module runs ``aeScanNativeProvenance`` (one ``NATIVE_PROVENANCE <full-name>
-// <verdict>`` line per candidate stub), ``aeEmitAxiomIdentities`` (the lossless
-// ``Lean.collectAxioms`` result as ``AE_AXIOM {json}`` lines plus an
-// ``AE_AXIOM_END <count>`` completeness sentinel) and ``aeEmitAuditType``.
-const char* kNativeProvenanceProgram = R"LEAN_PROG(
-open Lean Elab Command
-
-def aeDeclOfNativeStub? (n : Name) : Option Name :=
-  match n with
-  | .str (.str (.str decl "_native") "native_decide") ax =>
-    if ax.startsWith "ax_" then some decl else none
-  | _ => none
-
-def aeCheckNativeProvenance (axName : Name) : TermElabM String := do
-  let env ← getEnv
-  try
-    let some declName := aeDeclOfNativeStub? axName | return "fail:not-a-native-stub"
-    let some axCI := env.find? axName | return "fail:axiom-not-found"
-    if !(match axCI with | .axiomInfo _ => true | _ => false) then
-      return "fail:not-an-axiom"
-    let some declCI := env.find? declName | return s!"fail:parent-{declName}-missing"
-    let some parentVal := declCI.value? (allowOpaque := true)
-      | return s!"fail:parent-{declName}-has-no-value"
-    unless parentVal.getUsedConstants.contains axName do
-      return s!"fail:parent-{declName}-does-not-use-axiom"
-    match axCI.type with
-    | .app (.app (.app (.const ``Eq _) (.const ``Bool _)) e) (.const ``Bool.true _) =>
-      match e with
-      | .app (.app (.const ``Decidable.decide _) _) _ =>
-        match (← Lean.Meta.nativeEqTrue `native_decide e) with
-        | .success _ => return "ok"
-        | .notTrue => return "fail:proposition-false"
-      | _ => return "fail:body-not-decide"
-    | _ => return "fail:type-not-bool-eq-true"
-  catch _ => return "fail:exception"
-
-def aeScanNativeProvenance (auditName : Name) : CommandElabM Unit := do
-  let axioms ← Lean.collectAxioms auditName
-  for name in axioms do
-    if (aeDeclOfNativeStub? name).isSome then
-      let r ← liftTermElabM (aeCheckNativeProvenance name)
-      logInfo m!"NATIVE_PROVENANCE {name} {r}"
-
-def aeAxiomPrintForm (n : Name) : String :=
-  match Lean.privateToUserName? n with
-  | some u => s!"{u}✝"
-  | none   => s!"{n}"
-
-def aeEmitAxiomIdentities (auditName : Name) : CommandElabM Unit := do
-  let axioms ← Lean.collectAxioms auditName
-  for name in axioms do
-    let obj := Json.mkObj [("name", Json.str name.toString),
-                           ("print", Json.str (aeAxiomPrintForm name))]
-    logInfo m!"AE_AXIOM {Json.compress obj}"
-  logInfo m!"AE_AXIOM_END {axioms.size}"
-
-def aeEmitAuditType (auditName : Name) : CommandElabM Unit := do
-  let env ← getEnv
-  match env.find? auditName with
-  | some ci => logInfo m!"AE_AUDIT_TYPE {Json.compress (Json.str (toString ci.type))}"
-  | none    => logInfo m!"AE_AUDIT_TYPE {Json.compress (Json.str "missing")}"
-)LEAN_PROG";
+// The introspection now lives in the trusted installation (`AEAudit/Check.lean`):
+// `AE_AXIOM {json}` / `AE_AXIOM_END <count>` (the lossless `collectAxioms`
+// channel), `NATIVE_PROVENANCE <name> <verdict>` and `AE_AUDIT_TYPE`.  The
+// auditor only parses the frozen line format; it never embeds the checker.
 
 struct AxiomRec {
     std::string env;      // exact environment declaration name
@@ -1320,18 +1393,81 @@ std::string json_array(const std::vector<std::string>& xs) {
 // (or redefines ``source`` to something other than the raw circuit) is refused.
 std::string aig_literal(const RawAig& g) {
     std::ostringstream out;
-    out << "{ ninputs := " << g.inputs << ",\n    ands := #[";
+    out << "{ ninputs := " << g.inputs << ", ands := #[";
     for (std::size_t i = 0; i < g.ands.size(); ++i) {
         if (i) out << ", ";
         out << "(" << g.ands[i].first << ", " << g.ands[i].second << ")";
     }
-    out << "],\n    outputs := #[";
+    out << "], outputs := #[";
     for (std::size_t i = 0; i < g.outputs.size(); ++i) {
         if (i) out << ", ";
         out << g.outputs[i];
     }
-    out << "],\n    aBits := #[], bBits := #[] }";
+    out << "], aBits := #[], bBits := #[] }";
     return out.str();
+}
+
+// ---- §1: the auditor's own request module ----------------------------------
+// The auditor turns the two trusted byte strings into a data-only Lean constant
+// ``AEAudit.Request.r_<rawSHA256>_<specSHA256>`` whose witnesses are the graph
+// literal (``PacSat.Aig``) and the specification operands.  Nothing here is read
+// from the manifest or from package Lean.
+std::string lean_bool(bool b) { return b ? "true" : "false"; }
+
+std::string operand_body(const Jv& spec, const char* name) {
+    const Jv* op = spec_lookup(spec, name);
+    std::ostringstream o;
+    o << "{ signed := " << lean_bool(op->find("signed")->boolean)
+      << ", width := " << op->find("width")->integer << ", bits := [";
+    const Jv* bits = op->find("bits");
+    for (std::size_t i = 0; i < bits->array.size(); ++i) {
+        if (i) o << ", ";
+        const Jv& b = bits->array[static_cast<std::size_t>(i)];
+        if (b.find("kind")->text == "pi")
+            o << "AEAudit.Bit.pi " << b.find("index")->integer;
+        else
+            o << "AEAudit.Bit.const " << lean_bool(b.find("value")->integer != 0);
+    }
+    o << "] }";
+    return o.str();
+}
+
+std::string build_request_module(const RawAig& g, const Jv& spec,
+                                 const std::string& request_name) {
+    const std::string def = request_name.substr(std::string("AEAudit.Request.").size());
+    std::ostringstream o;
+    o << "import AEAudit.Semantics\n\n"
+      << "namespace AEAudit.Request\n\n"
+      << "def " << def << " : AEAudit.Request :=\n"
+      << "  { graph := (" << aig_literal(g) << " : PacSat.Aig),\n"
+      << "    resultWidth := " << spec_lookup(spec, "result_width")->integer << ",\n"
+      << "    resultBit := " << spec_lookup(spec, "result_bit")->integer << ",\n"
+      << "    outputIndex := " << spec_lookup(spec, "output_index")->integer << ",\n"
+      << "    a := " << operand_body(spec, "a") << ",\n"
+      << "    b := " << operand_body(spec, "b") << ",\n"
+      << "    c := ";
+    if (spec_lookup(spec, "c"))
+        o << "some " << operand_body(spec, "c");
+    else
+        o << "none";
+    o << " }\n\nend AEAudit.Request\n";
+    return o.str();
+}
+
+// Compile one trusted support module from the read-only snapshot into the
+// auditor's private support directory.
+bool compile_support_module(const std::string& lean, const std::string& root,
+                            const std::string& rel, const std::string& lean_path,
+                            const std::string& log_dir) {
+    const fs::path src = fs::path(root) / rel;
+    fs::path oln = src;
+    oln.replace_extension(".olean");
+    const std::string log = log_dir + "/support-" + fs::path(rel).stem().string() + ".log";
+    std::map<std::string, std::string> env;
+    env["LEAN_PATH"] = lean_path;
+    const std::string command = "'" + lean + "' -R '" + root + "' -o '" + oln.string() +
+                                "' '" + src.string() + "' > '" + log + "' 2>&1";
+    return run_command(command, env, 600, log) == 0;
 }
 
 // The audited theorem's type from the structured ``AE_AUDIT_TYPE`` channel (the
@@ -1613,11 +1749,6 @@ int main(int argc, char** argv) {
         const std::string result_module = schema_str("result_module");
         const std::string total = schema_str("total");
         const std::string input_type = schema_str("input_type");
-        // The trusted AIG representation (``Aig``, ``aigEq``) the terminal
-        // source must be a value of; default to the foundation ``PacSat``.
-        std::string aig_module = "PacSat";
-        if (const Jv* m = schema.find("aig_module"); m && m->is_str() && !m->text.empty())
-            aig_module = m->text;
         const std::string subchain_ns =
             (schema.find("subchain_namespace") && schema.find("subchain_namespace")->is_str())
                 ? schema.find("subchain_namespace")->text
@@ -1696,8 +1827,9 @@ int main(int argc, char** argv) {
         // and the specification (never from the producer-controlled definitions).
         check_raw_semantics(raw_bytes, spec, semantic_violations, o.out);
 
-        // The proposition uses the *spec* bit/order (fall back to the manifest
-        // only to build a diagnostic statement when the spec is unbound).
+        // ``order``/``bit`` are retained only for the diagnostic statement
+        // binding; the authorising target is the canonical `AEAudit.Claim R`
+        // built below.
         const long order = binding.ok ? binding.output_index : man_order;
         const long bit = binding.ok ? binding.result_bit : man_bit;
 
@@ -1708,40 +1840,37 @@ int main(int argc, char** argv) {
               << " % 2 = 1))";
             return e.str();
         };
-        // The entry theorem's result function is fixed by the trusted
-        // specification (never by the manifest): ``product`` for a plain unsigned
-        // multiplier, ``result`` for an unsigned addend, and ``resultNat`` when
-        // any operand (including C) is signed.
-        std::string result_fn = "product";
-        if (binding.a_signed || binding.b_signed || (binding.have_c && binding.c_signed))
-            result_fn = "resultNat";
-        else if (binding.have_c)
-            result_fn = "result";
-        const std::string entry_prop = conclusion(result_module + "." + result_fn + " i");
         // The weighted-chain sub-chain conclusion is reconstructed separately and
         // reported as its own status; it never replaces the entry theorem.
         const std::string subchain_prop =
             conclusion(total + " " + front + ".F i " + front + ".frontier");
 
-        // Elaborate the example at the root, where the literal Name used by
-        // collectAxioms and the theorem reference denote the same declaration.
-        std::ostringstream audit;
-        audit << "import " << entry_module << "\n";
-        if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
-            audit << "import " << extra->text << "\n";
-        audit << "import Lean\n"
-              << "set_option maxRecDepth 100000\n"
-              << "example (i : " << input_type << ") :\n    " << entry_prop << " :=\n"
-              << "  _root_." << entry_theorem << " i\n"
-              << kNativeProvenanceProgram << "\n"
-              << "run_cmd aeScanNativeProvenance `" << entry_theorem << "\n"
-              << "run_cmd aeEmitAxiomIdentities `" << entry_theorem << "\n"
-              << "run_cmd aeEmitAuditType `" << entry_theorem << "\n";
+        // ---- §1/§3: the auditor generates the request and freezes the target --
+        // The request constant is derived from the two trusted byte strings only:
+        // its name is fixed by the raw and specification digests.
+        const std::string request_name = kRequestModule + ".r_" + raw_sha + "_" + spec_sha;
+        const std::string target_display = kClaimName + " " + request_name;
+
+        // §6: the proof interface version is fixed; it may only cause refusal,
+        // never the selection of a different checker.
+        const Jv* piv = manifest.find("proof_interface_version");
+        if (!piv || !piv->is_int() || piv->integer != kProofInterfaceVersion)
+            blocked.push_back("the manifest must declare proof_interface_version " +
+                              std::to_string(kProofInterfaceVersion));
+
+        const RawAig raw_graph = parse_raw_aig(raw_bytes);
+        std::string request_src;
+        if (raw_graph.ok)
+            request_src = build_request_module(raw_graph, spec, request_name);
+        else if (blocked.empty())
+            blocked.push_back("cannot reconstruct the trusted raw AIG to build the request: " +
+                              raw_graph.error);
 
         fs::create_directories(o.out);
         const std::string check = o.out + "/AuditCheck.lean";
         const std::string log = o.out + "/lean-audit.log";
-        write_file(check, audit.str());
+        const std::string decl_scan = o.out + "/DeclScan.lean";
+        const std::string decl_log = o.out + "/lean-decls.log";
 
         // The sub-chain is a *separate* status: it is reconstructed and checked
         // in its own Lean invocation (so a sub-chain failure can never be read as
@@ -1761,69 +1890,139 @@ int main(int argc, char** argv) {
         }
 
         // The producer roots are deliberately *absent* from the import path: the
-        // auditor compiles the generated graph into its own exclusive object
-        // directory (freshly cleared) and imports only from there plus the
-        // trusted foundation.  A stale ``.olean`` under a roots directory, or an
-        // old object left behind when its source was deleted, can never satisfy
-        // an import.
+        // auditor recompiles the trusted semantics and the generated request into
+        // its own exclusive support directory, and the generated graph into its
+        // own exclusive object directory.  A stale object under a roots directory
+        // can never satisfy an import.
         const std::string obj_dir = o.out + "/ae-oleans";
+        const std::string support_dir = o.out + "/ae-support";
         std::error_code ec;
         fs::remove_all(obj_dir, ec);
         fs::create_directories(obj_dir, ec);
+        fs::remove_all(support_dir, ec);
+        fs::create_directories(support_dir, ec);
         std::string foundation_path;
         for (const std::string& p : o.lean_path)
             foundation_path += (foundation_path.empty() ? "" : ":") + p;
-        const std::string import_path =
-            obj_dir + (foundation_path.empty() ? std::string() : ":" + foundation_path);
+
+        // Content-hash locking of the trusted semantics: the read-only snapshot
+        // must match the frozen digests before any package Lean is compiled.
+        bool trusted_ok = true;
+        for (const auto& [rel, want] : kTrustedLean) {
+            const fs::path src = fs::path(o.trusted_lean) / rel;
+            if (o.trusted_lean.empty() || !fs::exists(src)) {
+                blocked.push_back("the trusted semantics module is not available: " + rel);
+                trusted_ok = false;
+                continue;
+            }
+            const std::string bytes = aeaudit::read_text(src.string());
+            if (aeaudit::sha256_hex(bytes) != want) {
+                blocked.push_back("the trusted semantics module was replaced: " + rel);
+                trusted_ok = false;
+            }
+            write_file((fs::path(support_dir) / rel).string(), bytes);
+        }
+        if (!request_src.empty())
+            write_file(support_dir + "/AEAudit/Request.lean", request_src);
+
+        const std::string support_path =
+            support_dir + (foundation_path.empty() ? std::string() : ":" + foundation_path);
+        if (blocked.empty() && trusted_ok) {
+            for (const char* m : {"AEAudit/Semantics", "AEAudit/Finish", "AEAudit/Check",
+                                  "AEAudit/Request"}) {
+                if (!compile_support_module(o.lean, support_dir, std::string(m) + ".lean",
+                                            support_path, o.out))
+                    blocked.push_back(std::string("the trusted semantics failed to compile: ") + m);
+            }
+        }
+
+        // The trusted declaration set: the auditor compiles the trusted modules
+        // alone and records exactly which declarations they introduce, so a
+        // generated module may only add compiler auxiliaries of those.
+        std::set<std::string> trusted_decls;
+        if (blocked.empty() && trusted_ok) {
+            const std::string td = o.out + "/TrustedDecls.lean";
+            write_file(td, "import AEAudit.Semantics\nimport AEAudit.Finish\nimport AEAudit.Check\n"
+                           "import AEAudit.Request\nimport " + kCheckModule + "\n"
+                           "run_cmd AEAudit.aeScanDecls #[`AEAudit.Semantics, `AEAudit.Finish, "
+                           "`AEAudit.Check, `AEAudit.Request]\n");
+            const std::string td_log = o.out + "/lean-trustdecls.log";
+            std::map<std::string, std::string> env;
+            env["LEAN_PATH"] = support_path;
+            if (run_command("'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                            "/TrustedDecls.olean' '" + td + "' > '" + td_log + "' 2>&1",
+                            env, 600, td_log) != 0)
+                blocked.push_back("cannot enumerate the trusted declarations");
+            else
+                for (const auto& item : parse_decl_lines(aeaudit::read_text(td_log)))
+                    for (const std::string& n : item.second) trusted_decls.insert(n);
+        }
+
+        // The AuditCheck module compares the delivered entry theorem's kernel
+        // type to E = AEAudit.Claim r_<..> and reads the collectAxioms channel.
+        std::ostringstream audit;
+        audit << "import " << kRequestModule << "\n"
+              << "import " << entry_module << "\n";
+        if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
+            audit << "import " << extra->text << "\n";
+        audit << "import " << kCheckModule << "\n"
+              << "set_option maxRecDepth 100000\n"
+              << "run_cmd AEAudit.aeAuditEntry `" << entry_theorem << " `" << request_name << "\n"
+              << "run_cmd AEAudit.aeScanNativeProvenance `" << entry_theorem << "\n"
+              << "run_cmd AEAudit.aeEmitAxiomIdentities `" << entry_theorem << "\n"
+              << "run_cmd AEAudit.aeEmitAuditType `" << entry_theorem << "\n";
+        write_file(check, audit.str());
+
+        const std::string import_path = obj_dir + ":" + support_path;
         std::vector<std::string> roots;
         if (const Jv* roots_json = manifest.find("roots"); roots_json && roots_json->is_arr())
             for (const Jv& r : roots_json->array)
                 if (r.is_str()) roots.push_back(r.text);
         if (roots.empty()) roots.push_back(std::string(fs::path(entry).parent_path()));
 
-        // Trusted raw-AIG binding: reconstruct the raw circuit as a canonical
-        // value of the trusted representation and require the delivered terminal
-        // source to equal it, as a closed `native_decide`-computable obligation.
-        const RawAig raw_graph = parse_raw_aig(raw_bytes);
-        const std::string aig_bind = o.out + "/AigBindCheck.lean";
-        const std::string aig_log = o.out + "/lean-aigbind.log";
-        std::string aig_bind_src;
-        if (raw_graph.ok) {
-            aig_bind_src = "import " + entry_module + "\n";
-            if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
-                aig_bind_src += "import " + extra->text + "\n";
-            aig_bind_src += "import Lean\nset_option maxRecDepth 100000\n"
-                            "def aeSource : " + aig_module + ".Aig :=\n  " + aig_literal(raw_graph) +
-                            "\nexample : " + aig_module + ".aigEq " + terminal + ".source aeSource = true := by native_decide\n";
-            write_file(aig_bind, aig_bind_src);
-        }
-
         std::vector<GenSource> sources;
         bool compiled = false;
+        bool decl_ok = false;
         int rc = 1;
-        bool source_bound = false;
         if (blocked.empty()) {
-            // Rebuild the generated module graph independently.
-            compile_graph(roots, o.lean, foundation_path, {check, subcheck}, o.out, obj_dir,
-                          entry_module, aig_module, blocked, sources);
+            // Rebuild the generated module graph independently (module-name
+            // closed-namespace check included).
+            compile_graph(roots, o.lean, support_path, {check, subcheck, decl_scan}, o.out, obj_dir,
+                          entry_module, kProtectedModuleRoots, blocked, sources);
         }
-        if (blocked.empty() && !aig_bind_src.empty()) {
+        // Declaration-level closed-namespace check inside the pinned kernel.
+        if (blocked.empty()) {
+            std::ostringstream ds;
+            for (const GenSource& s : sources) ds << "import " << s.module << "\n";
+            ds << "import " << kCheckModule << "\nrun_cmd AEAudit.aeScanDecls #[";
+            for (std::size_t i = 0; i < sources.size(); ++i) {
+                if (i) ds << ", ";
+                ds << "`" << sources[i].module;
+            }
+            ds << "]\n";
+            write_file(decl_scan, ds.str());
             std::map<std::string, std::string> env;
             env["LEAN_PATH"] = import_path;
-            const int bind_rc = run_command(
-                "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out + "/AigBindCheck.olean' '" +
-                aig_bind + "' > '" + aig_log + "' 2>&1", env, 600, aig_log);
-            if (bind_rc == 0) source_bound = true;
-            else if (bind_rc == -1) blocked.push_back("the raw-AIG source binding check timed out");
-            else blocked.push_back("the terminal source does not bind the trusted raw AIG: the "
-                                   "delivered " + terminal + ".source is not the canonical circuit "
-                                   "parsed from the raw AIG");
-        } else if (blocked.empty()) {
-            blocked.push_back("cannot reconstruct the trusted raw AIG to bind the terminal source");
+            const int drc = run_command("'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                                        "/DeclScan.olean' '" + decl_scan + "' > '" + decl_log +
+                                        "' 2>&1", env, 600, decl_log);
+            decl_ok = drc == 0;
+            if (!decl_ok) blocked.push_back("the declaration-level namespace scan failed");
+        }
+        // The declaration-level closed-namespace scan: any declaration a
+        // generated module introduced under a trusted namespace (and not a
+        // compiler auxiliary of a trusted declaration) is a violation.
+        if (decl_ok && fs::exists(decl_log)) {
+            for (const auto& item : parse_decl_lines(aeaudit::read_text(decl_log)))
+                for (const std::string& d : item.second) {
+                    if (!under_protected_decl_root(d)) continue;
+                    if (trusted_decls.count(d)) continue;
+                    if (trusted_decls.count(aux_base(d))) continue;
+                    blocked.push_back("closed-namespace violation: module " + item.first +
+                                      " introduces the trusted-namespace declaration " + d);
+                }
         }
         if (blocked.empty()) {
-            // Type-check the reconstructed proposition against the real theorem
-            // and read the exact axiom/provenance report.
             std::map<std::string, std::string> env;
             env["LEAN_PATH"] = import_path;
             const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
@@ -1831,9 +2030,14 @@ int main(int argc, char** argv) {
             rc = run_command(command, env, 600, log);
             compiled = rc == 0;
             if (rc == -1) blocked.push_back("the Lean type-check timed out");
-            else if (!compiled) blocked.push_back("the Lean type-check of the reconstructed proposition failed");
+            else if (!compiled)
+                blocked.push_back("the Lean type-check of the canonical target failed");
         }
         const std::string log_text = fs::exists(log) ? aeaudit::read_text(log) : "";
+        const bool type_ok = compiled && log_text.find("AE_ENTRY_TYPE_OK") != std::string::npos;
+        if (compiled && !type_ok)
+            blocked.push_back("the delivered entry theorem does not have kernel type exactly " +
+                              target_display);
 
         // The sub-chain is audited only as a *separate* status: its own Lean
         // invocation against the reconstructed (weighted-chain) conclusion, and
@@ -1852,7 +2056,8 @@ int main(int argc, char** argv) {
             else subchain_status = "failed";
         }
 
-        const bool typed_ok = compiled && log_text.find("error") == std::string::npos &&
+        const bool typed_ok = compiled && type_ok && decl_ok &&
+                              log_text.find("error") == std::string::npos &&
                               log_text.find("declaration uses 'sorry'") == std::string::npos;
 
         StructuredAxioms axioms;
@@ -1892,7 +2097,7 @@ int main(int argc, char** argv) {
         // references are not shown to describe the trusted raw circuit).
         for (const std::string& reason : semantic_violations) blocked.push_back(reason);
 
-        const bool audited = typed_ok && source_bound && blocked.empty() && violations.empty();
+        const bool audited = typed_ok && blocked.empty() && violations.empty();
 
         // The index conforms to the *frozen* F2 ``audit-index`` contract: no
         // top-level member outside the frozen schema (``native_provenance`` lives
@@ -1914,11 +2119,18 @@ int main(int argc, char** argv) {
             if (!logpath.empty()) index << ", \"log\": " << json_string(logpath);
             index << ", \"source_sha256\": " << json_string(sha) << "}";
         };
-        const std::string entry_status = (source_bound && compiled) ? "pass" : "failed";
-        emit_artifact(entry_module, entry_status, rc, log,
-                      aeaudit::sha256_hex(aeaudit::read_text(check)));
+        // The entry artifact hash is the sha256 of the *entry's own compiled
+        // source* (the D5 defect recorded the hash of ``AuditCheck.lean`` here).
+        // Every generated module is recorded with its real compile result: a
+        // module is never marked pass because a different module passed.
+        std::string entry_sha;
         for (const GenSource& s : sources)
-            if (s.module != entry_module) emit_artifact(s.module, "pass", 0, "", s.sha256);
+            if (s.module == entry_module) entry_sha = s.sha256;
+        const std::string entry_status = (compiled && type_ok) ? "pass" : "failed";
+        emit_artifact(entry_module, entry_status, rc, log, entry_sha);
+        for (const GenSource& s : sources)
+            if (s.module != entry_module)
+                emit_artifact(s.module, s.compiled ? "pass" : "failed", s.rc, "", s.sha256);
 
         std::ostringstream prov_json;
         prov_json << "{";
@@ -1930,16 +2142,27 @@ int main(int argc, char** argv) {
         }
         prov_json << "}";
 
-        // The audit-module artifact (required by the frozen contract) also carries
-        // the round-trippable statement binding and the separately-reported
-        // sub-chain; both are extra members the artifact schema allows.
+        // The audit-module artifact (required by the frozen contract) records the
+        // trusted check program's source hash (not the per-run AuditCheck
+        // wrapper), the round-trippable statement binding and the separately
+        // reported sub-chain; all are extra members the artifact schema allows.
+        const std::string trusted_check_sha = kTrustedLean.back().second;
+        std::string trusted_concat;
+        for (const auto& [rel, want] : kTrustedLean) trusted_concat += rel + ":" + want + "\n";
+        const std::string trusted_sha = aeaudit::sha256_hex(trusted_concat);
         if (!first_artifact) index << ",";
         first_artifact = false;
         index << "\n    \"audit\": {\"status\": " << json_string(entry_status)
               << ", \"returncode\": " << rc
               << ", \"log\": " << json_string(log)
-              << ", \"source_sha256\": " << json_string(aeaudit::sha256_hex(aeaudit::read_text(check)))
-              << ", \"statement_binding\": {\"result_bit\": " << bit << ", \"output_index\": " << order
+              << ", \"source_sha256\": " << json_string(trusted_check_sha)
+              << ", \"statement_binding\": {\"interface_version\": " << kProofInterfaceVersion
+              << ", \"raw_sha256\": " << json_string(raw_sha)
+              << ", \"spec_sha256\": " << json_string(spec_sha)
+              << ", \"result_bit\": " << bit << ", \"output_index\": " << order
+              << ", \"request\": " << json_string(request_name)
+              << ", \"target_sha256\": " << json_string(aeaudit::sha256_hex(target_display))
+              << ", \"trusted_sha256\": " << json_string(trusted_sha)
               << ", \"source\": " << json_string(binding.ok ? "spec" : "manifest") << "}"
               << ", \"subchain\": {\"theorem\": " << json_string(subchain_theorem)
               << ", \"status\": " << json_string(subchain_status)
