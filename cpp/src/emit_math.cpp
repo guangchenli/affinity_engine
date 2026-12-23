@@ -126,6 +126,18 @@ std::string lean_operand_word(const Operand& op) {
     if (operand_is_contiguous(op)) return lean_input_word(op.bits[0].index, op.width);
     return "wordOf i [" + joinstr(strlist(operand_literals(op)), ", ") + "]";
 }
+// The `AEAudit.Bit` list literal of an operand (for an `AEAudit.Operand` value).
+std::string lean_operand_literal(const Operand& op) {
+    std::vector<std::string> bits;
+    for (unsigned k = 0; k < op.width; ++k) {
+        const BitSource& b = op.bits[k];
+        if (b.kind == BitSource::Kind::Const)
+            bits.push_back(std::string("AEAudit.Bit.const ") + (b.value ? "true" : "false"));
+        else
+            bits.push_back("AEAudit.Bit.pi " + std::to_string(b.index));
+    }
+    return joinstr(bits, ", ");
+}
 std::vector<std::string> row_kinds(const std::string& model, const InputSpec& sp, bool swap) {
     const auto [recoder, data] = operand_roles(sp, swap);
     std::vector<std::string> kinds;
@@ -2117,6 +2129,363 @@ std::vector<std::pair<Lit, std::vector<Lit>>> make_rows(aig::Builder& b, const I
     return rows;
 }
 
+// ---- audit entry (interface v3: the delivered entry proves AEAudit.Claim R) -
+namespace {
+
+// `List.range <w>` peeled to `[0, ..., w-1]`.
+[[nodiscard]] std::string audit_range_peel(long w) {
+    std::vector<std::string> steps;
+    for (long i = 0; i + 1 < w; ++i) steps.push_back("List.range_succ");
+    steps.push_back("List.range_one");
+    return "[" + joinstr(steps, ", ") + "]";
+}
+
+// The `AEAudit.u i <op> = <word>` and `AEAudit.v i <op> = (<word> : Int)` pair
+// for an unsigned operand.  `op_expr` is the Lean operand expression (`R.a`,
+// `R.b`, or a generated `cOp` abbreviation); `extra` lists the definitions the
+// first `simp` must unfold to expose the operand's bit list.
+[[nodiscard]] std::string audit_unsigned_operand_bridge(const Operand& op, const std::string& op_expr,
+                                                        const std::string& extra,
+                                                        const std::string& ulemma,
+                                                        const std::string& vlemma,
+                                                        const std::string& req,
+                                                        const std::string& fw) {
+    const std::string word = lean_operand_word(op);
+    const bool contig = operand_is_contiguous(op);
+    const long w = static_cast<long>(op.width);
+    std::string s;
+    s += "theorem " + ulemma + " (i : Nat → Bool) : AEAudit.u i " + op_expr + " = " + word +
+         " := by\n";
+    if (contig) {
+        s += "  simp only [R, " + req + ", " + extra + "AEAudit.u, AEAudit.boolToNat, " + fw +
+             ".inputNat]\n";
+        s += "  conv_lhs => rw " + audit_range_peel(w) + "\n";
+        s += "  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n"
+             "    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some]\n";
+        s += "  simp only [AEAudit.bitValue]\n";
+        s += "  simp only [AEAudit.boolToNat, AffinityEngine.FreeCutTruth.bitN]\n";
+        std::vector<std::string> fp;
+        for (long k = 0; k < w; ++k) fp.push_back("Finset.sum_range_succ");
+        fp.push_back("Finset.sum_range_zero");
+        s += "  rw [" + joinstr(fp, ", ") + "]\n  try norm_num\n  try ring_nf\n";
+    } else {
+        s += "  simp only [R, " + req + ", " + extra + "AEAudit.u, AEAudit.boolToNat]\n";
+        s += "  rw " + audit_range_peel(w) + "\n";
+        s += "  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n"
+             "    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n"
+             "    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, " + fw + ".wordOf,\n"
+             "    Aig.denote_zero, Aig.denote_one]\n";
+        std::vector<std::string> pi;
+        for (unsigned k = 0; k < op.width; ++k)
+            if (op.bits[k].kind == BitSource::Kind::Pi) {
+                const long lit = static_cast<long>(op.pu_literal(k));
+                pi.push_back(fw + ".pi i " + std::to_string(lit) +
+                             " (by decide) (by decide) (by decide)");
+            }
+        if (!pi.empty()) s += "  rw [" + joinstr(pi, ", ") + "]\n";
+        s += "  ring_nf\n";
+    }
+    s += "theorem " + vlemma + " (i : Nat → Bool) : AEAudit.v i " + op_expr + " = (" + word +
+         " : Int) := by\n  unfold AEAudit.v\n  rw [" + ulemma + " i]\n  simp only [R, " +
+         extra + req + "]\n  simp\n";
+    return s;
+}
+
+// The `AEAudit.u i <op> = wordOf i <wordlist>` / `AEAudit.v i <op> = <spec> i`
+// pair for a signed operand: the request operand is read through `AEAudit.u`,
+// bridged onto the trusted `wordOf i <wordlist>`, then the sign bit is matched
+// to the `spec` subtraction (design §3 "把操作数逐个接到 R").
+[[nodiscard]] std::string audit_signed_operand_bridge(const Operand& op, const std::string& op_expr,
+                                                      const std::string& extra,
+                                                      const std::string& wordlist,
+                                                      const std::string& ulemma,
+                                                      const std::string& vlemma,
+                                                      const std::string& spec_name,
+                                                      const std::string& req,
+                                                      const std::string& fw) {
+    const long w = static_cast<long>(op.width);
+    std::string s;
+    s += "theorem " + ulemma + " (i : Nat → Bool) : AEAudit.u i " + op_expr + " = wordOf i " +
+         wordlist + " := by\n"
+         "  simp only [R, " + req + ", " + extra + "AEAudit.u, AEAudit.boolToNat]\n"
+         "  rw " + audit_range_peel(w) + "\n"
+         "  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n"
+         "    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n"
+         "    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, " + fw + ".wordOf,\n"
+         "    " + wordlist + ", Aig.denote_zero, Aig.denote_one]\n";
+    std::vector<std::string> pi;
+    for (unsigned k = 0; k < op.width; ++k)
+        if (op.bits[k].kind == BitSource::Kind::Pi) {
+            const long lit = static_cast<long>(op.pu_literal(k));
+            pi.push_back(fw + ".pi i " + std::to_string(lit) +
+                         " (by decide) (by decide) (by decide)");
+        }
+    if (!pi.empty()) s += "  rw [" + joinstr(pi, ", ") + "]\n";
+    s += "  ring_nf\n";
+    s += "theorem " + vlemma + " (i : Nat → Bool) : AEAudit.v i " + op_expr + " = " + spec_name +
+         " i := by\n"
+         "  unfold AEAudit.v " + spec_name + "\n"
+         "  rw [" + ulemma + " i]\n"
+         "  simp only [R, " + req + ", " + extra +
+         "List.getElem?_cons_zero, List.getElem?_cons_succ,\n"
+         "    Option.map_some, Option.getD_some]\n"
+         "  simp only [AEAudit.bitValue]\n"
+         "  simp only [AEAudit.boolToNat]\n"
+         "  have hw : (wordOf i " + wordlist + " : Int) =\n"
+         "      AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + wordlist + " :=\n"
+         "    " + fw + ".wordOf_wh i " + wordlist + "\n"
+         "  rw [hw]\n";
+    if (op.signed_) {
+        const long signlit = static_cast<long>(op.pu_literal(op.width - 1));
+        s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
+             " (by decide) (by decide) (by decide)]\n"
+             "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
+             "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+    } else {
+        s += "  simp\n";
+    }
+    return s;
+}
+
+// ---- the interface-v3 entry for an unsigned request -------------------------
+[[nodiscard]] std::string audit_end2end_unsigned(const InputSpec& sp, long bit, long order,
+                                                 const std::string& req,
+                                                 const std::string& prefix) {
+    const std::string e2e = namespace_name("End2End", prefix);
+    const std::string fw = namespace_name("FreshWord", prefix);
+    const std::string inp = namespace_name("InputSpec", prefix);
+    const std::string wcm = namespace_name("WeightedChain", prefix);
+    const std::string fr = namespace_name("FreshRawInput", prefix);
+    const long W = static_cast<long>(sp.result_width);
+    const long nc = sp.c ? static_cast<long>(sp.c->width) : 0;
+    const std::string total = "AffinityEngine.WeightedTraceGeneric.total " + fr +
+                              ".F i " + fr + ".frontier";
+    std::string s;
+    s += "import " + module_name("WeightedChain", prefix) + "\n"
+         "import " + module_name("InputSpec", prefix) + "\n"
+         "import AEAudit.Request\nimport AEAudit.Finish\n"
+         "open PacSat " + fw + "\nnamespace " + e2e + "\nset_option maxRecDepth 100000\n\n"
+         "abbrev R := " + req + "\n\n"
+         "def aigEqBool (a b : Aig) : Bool :=\n"
+         "  (a.ninputs == b.ninputs) && (a.ands == b.ands) && (a.outputs == b.outputs) &&\n"
+         "  (a.aBits == b.aBits) && (a.bBits == b.bBits)\n\n"
+         "theorem aigEqBool_sound {a b : Aig} (h : aigEqBool a b = true) : a = b := by\n"
+         "  simp only [aigEqBool, Bool.and_eq_true] at h\n"
+         "  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h\n"
+         "  cases a; cases b; simp_all [beq_iff_eq]\n\n"
+         "theorem graphEq : R.graph = " + wcm + ".source := by\n"
+         "  apply aigEqBool_sound; native_decide\n\n";
+    s += audit_unsigned_operand_bridge(sp.a, "R.a", "", "uA_eq", "vA_eq", req, fw);
+    s += audit_unsigned_operand_bridge(sp.b, "R.b", "", "uB_eq", "vB_eq", req, fw);
+    if (nc)
+        s += "abbrev cOp : AEAudit.Operand := { signed := false, width := " + std::to_string(nc) +
+             ", bits := [" + lean_operand_literal(*sp.c) + "] }\n";
+    if (nc) s += audit_unsigned_operand_bridge(*sp.c, "cOp", "cOp, ", "uC_eq", "vC_eq", req, fw);
+    const std::string wa = lean_operand_word(sp.a), wb = lean_operand_word(sp.b);
+    const std::string model = nc ? inp + ".result" : inp + ".product";
+    const std::string factor = wa + " * " + wb;
+    const std::string int_expr = nc ? ("(" + wa + " : Int) * (" + wb + " : Int) + (" +
+                                          lean_operand_word(*sp.c) + " : Int)")
+                                    : ("(" + wa + " : Int) * (" + wb + " : Int)");
+    const std::string nat_expr = nc ? (factor + " + " + lean_operand_word(*sp.c)) : factor;
+    std::string c_rw;
+    if (nc)
+        c_rw = "  rw [show AEAudit.addendValue i R.c = AEAudit.v i cOp by\n"
+               "    unfold AEAudit.addendValue\n    simp only [R, " + req + "]]\n  rw [vC_eq i]\n";
+    s += "theorem resultRes (i : Nat → Bool) : AEAudit.result R i = " + model + " i % 2^" +
+         std::to_string(W) + " := by\n"
+         "  unfold AEAudit.result " + model + std::string(nc ? " " + inp +
+             ".product " + inp + ".addend" : "") + "\n"
+         "  rw [vA_eq i, vB_eq i]\n" + c_rw +
+         "  simp only [R, " + req + std::string(nc ? "" : ", AEAudit.addendValue") +
+         ", Int.add_zero]\n"
+         "  rw [show " + int_expr + " = ((" + nat_expr + " : Nat) : Int) by push_cast; ring]\n"
+         "  have hmod : ((" + nat_expr + " : Nat) : Int) % ((2:Int)^" + std::to_string(W) + ") =\n"
+         "      (((" + nat_expr + ") % 2^" + std::to_string(W) + " : Nat) : Int) :=\n"
+         "    Int.natCast_emod _ _\n"
+         "  rw [hmod, Int.toNat_natCast]\n\n"
+         "theorem resultBridge (i : Nat → Bool) : AEAudit.result R i % " + inp + ".M =\n"
+         "    " + model + " i % " + inp + ".M := by\n"
+         "  rw [resultRes i]\n"
+         "  rw [show " + inp + ".M = 2^" + std::to_string(bit + 1) + " by simp [" + inp + ".M]]\n"
+         "  exact Nat.mod_mod_of_dvd (" + nat_expr + ") (by norm_num : 2^" +
+         std::to_string(bit + 1) + " ∣ 2^" + std::to_string(W) + ")\n\n"
+         "theorem retained (i : Nat → Bool) :\n"
+         "    AEAudit.po R i = some (AEAudit.bit (" + total + ") R.resultBit) := by\n"
+         "  unfold AEAudit.po\n  rw [graphEq]\n  simp only [R, " + req + "]\n"
+         "  rw [" + wcm + ".retained i]\n"
+         "  apply congrArg some\n  rw [AEAudit.bit, Nat.testBit_eq_decide_div_mod_eq]\n\n"
+         "theorem normalized (i : Nat → Bool) :\n"
+         "    " + total + " % 2 ^ (R.resultBit + 1) = AEAudit.result R i % 2 ^ (R.resultBit + 1) := by\n"
+         "  rw [show 2 ^ (R.resultBit + 1) = " + inp + ".M by simp [R, " + req + ", " + inp +
+         ".M]]\n"
+         "  rw [resultBridge i]\n  exact " + inp + ".normalized i\n\n"
+         "theorem " + std::string(nc ? "mac" : "mult") + " : AEAudit.Claim " + req + " :=\n"
+         "  AEAudit.finish (T := fun i => " + total + ") R retained normalized\n\n"
+         "end " + e2e + "\n";
+    return s;
+}
+
+// ---- the interface-v3 entry for a signed request ----------------------------
+[[nodiscard]] std::string audit_signed_c_bridge(const Operand& op, const std::string& op_expr,
+                                                const std::string& req, const std::string& fw,
+                                                const std::string& inp) {
+    const long nc = static_cast<long>(op.width);
+    const std::string wh = "(AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + inp + ".cNat : Int)";
+    const std::string explicit_rhs = op.signed_
+        ? (wh + " - (2:Int)^" + std::to_string(nc) +
+           " * AffinityEngine.FreshBoothBase.bi (" + fw + ".F.denote i " +
+           std::to_string(op.pu_literal(op.width - 1)) + ")")
+        : wh;
+    std::string s;
+    s += "theorem uC_eq (i : Nat → Bool) : AEAudit.u i " + op_expr +
+         " = wordOf i " + inp + ".cNat := by\n"
+         "  simp only [" + op_expr + ", AEAudit.u, AEAudit.boolToNat]\n"
+         "  rw " + audit_range_peel(nc) + "\n"
+         "  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n"
+         "    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n"
+         "    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, " + fw + ".wordOf,\n"
+         "    " + inp + ".cNat, Aig.denote_zero, Aig.denote_one]\n";
+    std::vector<std::string> pi;
+    for (unsigned k = 0; k < op.width; ++k)
+        if (op.bits[k].kind == BitSource::Kind::Pi)
+            pi.push_back(fw + ".pi i " + std::to_string(op.pu_literal(k)) +
+                         " (by decide) (by decide) (by decide)");
+    if (!pi.empty()) s += "  rw [" + joinstr(pi, ", ") + "]\n";
+    s += "  ring_nf\n";
+    s += "theorem addendS_eq (i : Nat → Bool) : " + inp + ".addendS i = " + explicit_rhs +
+         " := by\n"
+         "  unfold " + inp + ".addendS " + inp + ".cLinear\n";
+    s += op.signed_ ? "  rw [AffinityEngine.LinearTrace.evalAppend, AffinityEngine.LinearTrace.wpSound]\n"
+                    : "  rw [AffinityEngine.LinearTrace.wpSound]\n";
+    s += "  rw [show Int.ofNat (AffinityEngine.WeightedTraceGeneric.total " + fw + ".F i\n"
+         "        (AffinityEngine.FreshBoothBase.cols " + inp + ".cNat 0)) =\n"
+         "      (AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + inp + ".cNat : Int) by\n"
+         "    rw [AffinityEngine.FreshBoothBase.valTotal]\n"
+         "    simp only [pow_zero, one_mul, AffinityEngine.FreshBoothBase.wh]]\n"
+         "  simp only [AffinityEngine.FreshBoothBase.cols, AffinityEngine.WeightedTraceGeneric.total,\n"
+         "     AffinityEngine.WeightedTraceGeneric.weightAt, AffinityEngine.LinearTrace.eval,\n"
+         "     AffinityEngine.LinearTrace.valuation]\n"
+         "  norm_num\n  ring\n";
+    s += "theorem cOp_c (i : Nat → Bool) : AEAudit.v i " + op_expr + " = " + explicit_rhs +
+         " := by\n"
+         "  unfold AEAudit.v\n"
+         "  rw [uC_eq i]\n"
+         "  simp only [" + op_expr + ", List.getElem?_cons_zero, List.getElem?_cons_succ, "
+         "Option.map_some, Option.getD_some]\n"
+         "  simp only [AEAudit.bitValue]\n"
+         "  simp only [AEAudit.boolToNat]\n"
+         "  have hw : (wordOf i " + inp + ".cNat : Int) =\n"
+         "      AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + inp + ".cNat :=\n"
+         "    " + fw + ".wordOf_wh i " + inp + ".cNat\n"
+         "  rw [hw]\n";
+    if (op.signed_) {
+        const long signlit = static_cast<long>(op.pu_literal(op.width - 1));
+        s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
+             " (by decide) (by decide) (by decide)]\n"
+             "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
+             "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+    } else {
+        s += "  simp\n";
+    }
+    s += "theorem cBridge (i : Nat → Bool) : AEAudit.addendValue i R.c = " + inp + ".specC i := by\n"
+         "  rw [show " + inp + ".specC i = " + explicit_rhs + " from addendS_eq i]\n"
+         "  rw [show AEAudit.addendValue i R.c = AEAudit.v i " + op_expr + " by\n"
+         "    unfold AEAudit.addendValue\n    simp only [R, " + req + "]]\n"
+         "  exact cOp_c i\n";
+    return s;
+}
+
+[[nodiscard]] std::string audit_end2end_signed(const InputSpec& sp, long bit, long order,
+                                               const std::string& req, bool swap,
+                                               const std::string& prefix) {
+    const std::string e2e = namespace_name("End2End", prefix);
+    const std::string fw = namespace_name("FreshWord", prefix);
+    const std::string inp = namespace_name("InputSpec", prefix);
+    const std::string wcm = namespace_name("WeightedChain", prefix);
+    const std::string fr = namespace_name("FreshRawInput", prefix);
+    const long W = static_cast<long>(sp.result_width);
+    const long nc = sp.c ? static_cast<long>(sp.c->width) : 0;
+    const std::string total = "AffinityEngine.WeightedTraceGeneric.total " + fr +
+                              ".F i " + fr + ".frontier";
+    const std::string rec_field = swap ? "b" : "a";
+    const std::string data_field = swap ? "a" : "b";
+    const Operand& recoder = swap ? sp.b : sp.a;
+    const Operand& data = swap ? sp.a : sp.b;
+    std::string s;
+    s += "import " + module_name("WeightedChain", prefix) + "\n"
+         "import " + module_name("InputSpec", prefix) + "\n"
+         "import AEAudit.Request\nimport AEAudit.Finish\n"
+         "open PacSat " + fw + "\nnamespace " + e2e +
+         "\nset_option maxRecDepth 100000\n\n" "abbrev R := " + req + "\n\n"
+         "def aigEqBool (a b : Aig) : Bool :=\n"
+         "  (a.ninputs == b.ninputs) && (a.ands == b.ands) && (a.outputs == b.outputs) &&\n"
+         "  (a.aBits == b.aBits) && (a.bBits == b.bBits)\n\n"
+         "theorem aigEqBool_sound {a b : Aig} (h : aigEqBool a b = true) : a = b := by\n"
+         "  simp only [aigEqBool, Bool.and_eq_true] at h\n"
+         "  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h\n"
+         "  cases a; cases b; simp_all [beq_iff_eq]\n\n"
+         "theorem graphEq : R.graph = " + wcm + ".source := by\n"
+         "  apply aigEqBool_sound; native_decide\n\n";
+    s += audit_signed_operand_bridge(recoder, "R." + rec_field, "", fw + ".wRec",
+                                     "uRec_eq", "vRec_eq", inp + ".specA", req, fw);
+    s += audit_signed_operand_bridge(data, "R." + data_field, "", fw + ".w1",
+                                     "uData_eq", "vData_eq", inp + ".specB", req, fw);
+    std::string c_rw;
+    if (nc) {
+        s += "abbrev cOp : AEAudit.Operand := { signed := " +
+             std::string(sp.c->signed_ ? "true" : "false") + ", width := " + std::to_string(nc) +
+             ", bits := [" + lean_operand_literal(*sp.c) + "] }\n";
+        s += audit_signed_c_bridge(*sp.c, "cOp", req, fw, inp);
+        c_rw = "  rw [cBridge i]\n";
+    }
+    const std::string mul_comm = swap
+        ? "  rw [Int.mul_comm (" + inp + ".specB i) (" + inp + ".specA i)]\n"
+        : "";
+    s += "theorem resultRes (i : Nat → Bool) : AEAudit.result R i = " + inp +
+         ".resultNat i := by\n"
+         "  rw [" + inp + ".resultNat_spec i]\n"
+         "  unfold AEAudit.result\n"
+         "  rw [vRec_eq i, vData_eq i]\n" + c_rw +
+         "  simp only [R, " + req + "]\n" + mul_comm + "\n"
+         "theorem resultBridge (i : Nat → Bool) : AEAudit.result R i % 2^(R.resultBit + 1) = " +
+         inp + ".resultNat i % 2^(R.resultBit + 1) := by\n"
+         "  rw [resultRes i]\n\n"
+         "theorem retained (i : Nat → Bool) :\n"
+         "    AEAudit.po R i = some (AEAudit.bit (" + total + ") R.resultBit) := by\n"
+         "  unfold AEAudit.po\n  rw [graphEq]\n  simp only [R, " + req + "]\n"
+         "  rw [" + wcm + ".retained i]\n"
+         "  apply congrArg some\n  rw [AEAudit.bit, Nat.testBit_eq_decide_div_mod_eq]\n\n"
+         "theorem normalized (i : Nat → Bool) :\n"
+         "    " + total + " % 2 ^ (R.resultBit + 1) = AEAudit.result R i % 2 ^ (R.resultBit + 1) := by\n"
+         "  rw [resultRes i]\n"
+         "  have hb : R.resultBit = " + std::to_string(bit) + " := rfl\n"
+         "  rw [hb]\n";
+    if (bit + 1 == W) {
+        s += "  exact " + inp + ".normalized i\n\n";
+    } else {
+        s += "  have ht : " + total + " % 2^" + std::to_string(bit + 1) + " =" +
+             " " + total + " % 2^" + std::to_string(W) + " % 2^" + std::to_string(bit + 1) + " :=\n"
+             "    (Nat.mod_mod_of_dvd (" + total + ") (by norm_num : 2^" +
+             std::to_string(bit + 1) + " ∣ 2^" + std::to_string(W) + ")).symm\n"
+             "  rw [ht]\n"
+             "  have hr : " + inp + ".resultNat i % 2^" + std::to_string(bit + 1) +
+             " = " + inp + ".resultNat i % 2^" + std::to_string(W) + " % 2^" +
+             std::to_string(bit + 1) + " :=\n"
+             "    (Nat.mod_mod_of_dvd (" + inp + ".resultNat i) (by norm_num : 2^" +
+             std::to_string(bit + 1) + " ∣ 2^" + std::to_string(W) + ")).symm\n"
+             "  rw [hr]\n"
+             "  rw [" + inp + ".normalized i]\n"
+             "  rfl\n\n";
+    }
+    s += "theorem " + std::string(nc ? "mac" : "mult") + " : AEAudit.Claim " + req + " :=\n"
+         "  AEAudit.finish (T := fun i => " + total + ") R retained normalized\n\n"
+         "end " + e2e + "\n";
+    return s;
+}
+
+}  // namespace
+
 PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const fs::path& out,
                            const std::string& solver, const fs::path& support_dir,
                            const std::string& prefix) {
@@ -2150,7 +2519,10 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     const std::string sha = sha256_hex(raw_bytes);
     if (const Json* v = floor.find("original_sha256"); v && !v->is_null() && v->as_string() != sha)
         throw std::runtime_error("the supplied raw AIG is not the one in the witness");
-    const std::string spec_sha = json_field_str(floor, "spec_sha256");
+    // The auditor names the request from SHA256(raw) and SHA256(canonical spec);
+    // reproduce both from the trusted bytes here so the entry references the
+    // exact constant the auditor will generate (design §1, §3).
+    const std::string spec_sha = sha256_hex(sp.canonical_json());
     const long spec_ver = floor.find("spec_version") ? floor.at("spec_version").as_int().get_si() : 1;
 
     const Route route = read_route(E);
@@ -2258,15 +2630,11 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     emit_row_aliases(ir, augmented, rows_root, solver, "FreshRawInput", "F", prefix);
 
     const bool is_signed = sp.any_signed();
-    if (!math_rows.empty() || model != "radix8" || is_signed)
-        fs::copy_file(support_dir / "BoothMathSign.lean", rows_root / "BoothMathSign.lean",
-                      fs::copy_options::overwrite_existing);
-    if (model != "radix8")
-        fs::copy_file(support_dir / "PartialProductModels.lean", rows_root / "PartialProductModels.lean",
-                      fs::copy_options::overwrite_existing);
-    if (is_signed)
-        fs::copy_file(support_dir / "SignedArithmetic.lean", rows_root / "SignedArithmetic.lean",
-                      fs::copy_options::overwrite_existing);
+    // M5 design §2: the fixed arithmetic support (BoothMathSign,
+    // PartialProductModels, SignedArithmetic) is owned by the trusted
+    // installation, not copied into the proof bundle.  The generated modules
+    // import them from the audit package's trusted snapshot.
+    (void)support_dir;
 
     const fs::path specfile = rowdir / "input-spec.json";
     write_file(specfile, sp.canonical_json() + "\n");
@@ -2285,26 +2653,16 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
           "(the addend C is acc_current). -/\n"
         : "";
     const fs::path top = dest(odir, "End2End", prefix);
-    {
-        std::string s;
-        s += "import " + wcm + "\nimport " + icm + "\nimport ModularWeights\n"
-             "open PacSat AffinityEngine.FreeCutTruth AffinityEngine.WeightedTraceGeneric "
-             "AffinityEngine.ModularWeights\n"
-             "namespace " + e2e + "\nset_option maxRecDepth 60000\n\n"
-             "abbrev inputAig := " + namespace_name("WeightedChain", prefix) + ".source\n\n"
-             "private theorem bitOfModulo (x y : Nat) (h : x % " + p2str(bit + 1) + " = y % " +
-             p2str(bit + 1) + ") :\n    x / " + p2str(bit) + " % 2 = y / " + p2str(bit) +
-             " % 2 := by omega\n\n" + top_comment +
-             "theorem " + top_name + " (i : Nat → Bool) :\n"
-             "    (inputAig.outputs[" + std::to_string(order) + "]?).map (inputAig.denote i) =\n"
-             "      some (decide ((" + inp + "." + top_ref + " i / " + p2str(bit) +
-             ") % 2 = 1)) := by\n"
-             "  have H := " + namespace_name("WeightedChain", prefix) + ".retained i\n"
-             "  have N := bitOfModulo _ _ (" + inp + ".normalized i)\n"
-             "  exact H.trans (congrArg (fun v : Nat => some (decide (v=1))) N)\n\n"
-             "#print axioms " + top_name + "\nend " + e2e + "\n";
-        write_file(top, s);
-    }
+    const std::string req = "AEAudit.Request.r_" + sha + "_" + spec_sha;
+    // M5 design §3: the entry theorem's kernel type is exactly
+    // ``AEAudit.Claim R``; the proof reuses the weighted chain for ``retained``
+    // and bridges ``normalized`` onto the auditor-owned result.  The signed
+    // (Booth/recoder) layout routes the operands through ``specA``/``specB``
+    // (``result_nat_spec``).
+    write_file(top, is_signed ? audit_end2end_signed(sp, bit, order, req, swapped, prefix)
+                              : audit_end2end_unsigned(sp, bit, order, req, prefix));
+    (void)wcm; (void)icm; (void)e2e; (void)top_comment; (void)inp; (void)top_name;
+    (void)top_ref;
 
     std::vector<std::pair<std::string, Json>> man;
     man.emplace_back("source_sha256", Json::string(sha));
@@ -2314,10 +2672,12 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     man.emplace_back("product_bit", Json::integer(bit));
     man.emplace_back("output_index", Json::integer(order));
     if (nc) man.emplace_back("c_width", Json::integer(nc));
-    for (const char* k : {"raw_sha256", "spec_sha256", "spec_version"}) {
-        const Json* v = floor.find(k);
-        if (v && !v->is_null()) man.emplace_back(k, *v);
-    }
+    // Bind the request identity to the trusted bytes (never the manifest): the
+    // manifest restates SHA256(raw), SHA256(canonical spec) and the version the
+    // auditor independently recomputes.
+    man.emplace_back("raw_sha256", Json::string(sha));
+    man.emplace_back("spec_sha256", Json::string(spec_sha));
+    man.emplace_back("spec_version", Json::integer(spec_ver));
     if (is_signed) man.emplace_back("spec", sp.obj());
     man.emplace_back("entry", Json::string(top.string()));
     man.emplace_back("roots", Json::array({Json::string(odir.string()), Json::string(rows_root.string())}));

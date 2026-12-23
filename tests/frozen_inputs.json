@@ -874,7 +874,7 @@
     "search/emit_word_aggregate.py": "4ee8df01d074af04d0e231c359531018704269bb69749a0adb52db3c4b984175",
     "search/input_spec.py": "7ff97f2e7debd9183bde9924abf722c0303d7da975e11c5b2fcf9f89a8d4e841",
     "search/lean_build_graph.py": "e5f06fb5d8bfd4fe9000760f9c0aaad459f731474409f11d3257fa8c0621b7e5",
-    "search/prepare_lean.py": "0294546fb8cc0ae6dffd1001eecb3a2b699a201fc05321424b7362e5798edb0d",
+    "search/prepare_lean.py": "3a83099f9595a3d476ed471de09e107ece779fa344b9505111d57aad49a1b64c",
     "search/prepare_lean_assumed.py": "6c56d697de9f45cf15856d76d24c15c8e26c78623a3e8cd6e3a2eec121a3cd4d",
     "search/run_search.py": "998cf95469ebe0c2b77495496c9214f3a515cf2f0f5d4819c1866c37d97106a1",
     "search/run_with_lean.py": "96a3f7fa140c0ab167a15fa172986e4c9d4063341674308df86bef0892e952e4",
@@ -904,8 +904,8 @@
     "schemas/word-spec.schema.json": "bc48fa9e3be066c8b24c0abd9873e26914e8b8defe62ad541b5a214ae59128c9"
   },
   "source": {
-    "branch": "guangchenli/m5-relock5",
-    "source_sha": "67da188439df38a1b467e8a2eb83563a29819975"
+    "branch": "guangchenli/m5-fix-d7-2",
+    "source_sha": "756f12c4e1272e8b63b6f1fbf17d46d25620620d"
   },
   "toolchain": {
     "cadical": {

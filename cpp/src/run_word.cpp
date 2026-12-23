@@ -358,31 +358,36 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
                                  "this receipt cannot be upgraded to a different signedness or layout");
     const fs::path manifest_path = emit::prefixed_dir(proof, prefix) / "build-manifest.json";
     const Json manifest = parse_json(read_file(manifest_path), true);
-    std::vector<std::string> argv = {in.python.string(), in.lean_build_graph.string(),
-                                     jstr(manifest, "entry"), "--roots"};
-    for (const Json& root : manifest.at("roots").as_array()) argv.push_back(root.as_string());
-    argv.push_back("--lean");
-    argv.push_back(fs::absolute(in.lean).string());
-    argv.push_back("--oleans");
-    argv.push_back((replay / "oleans").string());
-    argv.push_back("--logs");
-    argv.push_back((replay / "lean-audit").string());
-    argv.push_back("--audit");
-    argv.push_back(jstr(manifest, "audit_theorem"));
-    argv.push_back("--jobs");
-    argv.push_back(std::to_string(jobs));
-    argv.push_back("--cpus");
-    argv.push_back(std::to_string(cpus));
-    argv.push_back("--seconds");
-    argv.push_back(std::to_string(in.lean_seconds));
-    argv.push_back("--memory-mib");
-    argv.push_back(std::to_string(in.lean_memory_mib));
+    // M5 §"生成端与验收": the independent verdict comes from the out-of-library
+    // ``ae-audit`` (interface v3, kernel type exactly ``AEAudit.Claim R``), not
+    // from the frozen Python reader.
+    const fs::path audit_dir = replay / "lean-audit";
+    const fs::path request_spec = d / "input-spec.json";
+    // The auditor requires the trusted specification in its exact canonical
+    // InputSpec form (no trailing newline); the manifest digest is over those
+    // same bytes.
+    write_file(request_spec, request.canonical_json());
+    std::vector<std::string> argv = {in.ae_audit.string(),
+                                     "--manifest", manifest_path.string(),
+                                     "--raw", raw.string(),
+                                     "--spec", request_spec.string(),
+                                     "--policy", in.policy.string(),
+                                     "--schema", in.schema.string(),
+                                     "--out", audit_dir.string(),
+                                     "--trusted-lean", in.trusted_lean.string(),
+                                     "--lean", fs::absolute(in.lean).string(),
+                                     "--jobs", std::to_string(jobs),
+                                     "--cpus", std::to_string(cpus)};
+    if (!prefix.empty()) {
+        argv.push_back("--module-prefix");
+        argv.push_back(prefix);
+    }
     for (const fs::path& path : in.lean_paths) {
         argv.push_back("--lean-path");
         argv.push_back(fs::weakly_canonical(path).string());
     }
     run_command(argv, replay / "lean-audit.log", 0, {});
-    const fs::path audit_index = replay / "lean-audit" / "index.json";
+    const fs::path audit_index = audit_dir / "index.json";
     if (!fs::is_regular_file(audit_index))
         throw std::runtime_error("the independent audit wrote no index.json");
     const Json audit = parse_json(read_file(audit_index), true);
@@ -466,6 +471,10 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         wi.run_search_py = in.run_search_py;
         wi.python = in.python;
         wi.lean_build_graph = in.lean_build_graph;
+        wi.ae_audit = in.ae_audit;
+        wi.policy = in.policy;
+        wi.schema = in.schema;
+        wi.trusted_lean = in.trusted_lean;
         const WithLeanOutcome r = run_with_lean(wi);
         std::string state = "failed";
         const fs::path status_path = (out / label) / "status.json";

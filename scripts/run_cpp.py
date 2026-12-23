@@ -147,6 +147,8 @@ def main():
                   '--policy', a.policy, '--schema', a.schema, '--out', audit,
                   '--trusted-lean', a.trusted_lean,
                   '--lean', lean, '--jobs', '1', '--cpus', '1']
+    if prefix:
+        audit_args += ['--module-prefix', prefix]
     for q in lean_path:
         audit_args += ['--lean-path', q]
     call(audit_args)
