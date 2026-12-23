@@ -10,5 +10,6 @@
   "front_module": "AffinityEngine.FreshRawInput",
   "total": "AffinityEngine.WeightedTraceGeneric.total",
   "input_type": "Nat → Bool",
-  "import_support": "WeightedTraceGeneric"
+  "import_support": "WeightedTraceGeneric",
+  "aig_module": "PacSat"
 }

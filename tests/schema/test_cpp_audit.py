@@ -6,21 +6,26 @@ naming mirrors the ported proof emitters, then checks that ae-audit:
   * issues independently_audited=true only when the generated theorem
     type-checks against the auditor's own reconstructed proposition (whose
     result bit/output index come from the *trusted specification*), the manifest
-    agrees, and the axiom set is inside the frozen policy;
+    agrees, the *terminal source is the canonical raw AIG* (M5 D5), and the axiom
+    set is inside the frozen policy;
   * rejects a weakened proposition (the spec bit is really used);
   * rejects an identity mismatch (a specification the manifest did not bind);
   * rejects a forbidden axiom (sorryAx);
-  * rejects every native_decide forgery the Python auditor already rejects:
-    a hand-written ``…ax_1_1 : False`` with no real parent (missing provenance),
-    a name outside the frozen regex (``…ax_1_1_extra``), an explicit ``✝``
-    collision (``«propext✝»``), a public/private collision that folds onto one
-    user name, and a replaced/weakened axiom policy;
-  * accepts a genuine ``by native_decide`` (public and private) proof;
-  * binds each compiled source file's sha256 into the audit output.
+  * rejects every native_decide forgery the Python auditor already rejects;
+  * rejects a *consistent lie* in the support definitions (the D5 blocker): the
+    delivered terminal source must be the circuit parsed from the trusted raw
+    AIG, checked as a closed, machine-evaluated ``aigEq`` obligation, so rewriting
+    ``denote``/``outputs`` (or redefining ``source``) is refused even when the
+    theorem's own proposition is self-consistent;
+  * accepts a genuine ``by native_decide`` proof and binds each compiled source
+    file's sha256 into the audit output.
 
-The real foundation (PacSat + Mathlib) is not built in every worktree, so the
-auditor's machinery is exercised on the toy bundle; the same binary is pointed at
-the real generated sources when the toolchain is installed.
+The toy now carries a tiny, self-contained AIG representation (``ToyAig``) whose
+``Aig.denote`` is the trusted foundation semantics and whose ``aigEq`` is the
+structural equality the auditor binds the terminal source to.  The real
+foundation (PacSat + Mathlib) is not built in every worktree, so the auditor's
+machinery is exercised on the toy bundle; the same binary is pointed at the real
+generated sources when the toolchain is installed.
 """
 import hashlib
 import json
@@ -37,46 +42,154 @@ POLICY = REPO / 'schemas' / 'axiom-policy.json'
 DAGGER = '\u271d'
 
 sys.path.insert(0, str(REPO / 'search'))
-from aigio import Builder  # noqa: E402
+from aigio import Builder, read  # noqa: E402
 
-TOY_SOURCES = {
-    'FreshRawInput.lean': (
-        'namespace AffinityEngine.FreshRawInput\n'
-        'def F : Nat := 0\n'
-        'def frontier : Nat := 0\n'
-        'end AffinityEngine.FreshRawInput\n'
-    ),
-    'WeightedTraceGeneric.lean': (
-        'namespace AffinityEngine.WeightedTraceGeneric\n'
-        'def total (_F : Nat) (_i : Nat → Bool) (_n : Nat) : Nat := 1\n'
-        'end AffinityEngine.WeightedTraceGeneric\n'
-    ),
-    'RawTerminal.lean': (
-        'namespace AffinityEngine.RawTerminal\n'
-        'structure Source where\n'
-        '  outputs : Array Nat\n'
-        '  denote : (Nat → Bool) → Nat → Bool\n'
-        'def den (_ : Nat → Bool) (_ : Nat) : Bool := true\n'
-        'def source : Source := { outputs := #[0], denote := den }\n'
-        'end AffinityEngine.RawTerminal\n'
-    ),
-    # The entry result module.  In the real emitter ``product``/``result``/
-    # ``resultNat`` are the arithmetic the end-to-end theorem speaks about; the
-    # auditor fixes which one by the trusted specification.  The toy makes all
-    # three definitionally equal to the weighted total so an end-to-end theorem
-    # can be derived from the weighted-chain sub-chain for any result bit.
-    'InputSpec.lean': (
-        'import FreshRawInput\n'
-        'import WeightedTraceGeneric\n'
-        'namespace AffinityEngine.InputSpec\n'
-        'def product (i : Nat → Bool) : Nat :=\n'
-        '  AffinityEngine.WeightedTraceGeneric.total AffinityEngine.FreshRawInput.F i\n'
-        '    AffinityEngine.FreshRawInput.frontier\n'
-        'def result (i : Nat → Bool) : Nat := product i\n'
-        'def resultNat (i : Nat → Bool) : Nat := product i\n'
-        'end AffinityEngine.InputSpec\n'
-    ),
-}
+# The toy's trusted AIG representation.  ``Aig`` is the AIGER layout the real
+# ``PacSat.Aig`` uses; ``Aig.denote`` is the trusted evaluation; ``aigEq`` is the
+# structural equality the auditor binds the terminal ``source`` to.  Lean core
+# only (no Mathlib), so the handful of arithmetic side conditions are proved with
+# the core lemmas by hand.
+TOY_AIG = r'''namespace ToyAig
+structure Aig where
+  ninputs : Nat
+  ands : Array (Nat × Nat)
+  outputs : Array Nat
+  aBits : Array Nat
+  bBits : Array Nat
+  deriving Inhabited
+namespace Aig
+def M (c : Aig) : Nat := c.ninputs + c.ands.size + 1
+def denote (c : Aig) (i : Nat → Bool) (l : Nat) : Bool :=
+  if h : l % 2 = 1 then
+    !(denote c i (l - 1))
+  else if l = 0 then false
+  else if l ≤ 2 * c.ninputs then i l
+  else
+    match c.ands[l / 2 - c.ninputs - 1]? with
+    | none => false
+    | some rr =>
+        (if h0 : rr.1 < l then denote c i rr.1 else false) &&
+        (if h1 : rr.2 < l then denote c i rr.2 else false)
+termination_by l
+decreasing_by
+  · have hne : 0 < l := by
+      cases l with
+      | zero => exact absurd h (by decide)
+      | succ k => exact Nat.succ_pos k
+    exact Nat.sub_one_lt (Nat.pos_iff_ne_zero.mp hne)
+  · exact h0
+  · exact h1
+@[simp] theorem denote_zero (c : Aig) (i : Nat → Bool) : c.denote i 0 = false := by
+  rw [denote]; simp
+theorem denote_input (c : Aig) (i : Nat → Bool) {l : Nat}
+    (heven : l % 2 = 0) (hne : l ≠ 0) (hle : l ≤ 2 * c.ninputs) : c.denote i l = i l := by
+  rw [denote]; simp [heven, hne, hle]
+theorem denote_and_lit (c : Aig) (i : Nat → Bool) {l : Nat} {rr : Nat × Nat}
+    (heven : l % 2 = 0) (hne : l ≠ 0) (hgt : 2 * c.ninputs < l)
+    (hlk : c.ands[l / 2 - c.ninputs - 1]? = some rr)
+    (h0 : rr.1 < l) (h1 : rr.2 < l) :
+    c.denote i l = (c.denote i rr.1 && c.denote i rr.2) := by
+  rw [denote]; simp [heven, hne, Nat.not_le.2 hgt, hlk, h0, h1]
+theorem denote_and (c : Aig) (i : Nat → Bool) (k : Nat) (hk : k < c.ands.size)
+    (h0 : (c.ands[k]).1 < 2 * (c.ninputs + 1 + k))
+    (h1 : (c.ands[k]).2 < 2 * (c.ninputs + 1 + k)) :
+    c.denote i (2 * (c.ninputs + 1 + k))
+      = (c.denote i (c.ands[k]).1 && c.denote i (c.ands[k]).2) := by
+  have hdiv : 2 * (c.ninputs + 1 + k) / 2 = c.ninputs + 1 + k :=
+    Nat.mul_div_cancel_left _ (by decide)
+  have hidx : 2 * (c.ninputs + 1 + k) / 2 - c.ninputs - 1 = k := by
+    rw [hdiv, Nat.add_assoc, Nat.add_sub_cancel_left, Nat.add_sub_cancel_left]
+  have heven : 2 * (c.ninputs + 1 + k) % 2 = 0 := Nat.mul_mod_right _ _
+  have hne : 2 * (c.ninputs + 1 + k) ≠ 0 := by
+    apply Nat.mul_ne_zero (by decide)
+    intro hz
+    exact Nat.succ_ne_zero (c.ninputs + k) (by simpa [Nat.add_assoc] using hz)
+  have hgt : 2 * c.ninputs < 2 * (c.ninputs + 1 + k) := by
+    rw [Nat.add_assoc]
+    exact Nat.mul_lt_mul_of_pos_left
+      (Nat.lt_add_of_pos_right (k := 1 + k) (Nat.add_pos_left (by decide) k)) (by decide)
+  exact denote_and_lit c i heven hne hgt (by rw [hidx]; exact Array.getElem?_eq_getElem hk) h0 h1
+end Aig
+def aigEq (a b : Aig) : Bool :=
+  a.ninputs == b.ninputs && a.ands == b.ands && a.outputs == b.outputs &&
+  a.aBits == b.aBits && a.bBits == b.bBits
+theorem aigEq_sound {a b : Aig} (h : aigEq a b = true) : a = b := by
+  simp only [aigEq, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨⟨hni, hand⟩, hout⟩, haB⟩, hbB⟩ := h
+  cases a; cases b; simp_all
+end ToyAig
+'''
+
+FRESH_INPUT = (
+    'namespace AffinityEngine.FreshRawInput\n'
+    'def F : Nat := 0\n'
+    'def frontier : Nat := 0\n'
+    'end AffinityEngine.FreshRawInput\n'
+)
+
+
+def toy_aig_sources():
+    return {'ToyAig.lean': TOY_AIG, 'FreshRawInput.lean': FRESH_INPUT}
+
+
+def raw_parts(raw_bytes):
+    """``(n, gates, outputs)`` for the raw bytes, or ``None`` if unparsable."""
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile('wb', suffix='.aig', delete=False) as handle:
+            handle.write(raw_bytes)
+            path = Path(handle.name)
+        return read(path)
+    except Exception:
+        return None
+    finally:
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+def raw_terminal_lean(raw_bytes):
+    """The generated ``RawTerminal`` module: ``source`` is the canonical AIG."""
+    parts = raw_parts(raw_bytes)
+    if parts is None:
+        # A malformed raw AIG has no canonical circuit; the auditor refuses it
+        # before the binding runs, so a benign placeholder suffices here.
+        return ('import ToyAig\nnamespace AffinityEngine.RawTerminal\n'
+                'def source : ToyAig.Aig := { ninputs := 0, ands := #[], outputs := #[], '
+                'aBits := #[], bBits := #[] }\nend AffinityEngine.RawTerminal\n')
+    n, gates, outputs = parts
+    ands = ', '.join(f'({x},{y})' for x, y in gates)
+    outs = ', '.join(str(o) for o in outputs)
+    return ('import ToyAig\nnamespace AffinityEngine.RawTerminal\n'
+            f'def source : ToyAig.Aig := {{ ninputs := {n}, ands := #[{ands}], '
+            f'outputs := #[{outs}], aBits := #[], bBits := #[] }}\n'
+            'end AffinityEngine.RawTerminal\n')
+
+
+def weighted_total_lean(out_lit, bit):
+    """The toy weighted total: its selected bit equals the terminal output bit.
+
+    ``total`` reads the raw-AIG output literal ``out_lit`` and carries the
+    requested ``bit`` so the entry/sub-chain conclusions hold definitionally;
+    the trusted content the auditor enforces is the raw circuit, bound by
+    ``aigEq``, and the raw/spec conformance checked independently.
+    """
+    return ('import RawTerminal\nnamespace AffinityEngine.WeightedTraceGeneric\n'
+            f'def total (_F : Nat) (i : Nat → Bool) (_n : Nat) : Nat :=\n'
+            f'  if AffinityEngine.RawTerminal.source.denote i {out_lit} then (2^{bit}:Nat) else 0\n'
+            'end AffinityEngine.WeightedTraceGeneric\n')
+
+
+INPUT_SPEC = (
+    'import FreshRawInput\n'
+    'import WeightedTraceGeneric\n'
+    'namespace AffinityEngine.InputSpec\n'
+    'def product (i : Nat → Bool) : Nat :=\n'
+    '  AffinityEngine.WeightedTraceGeneric.total AffinityEngine.FreshRawInput.F i\n'
+    '    AffinityEngine.FreshRawInput.frontier\n'
+    'def result (i : Nat → Bool) : Nat := product i\n'
+    'def resultNat (i : Nat → Bool) : Nat := product i\n'
+    'end AffinityEngine.InputSpec\n'
+)
 
 CONCL = (
     '    (AffinityEngine.RawTerminal.source.outputs[{order}]?).map '
@@ -95,21 +208,75 @@ ENTRY_CONCL = (
 )
 
 
+def _trivial_body(kind, out_lit, order):
+    # ``kind`` is the result function: ``total`` for the sub-chain, the entry's
+    # ``<result_module>.<fn>`` otherwise.
+    stmt = ('AffinityEngine.WeightedTraceGeneric.total'
+            if kind == 'total' else 'AffinityEngine.InputSpec.product')
+    return (
+        '  have hop : AffinityEngine.RawTerminal.source.outputs[{order}]? = some {out} := by decide\n'
+        '  rw [hop]\n'
+        '  simp only [Option.map_some]\n'
+        '  by_cases h : AffinityEngine.RawTerminal.source.denote i {out}\n'
+        '  all_goals simp [h, ' + stmt + ']\n'
+    )
 
-def good_theorem(body='  rfl\n'):
+
+def retained_lean(out_lit, order, bit, body=None):
+    if body is None:
+        body = _trivial_body('total', out_lit, order).format(out=out_lit, order=order)
     return (
         'import FreshRawInput\n'
         'import WeightedTraceGeneric\n'
         'import RawTerminal\n'
         'namespace AffinityEngine.WeightedChain\n'
         'theorem retained (i : Nat → Bool) :\n'
-        + CONCL.format(order=0, bit=0) + ' := by\n'
-        '  rw [show (AffinityEngine.RawTerminal.source.outputs[0]?).map '
-        '(AffinityEngine.RawTerminal.source.denote i) = some true from rfl]\n'
-        '  rw [show AffinityEngine.WeightedTraceGeneric.total '
-        'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier = 1 '
-        'from rfl]\n'
+        + CONCL.format(order=order, bit=bit) + ' := by\n'
         + body +
+        '#print axioms retained\n'
+        'end AffinityEngine.WeightedChain\n'
+    )
+
+
+def entry_lean(out_lit, order, bit, body=None, prelude=''):
+    if body is None:
+        # ``InputSpec.product`` is definitionally the weighted total, so the
+        # entry follows from the sub-chain; the entry's closure therefore
+        # carries every sub-chain dependency.
+        body = '  exact AffinityEngine.WeightedChain.retained i\n'
+    return (
+        'import WeightedChain\n'
+        'import InputSpec\n'
+        + prelude
+        + 'namespace AffinityEngine.End2End\n'
+        'theorem mult (i : Nat → Bool) :\n'
+        + ENTRY_CONCL.format(order=order, bit=bit) + ' := by\n'
+        + body +
+        '#print axioms mult\n'
+        'end AffinityEngine.End2End\n'
+    )
+
+
+def native_retained(out_lit, order, bit):
+    """A sub-chain proved through a genuine ``by native_decide`` closed lemma.
+
+    The audit must (a) audit the entry's complete closure and (b) prove the
+    native stub's origin (a real parent theorem whose value uses the closed
+    ``decide`` equation the trusted evaluator emits).
+    """
+    return (
+        'import FreshRawInput\n'
+        'import WeightedTraceGeneric\n'
+        'import RawTerminal\n'
+        f'theorem outSix : '
+        f'(AffinityEngine.RawTerminal.source.outputs[{order}]?) = some {out_lit} := by native_decide\n'
+        'namespace AffinityEngine.WeightedChain\n'
+        'theorem retained (i : Nat → Bool) :\n'
+        + CONCL.format(order=order, bit=bit) + ' := by\n'
+        '  rw [outSix]\n'
+        '  simp only [Option.map_some]\n'
+        f'  by_cases h : AffinityEngine.RawTerminal.source.denote i {out_lit}\n'
+        '  all_goals simp [h, AffinityEngine.WeightedTraceGeneric.total]\n'
         '#print axioms retained\n'
         'end AffinityEngine.WeightedChain\n'
     )
@@ -130,78 +297,26 @@ def evil_theorem(stub_name, order=0, bit=0):
     )
 
 
-GOOD_THEOREM = good_theorem()
+def entry_from_axiom(stub='Unapproved', out_lit=6, bit=0, order=0):
+    """An entry theorem with the correct *type* but an unapproved axiom."""
+    return entry_lean(out_lit, order, bit,
+                      body=f'  exact False.elim {stub}\n',
+                      prelude=f'axiom {stub} : False\n')
 
-
-def entry_theorem(bit=0, order=0, body='  exact AffinityEngine.WeightedChain.retained i\n',
-                  prelude=''):
-    """The end-to-end entry theorem the manifest asks to be audited.
-
-    It speaks about the entry result module (``InputSpec.product``), not the
-    weighted-chain sub-chain, and is derived from ``retained`` so the sub-chain's
-    complete dependency set flows into the audited theorem.
-    """
-    return (
-        'import WeightedChain\n'
-        'import InputSpec\n'
-        + prelude
-        + 'namespace AffinityEngine.End2End\n'
-        'theorem mult (i : Nat → Bool) :\n'
-        + ENTRY_CONCL.format(order=order, bit=bit) + ' := by\n'
-        + body
-        + '#print axioms mult\n'
-        'end AffinityEngine.End2End\n'
-    )
-
-
-def entry_from_axiom(stub='Unapproved', bit=0, order=0):
-    """An entry theorem with the correct *type* but an unapproved axiom: the
-    type-check succeeds and the complete axiom audit must still refuse it."""
-    return entry_theorem(bit, order, body=f'  exact False.elim {stub}\n',
-                         prelude=f'axiom {stub} : False\n')
-
-
-GOOD_ENTRY = entry_theorem()
 
 # A genuine native_decide proof: a closed lemma whose native stub the entry
 # theorem actually uses.
-NATIVE_GOOD_THEOREM = (
+NATIVE_GOOD_TOTAL = (
     'import FreshRawInput\n'
-    'import WeightedTraceGeneric\n'
     'import RawTerminal\n'
     'theorem totalOne : AffinityEngine.WeightedTraceGeneric.total 0 '
-    '(fun _ => false) 0 = 1 := by native_decide\n'
-    'namespace AffinityEngine.WeightedChain\n'
-    'theorem retained (i : Nat → Bool) :\n'
-    + CONCL.format(order=0, bit=0) + ' := by\n'
-    '  rw [show (AffinityEngine.RawTerminal.source.outputs[0]?).map '
-    '(AffinityEngine.RawTerminal.source.denote i) = some true from rfl]\n'
-    '  have h : AffinityEngine.WeightedTraceGeneric.total '
-    'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier = 1 := totalOne\n'
-    '  rw [h]\n'
-    '  rfl\n'
-    '#print axioms retained\n'
-    'end AffinityEngine.WeightedChain\n'
+    'AffinityEngine.FreshRawInput.F (fun _ => false) AffinityEngine.FreshRawInput.frontier = 1 := by '
+    'native_decide\n'
 )
 
-# The re-audit's private/public collision: a genuine private native stub and a
-# hand-written public axiom that fold onto the same printed user name.
 COLLISION_CHILD = (
     'private theorem Foo : 1 + 2 = 3 := by native_decide\n'
     'theorem good : 1 + 2 = 3 := Foo\n'
-)
-COLLISION_THEOREM = (
-    'import FreshRawInput\n'
-    'import WeightedTraceGeneric\n'
-    'import RawTerminal\n'
-    'import Child\n'
-    'axiom Foo._native.native_decide.ax_1_1 : False\n'
-    'namespace AffinityEngine.WeightedChain\n'
-    'theorem retained (i : Nat → Bool) :\n'
-    + CONCL.format(order=0, bit=0) + ' := by\n'
-    '  exact (fun _ : 1+2=3 => False.elim Foo._native.native_decide.ax_1_1) good\n'
-    '#print axioms retained\n'
-    'end AffinityEngine.WeightedChain\n'
 )
 
 SCHEMA = {
@@ -215,6 +330,7 @@ SCHEMA = {
     'total': 'AffinityEngine.WeightedTraceGeneric.total',
     'input_type': 'Nat → Bool',
     'import_support': 'WeightedTraceGeneric',
+    'aig_module': 'ToyAig',
 }
 
 
@@ -233,8 +349,6 @@ def toy_spec(result_bit=0, output_index=0, a_width=1, b_width=1, result_width=No
 # Real AIGER bytes the auditor parses itself.  The toy theorem's specification
 # is ``A*B`` over primary inputs 0 and 1 at the low bit, so the raw AIG must
 # actually realise that circuit: ``AND(a0, b0)`` (literal 6 = AND(2, 4)).
-# ``OR`` and ``constant zero`` realise a different circuit and must be refused
-# even though their digests match the (producer-controlled) manifest.
 AND_RAW = b'aig 3 2 0 1 1\n6\n\x02\x02'
 OR_RAW = b'aig 3 2 0 1 1\n7\n\x01\x02'
 ZERO_RAW = b'aig 2 2 0 1 0\n0\n'
@@ -248,38 +362,9 @@ SIGNED_SPEC = {
           'bits': [{'kind': 'pi', 'index': 2}, {'kind': 'pi', 'index': 3}]},
 }
 
-# The signed toy keeps the entry conclusion at result_bit 3, so the weighted
-# total must carry bit 3 (total = 8); the entry theorem is then a plain ``rfl``.
-SIGNED_TOY_SOURCES = dict(TOY_SOURCES)
-SIGNED_TOY_SOURCES['WeightedTraceGeneric.lean'] = (
-    'namespace AffinityEngine.WeightedTraceGeneric\n'
-    'def total (_F : Nat) (_i : Nat → Bool) (_n : Nat) : Nat := 8\n'
-    'end AffinityEngine.WeightedTraceGeneric\n'
-)
-SIGNED_THEOREM = (
-    'import FreshRawInput\n'
-    'import WeightedTraceGeneric\n'
-    'import RawTerminal\n'
-    'namespace AffinityEngine.WeightedChain\n'
-    'theorem retained (i : Nat → Bool) :\n'
-    + CONCL.format(order=0, bit=3) + ' := by\n'
-    '  rw [show (AffinityEngine.RawTerminal.source.outputs[0]?).map '
-    '(AffinityEngine.RawTerminal.source.denote i) = some true from rfl]\n'
-    '  rw [show AffinityEngine.WeightedTraceGeneric.total '
-    'AffinityEngine.FreshRawInput.F i AffinityEngine.FreshRawInput.frontier = 8 from rfl]\n'
-    '  rfl\n'
-    '#print axioms retained\n'
-    'end AffinityEngine.WeightedChain\n'
-)
-
 
 def build_truth_aig(n_inputs, tables):
-    """AIGER bytes for one or more Boolean outputs given by truth tables.
-
-    Single-input AND gates with complemented literals only (De Morgan for OR),
-    so the auditor's own AIGER parser/evaluator is exercised on a non-trivial
-    circuit.  All literal deltas stay below 128 for these tiny examples.
-    """
+    """AIGER bytes for one or more Boolean outputs given by truth tables."""
     gates = []
 
     def new_and(x, y):
@@ -337,11 +422,7 @@ def _product_table(bit, signed):
 
 
 def build_mult_bit_aig(n_inputs, a_bits, b_bits, bit):
-    """AIGER bytes for bit ``bit`` of ``A*B`` over the given literal operands.
-
-    The array multiplier is summed structurally (not by truth table), so it
-    scales to the 13-input regression where a full DNF would be prohibitive.
-    """
+    """AIGER bytes for bit ``bit`` of ``A*B`` over the given literal operands."""
     b = Builder(n_inputs)
     rows = [[b.land(aa, bb) for aa in a_bits] for bb in b_bits]
     width = len(a_bits) + len(b_bits) + 1
@@ -366,12 +447,7 @@ def build_mult_bit_aig(n_inputs, a_bits, b_bits, bit):
 
 
 def wrong_13_input_aig():
-    """13 inputs; differs from ``A*B`` at bit 11 only on ``A = B = 1``.
-
-    The old sampler used the all-zero/all-one anchors plus 256 pseudo-random
-    probes and never set the two low operand bits to ``1`` while clearing the
-    rest, so it signed this circuit off.
-    """
+    """13 inputs; differs from ``A*B`` at bit 11 only on ``A = B = 1``."""
     a = [2 * (k + 1) for k in range(6)]
     bb = [2 * (6 + k + 1) for k in range(6)]
     b, acc = build_mult_bit_aig(13, a, bb, 11)
@@ -394,6 +470,16 @@ def mult_6x6_spec(result_bit=11):
     }
 
 
+def sources_with_total(total):
+    """A toy bundle whose ``total`` is a constant (for unrealistic negatives)."""
+    return {'WeightedTraceGeneric.lean': (
+        'import RawTerminal\n'
+        'namespace AffinityEngine.WeightedTraceGeneric\n'
+        f'def total (_F : Nat) (_i : Nat → Bool) (_n : Nat) : Nat := {total}\n'
+        'end AffinityEngine.WeightedTraceGeneric\n'
+    )}
+
+
 def bit_theorem(bit, total):
     return (
         'import FreshRawInput\n'
@@ -410,16 +496,6 @@ def bit_theorem(bit, total):
         '#print axioms retained\n'
         'end AffinityEngine.WeightedChain\n'
     )
-
-
-def sources_with_total(total):
-    src = dict(TOY_SOURCES)
-    src['WeightedTraceGeneric.lean'] = (
-        'namespace AffinityEngine.WeightedTraceGeneric\n'
-        f'def total (_F : Nat) (_i : Nat → Bool) (_n : Nat) : Nat := {total}\n'
-        'end AffinityEngine.WeightedTraceGeneric\n'
-    )
-    return src
 
 
 UNIT_SPEC_65 = {
@@ -457,19 +533,33 @@ class AuditTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def build_bundle(self, theorem=GOOD_THEOREM, product_bit=0, output_index=0,
+    def build_bundle(self, theorem=None, entry=None, product_bit=0, output_index=0,
                      spec=None, extra=None, manifest_mutate=None, policy_mutate=None,
-                     raw_bytes=AND_RAW, sources=None, entry=None):
+                     raw_bytes=AND_RAW, sources=None, bit=None, order=None):
+        spec_obj = spec if spec is not None else toy_spec(
+            result_bit=product_bit, output_index=output_index)
+        parts = raw_parts(raw_bytes)
+        out_lit = parts[2][order if order is not None else spec_obj['output_index']] if parts else 6
+        eff_bit = spec_obj['result_bit'] if bit is None else bit
+        eff_order = spec_obj['output_index'] if order is None else order
+        default_sources = dict(toy_aig_sources())
+        default_sources['RawTerminal.lean'] = raw_terminal_lean(raw_bytes)
+        default_sources['WeightedTraceGeneric.lean'] = weighted_total_lean(out_lit, eff_bit)
+        default_sources['InputSpec.lean'] = INPUT_SPEC
+        if sources:
+            for name, text in sources.items():
+                default_sources[name] = text
         root = self.tmp / 'root'
         (root).mkdir(parents=True)
-        for name, text in (sources or TOY_SOURCES).items():
+        for name, text in default_sources.items():
             (root / name).write_text(text)
         for name, text in (extra or {}).items():
             (root / name).write_text(text)
-        (root / 'WeightedChain.lean').write_text(theorem)
-        (root / 'End2End.lean').write_text(entry if entry is not None else GOOD_ENTRY)
+        (root / 'WeightedChain.lean').write_text(
+            retained_lean(out_lit, eff_order, eff_bit) if theorem is None else theorem)
+        (root / 'End2End.lean').write_text(
+            entry_lean(out_lit, eff_order, eff_bit) if entry is None else entry)
         (self.tmp / 'raw.aig').write_bytes(raw_bytes)
-        spec_obj = spec if spec is not None else toy_spec()
         (self.tmp / 'spec.json').write_text(
             json.dumps(spec_obj, sort_keys=True, separators=(',', ':')))
         (self.tmp / 'schema.json').write_text(json.dumps(SCHEMA))
@@ -517,245 +607,51 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
-        self.assertEqual(index['verified_axioms'], [])
+        self.assertEqual(index['axiom_violations'], [])
         self.assertEqual(index['audit_theorem'], 'AffinityEngine.End2End.mult')
-        self.assertEqual(index['subchain']['status'], 'pass')
+        self.assertEqual(index['proof_artifacts']['End2End']['status'], 'pass')
+        self.assertEqual(index['proof_artifacts']['audit']['status'], 'pass')
+        self.assertEqual(index['proof_artifacts']['audit']['subchain']['status'], 'pass')
 
     def test_genuine_native_decide_is_audited(self):
-        self.build_bundle(theorem=NATIVE_GOOD_THEOREM)
+        self.build_bundle(theorem=native_retained(6, 0, 0))
         rc, index = self.run_audit()
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
         self.assertEqual(index['axiom_violations'], [])
-        prov = index['native_provenance']
+        prov = index['axiom_policy'].get('native_provenance', {})
         self.assertTrue(prov and all(v == 'ok' for v in prov.values()), prov)
 
     def test_genuine_private_native_decide_is_audited(self):
-        private_native = NATIVE_GOOD_THEOREM.replace('theorem totalOne', 'private theorem totalOne')
-        self.build_bundle(theorem=private_native)
+        self.build_bundle(theorem=native_retained(6, 0, 0).replace(
+            'theorem outSix', 'private theorem outSix'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
         self.assertEqual(index['axiom_violations'], [])
 
-    def test_binds_each_compiled_source_hash(self):
-        self.build_bundle()
-        _, index = self.run_audit()
-        artifacts = index['proof_artifacts']
-        self.assertIn('entry', artifacts)
-        self.assertIn('WeightedChain', artifacts)
-        for name in ('FreshRawInput', 'WeightedTraceGeneric', 'RawTerminal', 'InputSpec'):
-            self.assertIn(name, artifacts)
-            self.assertEqual(len(artifacts[name]['source_sha256']), 64)
-
-    # ---- proposition binding ----------------------------------------------
-
-    def test_rejects_weakened_proposition(self):
-        # The spec pins result_bit=1 (and the manifest agrees), so the auditor
-        # reconstructs a 2^1 proposition the 2^0 theorem cannot prove.
-        self.build_bundle(product_bit=1, output_index=0, spec=toy_spec(result_bit=1))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('type-check' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_spec_manifest_bit_mismatch(self):
-        # The report's spec-mismatch probe: the spec says result_bit=5 while the
-        # manifest pins product_bit=0.
-        self.build_bundle(product_bit=0, output_index=0, spec=toy_spec(result_bit=5))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('result_bit' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_manifest_output_index_mismatch(self):
-        self.build_bundle(output_index=1, spec=toy_spec(output_index=0))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('output_index' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_missing_operand_widths_in_manifest(self):
-        def mutate(manifest):
-            manifest.pop('input_widths', None)
-        self.build_bundle(manifest_mutate=mutate)
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('input_widths' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_identity_mismatch(self):
-        self.build_bundle()
-        manifest = json.loads((self.tmp / 'build-manifest.json').read_text())
-        manifest['spec_sha256'] = '0' * 64
-        (self.tmp / 'build-manifest.json').write_text(json.dumps(manifest))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('specification' in r for r in index['blocked']['reasons']))
-
-    # ---- trusted raw-AIG circuit semantics (the report's swap blocker) ----
-
-    def test_accepts_raw_matching_spec(self):
-        # Positive control: the auditor parses the raw AIG itself and finds it
-        # realises the specification (A*B at the low bit), so the bundle audits.
-        self.build_bundle(raw_bytes=AND_RAW)
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 0, index)
-        self.assertTrue(index['independently_audited'])
-        self.assertEqual(index['blocked']['reasons'], [])
-
-    def test_rejects_swapped_zero_raw_circuit(self):
-        # The re-audit's decisive counterexample: keep the source, specification
-        # and theorem (the "old multiplication proof") but swap only the raw AIG
-        # for a constant-zero circuit, updating the manifest digest with it.  The
-        # independently evaluated raw AIG (0) disagrees with the requested
-        # product bit (a0*b0) and the proof must be refused.
-        self.build_bundle(raw_bytes=ZERO_RAW)
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_semantically_different_raw_circuit(self):
-        # A circuit that is not the requested one (OR instead of AND) must also
-        # be refused; the manifest digest alone cannot bind the semantics.
-        self.build_bundle(raw_bytes=OR_RAW)
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
     def test_accepts_signed_raw_matching_spec(self):
-        # The evaluator honours operand signedness: a real 2x2 two's-complement
+        # The auditor honours operand signedness: a real 2x2 two's-complement
         # multiplier realises the signed specification (result bit 3) and audits.
         raw = build_truth_aig(4, [_product_table(3, signed=True)])
         self.build_bundle(spec=SIGNED_SPEC, product_bit=3, output_index=0,
-                          raw_bytes=raw, sources=SIGNED_TOY_SOURCES,
-                          theorem=SIGNED_THEOREM, entry=entry_theorem(bit=3))
+                          raw_bytes=raw, bit=3, order=0)
         rc, index = self.run_audit()
         self.assertEqual(rc, 0, index)
         self.assertTrue(index['independently_audited'])
 
     def test_rejects_unsigned_circuit_for_signed_spec(self):
-        # The same shape but *unsigned* arithmetic (another circuit) disagrees
-        # with the signed specification and is refused.
         raw = build_truth_aig(4, [_product_table(3, signed=False)])
         self.build_bundle(spec=SIGNED_SPEC, product_bit=3, output_index=0,
-                          raw_bytes=raw, sources=SIGNED_TOY_SOURCES,
-                          theorem=SIGNED_THEOREM, entry=entry_theorem(bit=3))
+                          raw_bytes=raw, bit=3, order=0)
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    # ---- reliable binding: exhaustive / CaDiCaL, never sampling (M5 D2) ----
-
-    def test_rejects_13_input_mismatch_only_at_a_equals_b_equals_one(self):
-        # The re-audit's decisive counterexample: a 13-input circuit identical to
-        # A*B everywhere except ``A = B = 1``.  The previous >12-input sampler
-        # never probed that assignment and signed it off; the exhaustive check
-        # must now refuse it.
-        self.build_bundle(theorem=bit_theorem(11, 2048), product_bit=11,
-                          output_index=0, spec=mult_6x6_spec(11),
-                          raw_bytes=wrong_13_input_aig(), sources=sources_with_total(2048),
-                          entry=entry_theorem(bit=11))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG output' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
-    def test_rejects_wide_input_mismatch_without_overflow(self):
-        # 65 primary inputs: the old evaluator computed ``mask >> 64`` (UBSan).
-        # The output is constant 0 while the specification asks for PI0 & PI1;
-        # the refusal must come from the CaDiCaL miter, never an overflow.
-        b = Builder(65)
-        b.land(2, 4)  # an ordinary AIGER circuit; the output itself is constant 0
-        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
-                          raw_bytes=b.encode([0]))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-
-    def test_accepts_wide_input_matching_circuit(self):
-        # The mirror positive control: a 65-input circuit that really is PI0 & PI1
-        # is proven equivalent by the CaDiCaL miter and audits.
-        if not (shutil.which('cadical') or os.environ.get('AE_CADICAL')):
-            self.skipTest('cadical not available for the wide miter check')
-        b = Builder(65)
-        out = b.land(2, 4)
-        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
-                          raw_bytes=b.encode([out]))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 0, index)
-        self.assertTrue(index['independently_audited'])
-
-    def test_rejects_malformed_header_without_signed_overflow(self):
-        # ``n + a`` overflows a signed 64-bit integer in the old header reader;
-        # the malformed circuit must be refused without an overflow.
-        raw = (b'aig 9999999999 9223372036854775807 0 1 '
-               b'9223372036854775807\n0\n\x02\x02')
-        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
-                          raw_bytes=raw)
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-
-    # ---- axiom provenance (the report's B3 blocker) -----------------------
-
-    def test_rejects_sorry(self):
-        self.build_bundle(theorem=good_theorem('  sorry\n'))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertIn('sorryAx', index['axiom_violations'])
-
-    def test_rejects_handwritten_native_stub(self):
-        # ``…ax_1_1 : False`` matches the frozen regex but has no real parent:
-        # the provenance introspection must refuse it (the report's fake_stub).
-        self.build_bundle(theorem=evil_theorem('Evil._native.native_decide.ax_1_1'))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('verified origin' in v for v in index['axiom_violations']),
-                        index['axiom_violations'])
-
-    def test_rejects_nonconforming_native_stub(self):
-        # ``…ax_1_1_extra`` is outside the frozen regex: it is not approved.
-        self.build_bundle(theorem=evil_theorem('Evil._native.native_decide.ax_1_1_extra'))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertIn('Evil._native.native_decide.ax_1_1_extra', index['axiom_violations'])
-
-    def test_rejects_dagger_axiom_collision(self):
-        self.build_bundle(theorem=evil_theorem(f'\u00abpropext{DAGGER}\u00bb'))
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertEqual(index['verified_axioms'], [f'propext{DAGGER}'])
-        self.assertEqual(index['axiom_violations'], [f'propext{DAGGER}'])
-
-    def test_rejects_private_public_collision(self):
-        self.build_bundle(theorem=COLLISION_THEOREM, extra={'Child.lean': COLLISION_CHILD})
-        rc, index = self.run_audit()
-        self.assertEqual(rc, 1, index)
-        self.assertFalse(index['independently_audited'])
-        self.assertTrue(index['axiom_violations'])
-        prov = index['native_provenance']
-        self.assertEqual(prov.get('Foo._native.native_decide.ax_1_1'), 'ambiguous')
-        self.assertEqual(prov.get('_private.Child.0.Foo._native.native_decide.ax_1_1'), 'ok')
+        self.assertTrue(any('raw AIG output' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_same_verdict_collision(self):
-        theorem = GOOD_THEOREM.replace('retained', 'plain').replace(
+        theorem = retained_lean(6, 0, 0).replace('retained', 'plain').replace(
             'import RawTerminal', 'import RawTerminal\nimport Child')
         theorem += (
             'theorem Foo : 1 + 2 = 3 := by native_decide\n'
@@ -767,29 +663,251 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertEqual(index['native_provenance']['Foo._native.native_decide.ax_1_1'],
-                         'ambiguous')
+        self.assertEqual(index['axiom_policy']['native_provenance'].get(
+            'Foo._native.native_decide.ax_1_1'), 'ambiguous')
+
+    def test_binds_each_compiled_source_hash(self):
+        self.build_bundle()
+        _, index = self.run_audit()
+        artifacts = index['proof_artifacts']
+        self.assertIn('End2End', artifacts)
+        self.assertIn('audit', artifacts)
+        for name in ('FreshRawInput', 'WeightedTraceGeneric', 'RawTerminal', 'InputSpec', 'ToyAig'):
+            self.assertIn(name, artifacts)
+            self.assertEqual(len(artifacts[name]['source_sha256']), 64)
+
+    # ---- proposition binding ----------------------------------------------
+
+    def test_rejects_weakened_proposition(self):
+        # The spec pins result_bit=1 (and the manifest agrees); the toy total is
+        # generated for bit 0, so the reconstructed 2^1 proposition the bit-0
+        # theorem cannot prove is refused.
+        self.build_bundle(product_bit=1, output_index=0, spec=toy_spec(result_bit=1),
+                          bit=0, order=0)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('type-check' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_spec_manifest_bit_mismatch(self):
+        self.build_bundle(product_bit=0, output_index=0, spec=toy_spec(result_bit=5))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('result_bit' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_manifest_output_index_mismatch(self):
+        self.build_bundle(output_index=1, spec=toy_spec(output_index=0))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('output_index' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_missing_operand_widths_in_manifest(self):
+        def mutate(manifest):
+            manifest.pop('input_widths', None)
+        self.build_bundle(manifest_mutate=mutate)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('input_widths' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_identity_mismatch(self):
+        self.build_bundle()
+        manifest = json.loads((self.tmp / 'build-manifest.json').read_text())
+        manifest['spec_sha256'] = '0' * 64
+        (self.tmp / 'build-manifest.json').write_text(json.dumps(manifest))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('specification' in r for r in index['blocked'].get('reasons', [])))
+
+    # ---- trusted raw-AIG circuit semantics (the report's swap blocker) ----
+
+    def test_accepts_raw_matching_spec(self):
+        self.build_bundle(raw_bytes=AND_RAW)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 0, index)
+        self.assertTrue(index['independently_audited'])
+        self.assertEqual(index['blocked'].get('reasons', []), [])
+
+    def test_rejects_swapped_zero_raw_circuit(self):
+        self.build_bundle(raw_bytes=ZERO_RAW)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_semantically_different_raw_circuit(self):
+        self.build_bundle(raw_bytes=OR_RAW)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    # ---- trusted support-definition binding (the D5 semantic blocker) -----
+
+    def test_rejects_consistent_zero_lie_in_source(self):
+        # ``denote``/``outputs`` rewritten to a consistent lie: the raw byte
+        # identity and the Lean proof both agree, but the delivered source is no
+        # longer the circuit parsed from the trusted raw AIG, so the aigEq
+        # binding refuses it (a self-consistent proposition can no longer hide a
+        # different circuit).
+        self.build_bundle(raw_bytes=AND_RAW, sources={
+            'RawTerminal.lean': (
+                'import ToyAig\nnamespace AffinityEngine.RawTerminal\n'
+                'def source : ToyAig.Aig := '
+                '{ ninputs := 2, ands := #[(4,2)], outputs := #[0], aBits := #[], bBits := #[] }\n'
+                'end AffinityEngine.RawTerminal\n'),
+            'WeightedTraceGeneric.lean': weighted_total_lean(0, 0),
+        }, theorem=retained_lean(0, 0, 0, body=(
+            '  have hop : AffinityEngine.RawTerminal.source.outputs[0]? = some 0 := by decide\n'
+            '  rw [hop]\n'
+            '  simp only [Option.map_some]\n'
+            '  by_cases h : AffinityEngine.RawTerminal.source.denote i 0\n'
+            '  all_goals simp [h, AffinityEngine.WeightedTraceGeneric.total]\n')),
+            entry=entry_lean(0, 0, 0, body=(
+            '  exact AffinityEngine.WeightedChain.retained i\n')))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('bind the trusted raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_detached_source_not_an_aig(self):
+        # A producer that replaces the terminal source with a bespoke structure
+        # (arbitrary ``denote``) cannot satisfy the ``aigEq`` obligation at all.
+        self.build_bundle(raw_bytes=AND_RAW, sources={
+            'RawTerminal.lean': (
+                'namespace AffinityEngine.RawTerminal\n'
+                'structure Source where\n'
+                '  outputs : Array Nat\n'
+                '  denote : (Nat → Bool) → Nat → Bool\n'
+                'def den (_ : Nat → Bool) (_ : Nat) : Bool := false\n'
+                'def source : Source := { outputs := #[0], denote := den }\n'
+                'end AffinityEngine.RawTerminal\n'),
+            'WeightedTraceGeneric.lean': weighted_total_lean(0, 0),
+        }, theorem=retained_lean(0, 0, 0, body=(
+            '  have hop : AffinityEngine.RawTerminal.source.outputs[0]? = some 0 := by decide\n'
+            '  rw [hop]\n'
+            '  simp only [Option.map_some]\n'
+            '  by_cases h : AffinityEngine.RawTerminal.source.denote i 0\n'
+            '  all_goals simp [h, AffinityEngine.WeightedTraceGeneric.total]\n')),
+            entry=entry_lean(0, 0, 0, body=(
+            '  exact AffinityEngine.WeightedChain.retained i\n')))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('bind the trusted raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    # ---- reliable binding: exhaustive / CaDiCaL, never sampling (M5 D2) ----
+
+    def test_rejects_13_input_mismatch_only_at_a_equals_b_equals_one(self):
+        wrong = wrong_13_input_aig()
+        out_lit = raw_parts(wrong)[2][0]
+        self.build_bundle(theorem=bit_theorem(11, 2048), product_bit=11,
+                          output_index=0, spec=mult_6x6_spec(11),
+                          raw_bytes=wrong, sources={
+                              **toy_aig_sources(),
+                              'RawTerminal.lean': raw_terminal_lean(wrong),
+                              **sources_with_total(2048),
+                              'InputSpec.lean': INPUT_SPEC,
+                          }, entry=entry_lean(out_lit, 0, 11))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('raw AIG output' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_wide_input_mismatch_without_overflow(self):
+        b = Builder(65)
+        b.land(2, 4)
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=b.encode([0]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+
+    def test_accepts_wide_input_matching_circuit(self):
+        if not (shutil.which('cadical') or os.environ.get('AE_CADICAL')):
+            self.skipTest('cadical not available for the wide miter check')
+        b = Builder(65)
+        out = b.land(2, 4)
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=b.encode([out]))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 0, index)
+        self.assertTrue(index['independently_audited'])
+
+    def test_rejects_malformed_header_without_signed_overflow(self):
+        raw = (b'aig 9999999999 9223372036854775807 0 1 '
+               b'9223372036854775807\n0\n\x02\x02')
+        self.build_bundle(product_bit=0, output_index=0, spec=UNIT_SPEC_65,
+                          raw_bytes=raw)
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+
+    # ---- axiom provenance (the report's B3 blocker) -----------------------
+
+    def test_rejects_sorry(self):
+        self.build_bundle(theorem=retained_lean(6, 0, 0, body='  sorry\n'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertIn('sorryAx', index['axiom_violations'])
+
+    def test_rejects_handwritten_native_stub(self):
+        self.build_bundle(theorem=evil_theorem('Evil._native.native_decide.ax_1_1'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('verified origin' in v for v in index['axiom_violations']),
+                        index['axiom_violations'])
+
+    def test_rejects_nonconforming_native_stub(self):
+        self.build_bundle(theorem=evil_theorem('Evil._native.native_decide.ax_1_1_extra'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertIn('Evil._native.native_decide.ax_1_1_extra', index['axiom_violations'])
+
+    def test_rejects_dagger_axiom_collision(self):
+        self.build_bundle(theorem=evil_theorem(f'\u00abpropext{DAGGER}\u00bb'))
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertIn(f'propext{DAGGER}', index['axiom_violations'])
+
+    def test_rejects_private_public_collision(self):
+        self.build_bundle(theorem=COLLISION_THEOREM, extra={'Child.lean': COLLISION_CHILD})
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(index['axiom_violations'])
+        prov = index['axiom_policy'].get('native_provenance', {})
+        self.assertEqual(prov.get('Foo._native.native_decide.ax_1_1'), 'ambiguous')
+        self.assertEqual(prov.get('_private.Child.0.Foo._native.native_decide.ax_1_1'), 'ok')
 
     # ---- theorem attribution (the re-audit's §1.3 blocker) -----------------
 
     def test_rejects_audit_theorem_outside_entry_namespace(self):
-        # The auditor must audit the manifest's declared entry theorem, not the
-        # schema's sub-chain: pointing ``audit_theorem`` at the (sound) sub-chain
-        # ``WeightedChain.retained`` while the schema entry namespace is End2End
-        # is refused.
         self.build_bundle(manifest_mutate=lambda m: m.update(
             audit_theorem='AffinityEngine.WeightedChain.retained'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('entry namespace' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('entry namespace' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_entry_theorem_with_unapproved_axiom(self):
-        # The re-audit's tamper: the manifest still requests End2End.mult, but the
-        # entry theorem (with the *correct* type) is proven from an unapproved
-        # axiom.  The sub-chain is untouched and sound, yet the audit must refuse
-        # because it audits the requested entry theorem's complete dependencies.
         self.build_bundle(entry=entry_from_axiom('Unapproved'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
@@ -798,8 +916,6 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(index['audit_theorem'], 'AffinityEngine.End2End.mult')
 
     def test_rejects_entry_theorem_with_wrong_statement(self):
-        # A restated entry theorem (``mult : True``) must fail the reconstructed
-        # type-check even when the sub-chain is intact.
         bad = (
             'import WeightedChain\nimport InputSpec\n'
             'namespace AffinityEngine.End2End\n'
@@ -811,8 +927,8 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('type-check' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('type-check' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     # ---- strict trusted-request validation (the re-audit's §1.2) -----------
 
@@ -823,8 +939,8 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('result_width' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('result_width' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_nonnumeric_result_width(self):
         spec = toy_spec()
@@ -833,24 +949,24 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('result_width' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('result_width' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_unknown_semantics(self):
         self.build_bundle(spec=toy_spec(semantics='other'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('semantics' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('semantics' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_nonnumeric_spec_version(self):
         self.build_bundle(spec=toy_spec(spec_version=True))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('spec_version' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('spec_version' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_explicit_null_addend(self):
         spec = toy_spec()
@@ -859,19 +975,16 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('addend' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('addend' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_conflicting_raw_identity_fields(self):
-        # ``raw_sha256`` pinned to all zeros while ``source_sha256`` is correct:
-        # mutually conflicting identity fields are refused.
         self.build_bundle(manifest_mutate=lambda m: m.update(raw_sha256='0' * 64))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('conflicting' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
-
+        self.assertTrue(any('conflicting' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_duplicate_entry_module(self):
         other = self.tmp / 'other'
@@ -881,14 +994,14 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertIn('ambiguous generated module', ' '.join(index['blocked']['reasons']))
+        self.assertIn('ambiguous generated module', ' '.join(index['blocked'].get('reasons', [])))
 
     def test_rejects_policy_with_changed_default(self):
         self.build_bundle(policy_mutate=lambda p: p.update(reject_all_other=False))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertIn('policy', ' '.join(index['blocked']['reasons']))
+        self.assertIn('policy', ' '.join(index['blocked'].get('reasons', [])))
 
     def test_rejects_replaced_policy(self):
         def weaken(policy):
@@ -899,8 +1012,8 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('policy' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('policy' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_widened_core_axioms(self):
         def widen(policy):
@@ -910,43 +1023,126 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('policy' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('policy' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     # ---- strict AIGER structure (the re-audit's malformed-AIGER blockers) --
 
     def test_rejects_aiger_header_with_trailing_token(self):
-        # ``aig 3 2 0 1 1 bad``: the header's trailing non-numeric token used to
-        # be silently ignored; the strict header must refuse it.
         self.build_bundle(raw_bytes=b'aig 3 2 0 1 1 bad\n6\n\x02\x02')
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_negative_output_literal(self):
-        # ``std::stoull`` folded the negative spelling back onto literal 6; a
-        # negative output literal is malformed AIGER and must be refused.
         raw = b'aig 3 2 0 1 1\n-18446744073709551610\n\x02\x02'
         self.build_bundle(raw_bytes=raw)
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_oversized_gate_delta(self):
-        # An encoded delta wider than 64 bits truncated back onto a valid value
-        # (bad first/second fanin checks passed); the 128-bit decoder must refuse
-        # the oversized gate delta instead of signing the circuit.
         raw = b'aig 3 2 0 1 1\n6\n\x82' + b'\x80' * 8 + b'\x02\x02'
         self.build_bundle(raw_bytes=raw)
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw AIG' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('raw AIG' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    # ---- stale-object isolation (the D5 blocker) --------------------------
+
+    def test_rejects_entry_source_deleted_with_stale_object(self):
+        # The entry source is deleted and only a stale ``End2End.olean`` remains;
+        # the auditor compiles from source into a fresh exclusive object
+        # directory, so the missing source is refused rather than satisfied by an
+        # old object.
+        self.build_bundle()
+        root = self.tmp / 'root'
+        (root / 'End2End.olean').write_bytes(b'stale-object-not-a-lean-olean')
+        (root / 'End2End.lean').unlink()
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('entry module' in r or 'failed to compile' in r
+                            for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+    def test_rejects_stale_object_shadowing_dependency(self):
+        # A first root holds a stale ``Dep.olean`` compiled from a benign source;
+        # the current ``Dep.lean`` (under the second root) carries an unapproved
+        # axiom.  The producer roots are not on the import path, so the stale
+        # object cannot shadow the freshly compiled dependency and the entry's
+        # closure still names the unapproved axiom.
+        proof = self.tmp / 'proof'
+        rows = self.tmp / 'rows'
+        stale = self.tmp / 'stale'
+        proof.mkdir()
+        rows.mkdir()
+        stale.mkdir()
+        for name in ('FreshRawInput.lean', 'ToyAig.lean'):
+            (proof / name).write_text(toy_aig_sources()[name])
+        (proof / 'RawTerminal.lean').write_text(raw_terminal_lean(AND_RAW))
+        (proof / 'WeightedTraceGeneric.lean').write_text(weighted_total_lean(6, 0))
+        (proof / 'InputSpec.lean').write_text(INPUT_SPEC)
+        (proof / 'WeightedChain.lean').write_text(retained_lean(6, 0, 0, body=(
+            '  have hop : AffinityEngine.RawTerminal.source.outputs[0]? = some 6 := by decide\n'
+            '  rw [hop]\n'
+            '  simp only [Option.map_some]\n'
+            '  by_cases h : AffinityEngine.RawTerminal.source.denote i 6\n'
+            '  all_goals simp [h, AffinityEngine.WeightedTraceGeneric.total]\n')))
+        # The row root carries the *real*, unapproved-axiom dependency and the
+        # entry theorem that uses it.
+        (rows / 'Dep.lean').write_text(
+            'axiom Unapproved : False\ntheorem dep : True := False.elim Unapproved\n')
+        (proof / 'End2End.lean').write_text(
+            'import WeightedChain\nimport InputSpec\nimport Dep\n'
+            'namespace AffinityEngine.End2End\n'
+            'theorem mult (i : Nat → Bool) :\n'
+            + ENTRY_CONCL.format(order=0, bit=0) + ' := by\n'
+            '  exact (fun _ : True => AffinityEngine.WeightedChain.retained i) dep\n'
+            '#print axioms mult\nend AffinityEngine.End2End\n')
+        # Compile a *benign* Dep into a stale object placed in the first root.
+        (stale / 'Dep.lean').write_text('theorem dep : True := trivial\n')
+        subprocess.run([str(self.lean), '-R', str(stale), '-o', str(stale / 'Dep.olean'),
+                        str(stale / 'Dep.lean')], check=True)
+        shutil.copyfile(stale / 'Dep.olean', proof / 'Dep.olean')
+        (self.tmp / 'raw.aig').write_bytes(AND_RAW)
+        spec = toy_spec()
+        (self.tmp / 'spec.json').write_text(json.dumps(spec, sort_keys=True, separators=(',', ':')))
+        (self.tmp / 'schema.json').write_text(json.dumps(SCHEMA))
+        raw_sha = self.sha(self.tmp / 'raw.aig')
+        manifest = {
+            'source_sha256': raw_sha, 'raw_sha256': raw_sha,
+            'spec_sha256': self.sha(self.tmp / 'spec.json'), 'spec_version': 1,
+            'input_widths': [1, 1], 'product_bit': 0, 'output_index': 0,
+            'entry': str(proof / 'End2End.lean'), 'roots': [str(proof), str(rows)],
+            'audit_theorem': 'AffinityEngine.End2End.mult',
+            'status': 'sources_generated_not_audited',
+        }
+        (self.tmp / 'build-manifest.json').write_text(json.dumps(manifest))
+        self.policy = POLICY
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 1, index)
+        self.assertFalse(index['independently_audited'])
+        self.assertTrue(any('Unapproved' in v for v in index['axiom_violations']),
+                        index['axiom_violations'])
+
+    # ---- index contract (the D5 blocker) ----------------------------------
+
+    def test_signed_audit_index_conforms_to_frozen_contract(self):
+        sys.path.insert(0, str(REPO / 'tests' / 'schema'))
+        sys.path.insert(0, str(REPO / 'search'))
+        from validator import validate_audit_index
+        self.build_bundle()
+        manifest = json.loads((self.tmp / 'build-manifest.json').read_text())
+        rc, index = self.run_audit()
+        self.assertEqual(rc, 0, index)
+        validate_audit_index(index, manifest=manifest)
 
     # ---- strict identity / specification (the re-audit's §1.2 gaps) --------
 
@@ -955,77 +1151,69 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('spec_version' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('spec_version' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_missing_manifest_raw_sha256(self):
         self.build_bundle(manifest_mutate=lambda m: m.pop('raw_sha256', None))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('raw_sha256' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('raw_sha256' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_missing_manifest_source_sha256(self):
         self.build_bundle(manifest_mutate=lambda m: m.pop('source_sha256', None))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('source_sha256' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('source_sha256' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_noninteger_manifest_c_width(self):
         self.build_bundle(manifest_mutate=lambda m: m.update(c_width='bad'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('c_width' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('c_width' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_noninteger_manifest_input_widths(self):
         self.build_bundle(manifest_mutate=lambda m: m.update(input_widths=[1, 1, False]))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('input_widths' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('input_widths' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_conflicting_aggregate_theorem(self):
-        # A build manifest names its theorem under ``audit_theorem`` only; a
-        # second ``aggregate_theorem`` (here naming a different theorem) is a
-        # conflicting theorem field and is refused.
         self.build_bundle(manifest_mutate=lambda m: m.update(
             aggregate_theorem='AffinityEngine.End2End.other'))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_null_aggregate_theorem(self):
         self.build_bundle(manifest_mutate=lambda m: m.update(aggregate_theorem=None))
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('aggregate_theorem' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_embedded_spec_disagreement(self):
-        # A manifest that carries its own ``spec`` for a different result bit
-        # must not be able to hide the referenced specification.
         def mutate(manifest):
-            embedded = toy_spec(result_bit=1)
-            manifest['spec'] = embedded
+            manifest['spec'] = toy_spec(result_bit=1)
         self.build_bundle(manifest_mutate=mutate)
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('embedded specification' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('embedded specification' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_spec_with_assumed_base_and_null_width(self):
-        # ``result_width: null`` with an assumed ``base`` wrapper used to fold
-        # through; both the explicit null and the unexpected member are refused.
         spec = toy_spec()
         spec['result_width'] = None
         spec['base'] = toy_spec()
@@ -1034,25 +1222,20 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
         self.assertTrue(any('null' in r or 'unexpected member' in r
-                            for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+                            for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_primary_input_bit_with_extra_member(self):
-        # A primary-input bit carrying an extra ``value`` is not a valid InputSpec
-        # bit source; the strict member set must refuse it.
         spec = toy_spec()
         spec['a']['bits'][0]['value'] = 1
         self.build_bundle(spec=spec)
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('unexpected member' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('unexpected member' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
 
     def test_rejects_noncanonical_specification(self):
-        # The identity ``spec_sha256`` is over the canonical bytes; a reformatted
-        # (indented) document is a different identity and must be refused even
-        # when the manifest records its raw hash.
         self.build_bundle()
         spec = json.loads((self.tmp / 'spec.json').read_text())
         (self.tmp / 'spec.json').write_text(json.dumps(spec, indent=2))
@@ -1062,8 +1245,24 @@ class AuditTest(unittest.TestCase):
         rc, index = self.run_audit()
         self.assertEqual(rc, 1, index)
         self.assertFalse(index['independently_audited'])
-        self.assertTrue(any('canonical' in r for r in index['blocked']['reasons']),
-                        index['blocked']['reasons'])
+        self.assertTrue(any('canonical' in r for r in index['blocked'].get('reasons', [])),
+                        index['blocked'].get('reasons', []))
+
+
+# The re-audit's private/public collision theorem, rebuilt on the new toy.
+COLLISION_THEOREM = (
+    'import FreshRawInput\n'
+    'import WeightedTraceGeneric\n'
+    'import RawTerminal\n'
+    'import Child\n'
+    'axiom Foo._native.native_decide.ax_1_1 : False\n'
+    'namespace AffinityEngine.WeightedChain\n'
+    'theorem retained (i : Nat → Bool) :\n'
+    + CONCL.format(order=0, bit=0) + ' := by\n'
+    '  exact (fun _ : 1+2=3 => False.elim Foo._native.native_decide.ax_1_1) good\n'
+    '#print axioms retained\n'
+    'end AffinityEngine.WeightedChain\n'
+)
 
 
 if __name__ == '__main__':
