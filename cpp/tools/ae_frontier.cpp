@@ -23,6 +23,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -73,6 +74,20 @@ struct Args {
     std::exit(2);
 }
 
+// Reject a non-integer or trailing-garbage argument instead of silently
+// truncating it (audit N7/N8; run_search.py:76,83-84 rejects the same values).
+long long parse_ll(const std::string& flag, const std::string& text) {
+    std::size_t pos = 0;
+    long long value = 0;
+    try {
+        value = std::stoll(text, &pos);
+    } catch (const std::exception&) {
+        usage("invalid integer for " + flag + ": " + text);
+    }
+    if (pos != text.size()) usage("invalid integer for " + flag + ": " + text);
+    return value;
+}
+
 Args parse_args(int argc, char** argv) {
     Args args;
     std::vector<std::string> positional;
@@ -88,16 +103,16 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--recover") args.recover = next();
         else if (flag == "--solver") args.solver = next();
         else if (flag == "--checker") args.checker = next();
-        else if (flag == "--conflicts") args.conflicts = std::stoll(next());
-        else if (flag == "--seconds") args.seconds = std::stoi(next());
+        else if (flag == "--conflicts") args.conflicts = parse_ll(flag, next());
+        else if (flag == "--seconds") args.seconds = static_cast<int>(parse_ll(flag, next()));
         else if (flag == "--out") args.out = next();
-        else if (flag == "--a-width") args.a_width = std::stol(next());
-        else if (flag == "--b-width") args.b_width = std::stol(next());
-        else if (flag == "--c-width") args.c_width = std::stol(next());
-        else if (flag == "--product-bit") args.product_bit = std::stol(next());
-        else if (flag == "--output-index") args.output_index = std::stol(next());
+        else if (flag == "--a-width") args.a_width = parse_ll(flag, next());
+        else if (flag == "--b-width") args.b_width = parse_ll(flag, next());
+        else if (flag == "--c-width") args.c_width = parse_ll(flag, next());
+        else if (flag == "--product-bit") args.product_bit = parse_ll(flag, next());
+        else if (flag == "--output-index") args.output_index = parse_ll(flag, next());
         else if (flag == "--model") args.model = next();
-        else if (flag == "--rule-budget") args.rule_budget = std::stol(next());
+        else if (flag == "--rule-budget") args.rule_budget = parse_ll(flag, next());
         else if (flag == "--rank") args.rank = next();
         else if (flag == "--jobs" || flag == "--cpus") { (void)next(); }
         else if (flag.starts_with("--")) usage("unknown flag " + flag);
@@ -150,20 +165,28 @@ std::vector<aff::Relation> load_rule_file(const std::string& path) {
     return relations;
 }
 
+// A width/bit/index option is stored as ``unsigned`` in the InputSpec; reject a
+// value that would wrap before the cast (audit N8: 2^32 was read as index 0).
+unsigned as_unsigned(const char* name, long long value) {
+    if (value < 0 || static_cast<unsigned long long>(value) >
+                         static_cast<unsigned long long>(std::numeric_limits<unsigned>::max()))
+        throw std::runtime_error(std::string(name) + " is out of range");
+    return static_cast<unsigned>(value);
+}
+
 sp::InputSpec resolve_spec(const Args& args, const ae::Json& splice, unsigned n) {
     if (!args.input_spec.empty()) return sp::load_input_spec(ae::read_file(args.input_spec));
     if (splice.has("spec")) return sp::input_spec_from_obj(splice.at("spec"));
     if (args.a_width > 0 && args.b_width > 0 && args.product_bit >= 0) {
+        const unsigned output_index = as_unsigned("--output-index", args.output_index);
         if (args.c_width > 0)
-            return sp::mac_unsigned(static_cast<unsigned>(args.a_width),
-                                    static_cast<unsigned>(args.b_width),
-                                    static_cast<unsigned>(args.c_width),
-                                    static_cast<unsigned>(args.product_bit),
-                                    static_cast<unsigned>(args.output_index));
-        return sp::legacy_unsigned(static_cast<unsigned>(args.a_width),
-                                   static_cast<unsigned>(args.b_width),
-                                   static_cast<unsigned>(args.product_bit),
-                                   static_cast<unsigned>(args.output_index));
+            return sp::mac_unsigned(as_unsigned("--a-width", args.a_width),
+                                    as_unsigned("--b-width", args.b_width),
+                                    as_unsigned("--c-width", args.c_width),
+                                    as_unsigned("--product-bit", args.product_bit), output_index);
+        return sp::legacy_unsigned(as_unsigned("--a-width", args.a_width),
+                                   as_unsigned("--b-width", args.b_width),
+                                   as_unsigned("--product-bit", args.product_bit), output_index);
     }
     throw std::runtime_error("pass --input-spec or the width flags (or a splice with a spec)");
 }
@@ -189,6 +212,11 @@ int main(int argc, char** argv) {
             // model/swap/sign rows by coverage and screen the row groups.
             const sp::InputSpec spec0 = resolve_spec(args, ae::Json::object({}), n);
             spec0.validate(n);
+            // Bound the output index *before* the auto front end reads
+            // ``outputs[s.output_index]`` deep in booth_splice; otherwise a bad
+            // index reads out of range and the auto entry crashes (audit N5).
+            if (spec0.output_index >= raw.outputs.size())
+                throw std::runtime_error("--output-index is outside the AIG output list");
             const ae::Json candidates = fr::booth_candidates_results(spec0, n, raw.ands, raw.outputs,
                                                                      raw_sha, args.model, 384);
             std::filesystem::create_directories(std::filesystem::path(args.out) / "candidates");
@@ -268,6 +296,12 @@ int main(int argc, char** argv) {
         if (model == "simple" && args.recover.empty() && fr::peel_is_weak(peel)) {
             const auto recovered_rules = fr::recover_compressors(spec, n, raw.ands, 6);
             if (!recovered_rules.empty()) {
+                // Persist the recovered peel rule bank exactly as
+                // run_raw_frontier.py:206-215 writes affine-recover.jsonl, so the
+                // trace's ``source_rule`` indices and the recovered identities are
+                // reproducible from the evidence (audit N10).
+                ae::write_file(std::filesystem::path(args.out) / "affine-recover.jsonl",
+                               fr::affine_jsonl(recovered_rules));
                 banks.insert(banks.end(), recovered_rules.begin(), recovered_rules.end());
                 recovered_count += static_cast<long>(recovered_rules.size());
                 peel = fr::run_peel(b, splice, repairs_ptr, spec, model, width, banks, args.rule_budget,

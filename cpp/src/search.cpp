@@ -19,8 +19,19 @@
 namespace affinity_engine::detail::search {
 namespace {
 
-long long as_ll(const Json& value) { return value.as_int().get_si(); }
-int as_int(const Json& value) { return static_cast<int>(value.as_int().get_si()); }
+// ``get_si`` silently truncates an integer that does not fit a machine word;
+// reject the external value before it is narrowed to the target type (audit N8).
+long long as_ll(const Json& value) {
+    const mpz_class& v = value.as_int();
+    if (!mpz_fits_slong_p(v.get_mpz_t())) throw std::runtime_error("integer out of range");
+    return v.get_si();
+}
+int as_int(const Json& value) {
+    const long long v = as_ll(value);
+    if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
+        throw std::runtime_error("integer out of range");
+    return static_cast<int>(v);
+}
 
 void add(Row& row, long long key, const Int& value) {
     if (key == 0) return;
@@ -52,12 +63,12 @@ Carry Carry::from_record(const Json& record) {
     // an exact value and let the terminal close on an unproven carry.
     const Json* width = record.find("width");
     if (width && !width->is_null()) {
-        carry.width = static_cast<int>(width->as_int().get_si());
+        carry.width = as_int(*width);
     } else {
         const Json* bracket = record.find("bracket_only");
         if (bracket && !bracket->is_null()) {
             if (bracket->is_bool()) carry.width = bracket->as_bool() ? 1 : 0;
-            else carry.width = static_cast<int>(bracket->as_int().get_si());
+            else carry.width = as_int(*bracket);
         } else {
             carry.width = 0;
         }
@@ -487,17 +498,24 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
         std::size_t bestj = 0;
         Int best_coef = 0;
         int best_fill = std::numeric_limits<int>::max();
+        long long best_max = std::numeric_limits<long long>::max();
         bool found = false;
         for (const auto& [j, coef] : it->second) {
             if (coef == 0) continue;
-            bool all_lower = true;
-            for (const auto& [l, c] : rules_[j].second)
-                if (l != lit && (l >> 1) > (lit >> 1)) { all_lower = false; break; }
-            if (!all_lower) continue;
+            // A rule may introduce higher literals: the Python reference solves a
+            // global L1 system, so a rule that cancels the residual literal with
+            // some fill-in is eligible.  The previous strict top-down restriction
+            // made the double-rule group recovery unreachable (audit N9).
             int fill = 0;
+            long long introduced = 0;
             for (const auto& [l, c] : rules_[j].second)
-                if (l != lit && residual.count(l) == 0) ++fill;
-            if (!found || fill < best_fill) { found = true; best_fill = fill; bestj = j; best_coef = coef; }
+                if (l != lit) {
+                    if (residual.count(l) == 0) ++fill;
+                    introduced = std::max(introduced, l >> 1);
+                }
+            if (!found || std::make_pair(fill, introduced) < std::make_pair(best_fill, best_max)) {
+                found = true; best_fill = fill; best_max = introduced; bestj = j; best_coef = coef;
+            }
         }
         if (!found) { residual.erase(lit); continue; }  // ±identity residual fallback
         const mpq_class factor = -residual[lit] / mpq_class(best_coef.get_str());
