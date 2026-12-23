@@ -117,8 +117,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     solver.no_cert = in.no_cert;
     solver.inproc_rup = in.checker_path.empty();
 
-    const int product_bit = static_cast<int>(summary.at("product_bit").as_int().get_si());
-    const int output_index = static_cast<int>(summary.at("output_index").as_int().get_si());
+    // Range-check the boundary integers: a frontier whose summary.product_bit /
+    // output_index was inflated by 2^32 was previously narrowed silently and
+    // accepted (audit R3).
+    const int product_bit = search::json_as_int(summary.at("product_bit"));
+    const int output_index = search::json_as_int(summary.at("output_index"));
+    if (product_bit < 0) throw WorkspaceError("product bit is negative");
     if (output_index < 0 || static_cast<std::size_t>(output_index) >= raw.outputs.size())
         throw WorkspaceError("output index is outside the AIG output list");
 
@@ -137,9 +141,21 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     std::vector<Json> attempts;
     std::set<std::string> attempted;
     std::map<std::string, Json> carry_records;
-    latest.emplace(carry_key(start), std::nullopt);
+    // The carry states in insertion order.  Python keeps its ``latest`` dict in
+    // insertion order and derives the terminal candidates (and the published
+    // verification order) from it; iterating the std::map reorders equal cuts by
+    // their string key, which picked a different terminal candidate for tied
+    // cuts (audit R8).
+    std::vector<std::string> state_order;
+    auto add_state = [&](const std::string& key, std::optional<std::string> path, const Json& record) {
+        carry_records.emplace(key, record);
+        if (!latest.count(key)) {
+            latest.emplace(key, std::move(path));
+            state_order.push_back(key);
+        }
+    };
+    add_state(carry_key(start), std::nullopt, start.to_json());
     provenance.emplace(carry_key(start), std::string());
-    carry_records.emplace(carry_key(start), start.to_json());
 
     // The roster must name the same raw AIG as the frontier and the graph
     // (carry_edges.py:513-518; audit M4).
@@ -172,11 +188,27 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         return list;
     };
 
+    // A relaxed unit interval is only eligible when its ``relaxed_from_exact``
+    // marker is *true*: the Python reference tests the value's truthiness
+    // (carry_edges.py:543), so a record explicitly marked ``false`` must not
+    // widen the window (audit R7).  An invalid marker type is rejected rather
+    // than silently treated as relaxed.
     auto relaxed_keys = [&](const Json& roster) {
         std::set<std::string> keys;
-        for (const Json& record : roster.at("interval").as_array())
-            if (record.find("relaxed_from_exact") && !record.at("relaxed_from_exact").is_null())
-                keys.insert(Carry::from_record(record).key());
+        for (const Json& record : roster.at("interval").as_array()) {
+            const Json* marker = record.find("relaxed_from_exact");
+            if (!marker || marker->is_null()) continue;
+            bool relaxed = false;
+            if (marker->is_bool()) {
+                relaxed = marker->as_bool();
+            } else if (marker->is_int()) {
+                relaxed = marker->as_int() != 0;
+            } else {
+                throw WorkspaceError(
+                    "relaxed_from_exact must be a boolean or integer literal");
+            }
+            if (relaxed) keys.insert(Carry::from_record(record).key());
+        }
         return keys;
     };
 
@@ -188,10 +220,11 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         idx.emplace_back("original_sha256", Json::string(raw_sha));
         for (const auto& [key2, value] : identity.members()) idx.emplace_back(key2, value);
         std::vector<Json> verified;
-        for (const auto& [key2, path] : latest) {
+        for (const std::string& key2 : state_order) {
             std::vector<std::pair<std::string, Json>> with_path;
             const Json& record = carry_records.at(key2);
             for (const auto& [k3, v] : record.members()) with_path.emplace_back(k3, v);
+            const auto& path = latest.at(key2);
             with_path.emplace_back("path", path ? Json::string(*path) : Json::null());
             verified.push_back(Json::object(std::move(with_path)));
         }
@@ -223,12 +256,10 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         for (const Json& record : prev.at("verified_up_to_screen_only").as_array()) {
             Carry carry = Carry::from_record(record);
             const std::string key = carry.key();
-            carry_records.emplace(key, carry.to_json());
-            if (!latest.count(key)) {
-                const Json& path = record.at("path");
-                latest.emplace(key, path.is_null() ? std::optional<std::string>{}
-                                                   : std::optional<std::string>(path.as_string()));
-            }
+            const Json& path = record.at("path");
+            add_state(key, path.is_null() ? std::optional<std::string>{}
+                                          : std::optional<std::string>(path.as_string()),
+                      carry.to_json());
         }
     };
 
@@ -293,7 +324,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             int k = 0;
             for (auto& options : batches) {
                 for (const Opt& lo : options) {
-                    if (poll(control) == 1) return 1;
+                    // A late deadline (code 2) before an edge must abort here
+                    // too; only checking cancel (1) consumed the timeout marker
+                    // and let the round finish as a plain unclosed run (R4).
+                    const int stop = poll(control);
+                    if (stop == 1) return 1;
+                    if (stop == 2) return 2;
                     const std::string name =
                         (extend ? "extend-" + std::to_string(batch) + "-" : "") +
                         "cut" + std::to_string(target.cut) + "-" + std::to_string(j) + "-via" +
@@ -315,8 +351,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     row.emplace_back("status", Json::string(edge.accepted ? "screened" : "unclosed"));
                     attempts.push_back(Json::object(std::move(row)));
                     if (edge.accepted && !latest.count(carry_key(target))) {
-                        latest.emplace(carry_key(target), name);
-                        carry_records.emplace(carry_key(target), target.to_json());
+                        add_state(carry_key(target), name, target.to_json());
                         provenance[carry_key(target)] = carry_key(lo.state);
                         break;
                     }
@@ -366,8 +401,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 cur = it->second;
             }
         };
-        for (const auto& [key2, path] : latest) {
-            (void)path;
+        for (const std::string& key2 : state_order) {
             const Carry state = Carry::from_record(carry_records.at(key2));
             if (!reachable(state.key())) continue;
             states.push_back(state);
@@ -563,10 +597,11 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     tail.emplace_back("original_sha256", Json::string(raw_sha));
     for (const auto& [key2, value] : identity.members()) tail.emplace_back(key2, value);
     std::vector<Json> verified;
-    for (const auto& [key2, path] : latest) {
+    for (const std::string& key2 : state_order) {
         const Json& record = carry_records.at(key2);
         std::vector<std::pair<std::string, Json>> with_path;
         for (const auto& [k3, v] : record.members()) with_path.emplace_back(k3, v);
+        const auto& path = latest.at(key2);
         with_path.emplace_back("path", path ? Json::string(*path) : Json::null());
         verified.push_back(Json::object(std::move(with_path)));
     }
@@ -759,6 +794,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 }
                 if (abort_now()) return outcome;
             }
+        }
+        // Check the deadline/cancel once more after the final round's work, so
+        // a stop requested during the last unit of work is not dropped (R4).
+        if (abort_code == 0) {
+            const int p = poll(control);
+            if (p != 0) abort_code = p;
         }
         if (abort_now()) return outcome;
     }

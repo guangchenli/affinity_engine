@@ -354,6 +354,60 @@ void check_cofactor(const Json& doc) {
     check(built.good_lits.size() == query.at("good_lits").as_array().size(), "transfer good_lits");
 }
 
+// Audit #3 R2/R8 regressions.  These are self-contained (no frozen fixture): the
+// span must not lose an exact solution when a redundant rule is added, and must
+// keep the initial row when no rule can match; the terminal must preserve the
+// insertion order of equal-cut candidates.
+void check_audit3_regressions() {
+    std::vector<aig::Pair> gates{{4, 2}, {6, 2}, {11, 9}, {13, 4}, {4, 2}, {4, 2}, {4, 2}};
+    const auto groups = search::carry_groups(3, gates, Carry{1, 0, 0, {{8, -1}}},
+                                             Carry{2, 0, 0, {{14, -1}}});
+    check(!groups.empty(), "R2 carry_groups");
+    const Row initial{{2, -1}, {6, -1}, {8, -2}, {14, 2}, {16, 1}};
+    std::vector<Rule> two{{{{8, 1}, {20, -1}}, {2, 4}}, {{{16, 1}, {20, -1}}, {2, 4}}};
+    std::vector<Rule> three = two;
+    three.push_back({{{16, 1}, {18, -1}}, {2, 4}});
+    const auto rec_two =
+        search::recover_group_expression(3, gates, initial, groups.at(0), search::Rewriter(two, 3, &gates));
+    const auto rec_three = search::recover_group_expression(3, gates, initial, groups.at(0),
+                                                            search::Rewriter(three, 3, &gates));
+    check(rec_two.has_value() && rec_three.has_value(), "R2 recovery exists");
+    if (rec_two && rec_three) {
+        const std::vector<std::pair<long long, Int>> want{{0, 1}, {1, -1}};
+        check(rec_two->steps == want, "R2 two-rule exact trace");
+        check(rec_three->steps == rec_two->steps, "R2 redundant rule keeps the trace");
+        check(rec_three->rewritten == rec_two->rewritten, "R2 redundant rule keeps the result");
+    }
+    std::vector<Rule> rule16{{{{8, 1}, {16, -1}}, {2, 4}}};
+    const auto exact16 = search::recover_group_expression(3, gates, initial, groups.at(0),
+                                                          search::Rewriter(rule16, 3, &gates));
+    check(exact16 && exact16->steps == std::vector<std::pair<long long, Int>>{{0, 1}},
+          "R2 v8-v16 exact trace");
+    std::vector<Rule> rule18{{{{8, 1}, {18, -1}}, {2, 4}}};
+    const auto residual18 = search::recover_group_expression(3, gates, initial, groups.at(0),
+                                                             search::Rewriter(rule18, 3, &gates));
+    check(residual18 && residual18->steps.empty() && residual18->rewritten == initial,
+          "R2 v8-v18 residual fallback keeps the initial row");
+
+    const Carry product{2, 0, 0, {}};
+    const std::vector<Carry> states{Carry{1, 0, 0, {}}, Carry{1, 0, 0, {{6, 1}}},
+                                    Carry{1, 0, 0, {{8, 1}}}, Carry{1, 0, 0, {{10, 1}}}};
+    const auto selection = search::select_terminal(product, states, 13);
+    check(selection.candidates.size() == 3, "R8 terminal candidate cap");
+    check(!selection.candidates.empty() && selection.candidates[0].terms.empty(),
+          "R8 equal-cut candidates preserve insertion order");
+
+    // R3: an integer that does not fit ``int`` must be rejected, not narrowed.
+    bool rejected = false;
+    try {
+        (void)search::json_as_int(Json::integer(4294967296LL));
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    check(rejected, "R3 json_as_int rejects 2^32");
+    check(search::json_as_int(Json::integer(7LL)) == 7, "R3 json_as_int passes in-range");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -376,6 +430,7 @@ int main(int argc, char** argv) {
         check_probe_cuts(doc);
         check_relax(doc);
         check_cofactor(doc);
+        check_audit3_regressions();
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
         return 3;

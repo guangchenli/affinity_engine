@@ -117,7 +117,14 @@ Args parse_args(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     try {
-        const Args args = parse_args(argc, argv);
+        Args args = parse_args(argc, argv);
+        // solver_budget.resolve_conflicts: a zero ``--conflicts`` falls back to
+        // AFFINITY_ENGINE_CONFLICTS (carry_edges.py's ``conflicts or
+        // conflict_limit()``), so the CLI's terminal queries honour the
+        // environment exactly like the Python reference (audit R5).  The library
+        // itself keeps the explicit budget it is handed.
+        args.conflicts = static_cast<int>(
+            affinity_engine::detail::search::resolve_conflicts(args.conflicts));
         run::CarrySearchInputs in;
         in.raw_aig = args.raw;
         in.frontier = args.frontier;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -17,21 +18,26 @@
 #include <tuple>
 
 namespace affinity_engine::detail::search {
-namespace {
 
 // ``get_si`` silently truncates an integer that does not fit a machine word;
-// reject the external value before it is narrowed to the target type (audit N8).
-long long as_ll(const Json& value) {
+// reject the external value before it is narrowed to the target type (audit
+// N8; exposed for the frontier/edge boundaries in audit R3).
+long long json_as_ll(const Json& value) {
     const mpz_class& v = value.as_int();
     if (!mpz_fits_slong_p(v.get_mpz_t())) throw std::runtime_error("integer out of range");
     return v.get_si();
 }
-int as_int(const Json& value) {
-    const long long v = as_ll(value);
+int json_as_int(const Json& value) {
+    const long long v = json_as_ll(value);
     if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max())
         throw std::runtime_error("integer out of range");
     return static_cast<int>(v);
 }
+
+namespace {
+
+using detail::search::json_as_int;
+using detail::search::json_as_ll;
 
 void add(Row& row, long long key, const Int& value) {
     if (key == 0) return;
@@ -50,10 +56,30 @@ Int imax(const Int& a, const Int& b) { return a < b ? b : a; }
 
 }  // namespace
 
+// solver_budget.resolve_conflicts (Python): a positive cap wins, otherwise the
+// environment's AFFINITY_ENGINE_CONFLICTS; a malformed or negative environment
+// value is an error rather than a silent zero (audit R5).
+long long resolve_conflicts(long long value) {
+    if (value > 0) return value;
+    const char* env = std::getenv("AFFINITY_ENGINE_CONFLICTS");
+    if (!env || !*env) return 0;
+    std::size_t pos = 0;
+    long long n = 0;
+    try {
+        n = std::stoll(env, &pos);
+    } catch (const std::exception&) {
+        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+    }
+    if (pos != std::strlen(env))
+        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+    if (n < 0) throw std::runtime_error("conflict budget must be nonnegative");
+    return n;
+}
+
 // ---- Carry ------------------------------------------------------------------
 Carry Carry::from_record(const Json& record) {
     Carry carry;
-    carry.cut = as_int(record.at("cut"));
+    carry.cut = json_as_int(record.at("cut"));
     carry.offset = record.at("offset").as_int();
     // Round-trip fidelity (audit A): ``to_json`` writes ``width`` and never
     // ``bracket_only``, so a state decoded from its own encoding must read the
@@ -63,18 +89,18 @@ Carry Carry::from_record(const Json& record) {
     // an exact value and let the terminal close on an unproven carry.
     const Json* width = record.find("width");
     if (width && !width->is_null()) {
-        carry.width = as_int(*width);
+        carry.width = json_as_int(*width);
     } else {
         const Json* bracket = record.find("bracket_only");
         if (bracket && !bracket->is_null()) {
             if (bracket->is_bool()) carry.width = bracket->as_bool() ? 1 : 0;
-            else carry.width = as_int(*bracket);
+            else carry.width = json_as_int(*bracket);
         } else {
             carry.width = 0;
         }
     }
     for (const Json& term : record.at("terms").as_array())
-        carry.terms[as_ll(term.as_array()[0])] = term.as_array()[1].as_int();
+        carry.terms[json_as_ll(term.as_array()[0])] = term.as_array()[1].as_int();
     return carry;
 }
 
@@ -444,12 +470,17 @@ mpz_class lcm_int(const mpz_class& a, const mpz_class& b) {
 
 }  // namespace
 
-// Solve ``M lambda = target`` with a sparse rational elimination (the LP-free
-// port of Python's ``linprog`` span).  The system is extremely sparse (a few
-// literals per rule) but has thousands of columns, so a dense matrix would not
-// fit; the elimination works on the residual row and only touches the rules that
-// can cancel a residual literal.  The result is a *particular* solution, not the
-// LP minimum-l1 one, but any exact trace the recheck accepts is valid.
+// Solve ``M lambda = target`` exactly over the rationals (the LP-free port of
+// Python's ``linprog`` span).  A Gaussian basis of the rule vectors, keyed by
+// each vector's *smallest* literal, keeps the reduced vectors triangular: every
+// elimination step strictly raises the working leading literal, so the process
+// terminates and can never ping-pong between two rules (the previous greedy
+// "highest node first" pivot reintroduced an eliminated literal forever and, on
+// the same input, returned no solution at all; audit R2).  The basis is sparse —
+// only rules touching a working literal are reduced — so it stays cheap on the
+// large real banks.  When the fitted row is not an exact combination the initial
+// row is kept and the unmatched literals fall through to the residual (Python's
+// ±identity fallback, carry_edges.py:265-294).
 std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector<Pair>& gates,
                                                    const Row& initial, const Row& reduced) const {
     std::vector<std::pair<long long, Int>> terms;
@@ -459,74 +490,81 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
     if (difference.empty()) return SpanResult{reduced, Int(1), {}};
     if (rules_.empty()) return std::nullopt;
 
-    // A sparse rational elimination of the difference against the rule bank
-    // (the LP-free port of Python's ``linprog`` span).  It cancels one working
-    // literal at a time with the rule that adds the least fill-in, then scales to
-    // a small common denominator.  The Python reference minimizes an l1 objective
-    // with SciPy; the port keeps a *particular* exact solution within a bounded
-    // budget and accepts whatever the recheck below validates (M5 plan P1.1
-    // records the LP as a separate dependency).
-    std::map<long long, std::vector<std::pair<std::size_t, Int>>> reverse;
-    for (std::size_t j = 0; j < rules_.size(); ++j)
-        for (const auto& [l, c] : rules_[j].second) reverse[l].emplace_back(j, c);
-
-    // The residual starts *negated*: eliminating it to zero yields a trace whose
-    // rule combination sums to ``reduced - initial``, so replaying it from
-    // ``initial`` lands on ``reduced`` (audit H1: the previous sign made the
-    // replay land on ``2*initial - reduced``).  The elimination runs over
-    // rationals so a fractional rule factor can be scaled by the common
-    // denominator (Python's ``scale``); when no rule can cancel a residual
-    // literal it is left unmatched, which is the ±identity residual fallback.
-    std::map<long long, mpq_class> residual;
-    for (const auto& [l, c] : difference) residual[l] = -mpq_class(c.get_str());
-    std::map<std::size_t, mpq_class> lambda;
-    const std::size_t step_cap = 20000;
-    bool converged = true;
-    for (std::size_t step = 0; !residual.empty(); ++step) {
-        if (step > step_cap || residual.size() > 40000) { converged = false; break; }
-        // Eliminate the highest AIG node first and only use rules that introduce
-        // strictly lower literals, so the working row decreases monotonically and
-        // no fill-in cycle can occur (top-down Gaussian resolution).
-        long long lit = 0;
+    using QRow = std::map<long long, mpq_class>;
+    auto is_less = [](long long a, long long b) {
+        return std::make_pair(a >> 1, a) < std::make_pair(b >> 1, b);
+    };
+    auto leading = [&](const QRow& row) -> long long {
+        long long best = 0;
         bool have = false;
-        for (const auto& [l, c] : residual)
-            if (!have || (l >> 1) > (lit >> 1) || ((l >> 1) == (lit >> 1) && l > lit)) {
-                lit = l; have = true;
-            }
-        auto it = reverse.find(lit);
-        if (it == reverse.end()) { residual.erase(lit); continue; }
-        std::size_t bestj = 0;
-        Int best_coef = 0;
-        int best_fill = std::numeric_limits<int>::max();
-        long long best_max = std::numeric_limits<long long>::max();
-        bool found = false;
-        for (const auto& [j, coef] : it->second) {
-            if (coef == 0) continue;
-            // A rule may introduce higher literals: the Python reference solves a
-            // global L1 system, so a rule that cancels the residual literal with
-            // some fill-in is eligible.  The previous strict top-down restriction
-            // made the double-rule group recovery unreachable (audit N9).
-            int fill = 0;
-            long long introduced = 0;
-            for (const auto& [l, c] : rules_[j].second)
-                if (l != lit) {
-                    if (residual.count(l) == 0) ++fill;
-                    introduced = std::max(introduced, l >> 1);
-                }
-            if (!found || std::make_pair(fill, introduced) < std::make_pair(best_fill, best_max)) {
-                found = true; best_fill = fill; best_max = introduced; bestj = j; best_coef = coef;
-            }
+        for (const auto& [l, c] : row) {
+            if (c == 0 || (have && !is_less(l, best))) continue;
+            best = l;
+            have = true;
         }
-        if (!found) { residual.erase(lit); continue; }  // ±identity residual fallback
-        const mpq_class factor = -residual[lit] / mpq_class(best_coef.get_str());
-        lambda[bestj] += factor;
-        for (const auto& [l, c] : rules_[bestj].second) {
-            auto& cell = residual[l];
-            cell += factor * mpq_class(c.get_str());
-            if (cell == 0) residual.erase(l);
+        return have ? best : 0;
+    };
+    auto to_q = [](const Row& row) {
+        QRow q;
+        for (const auto& [l, c] : row) q.emplace(l, mpq_class(c.get_str()));
+        return q;
+    };
+
+    // Insert every rule into the triangular basis (redundant rules reduce to
+    // nothing and are dropped); each vector remembers its rule combination.
+    std::map<long long, std::pair<QRow, std::map<std::size_t, mpq_class>>> basis;
+    for (std::size_t j = 0; j < rules_.size(); ++j) {
+        QRow vec = to_q(rules_[j].second);
+        std::map<std::size_t, mpq_class> combo;
+        combo[j] = mpq_class(1);
+        while (true) {
+            const long long lead = leading(vec);
+            if (lead == 0) break;
+            auto it = basis.find(lead);
+            if (it == basis.end()) {
+                basis.emplace(lead, std::make_pair(std::move(vec), std::move(combo)));
+                break;
+            }
+            const QRow& bv = it->second.first;
+            const auto& bc = it->second.second;
+            const mpq_class factor = vec.at(lead) / bv.at(lead);
+            for (const auto& [l, c] : bv) {
+                auto& cell = vec[l];
+                cell -= factor * c;
+                if (cell == 0) vec.erase(l);
+            }
+            for (const auto& [j2, f] : bc) {
+                auto& cell = combo[j2];
+                cell -= factor * f;
+                if (cell == 0) combo.erase(j2);
+            }
         }
     }
-    if (!converged) return std::nullopt;
+
+    // Express the difference in the basis.  A leading literal with no basis
+    // vector means the proposed operand sum is not an exact affine combination:
+    // keep the initial row for the residual fallback.
+    QRow d = to_q(difference);
+    std::map<std::size_t, mpq_class> lambda;
+    while (true) {
+        const long long lead = leading(d);
+        if (lead == 0) break;
+        auto it = basis.find(lead);
+        if (it == basis.end()) return SpanResult{initial, Int(1), {}};
+        const QRow& bv = it->second.first;
+        const auto& bc = it->second.second;
+        const mpq_class factor = d.at(lead) / bv.at(lead);
+        for (const auto& [l, c] : bv) {
+            auto& cell = d[l];
+            cell -= factor * c;
+            if (cell == 0) d.erase(l);
+        }
+        for (const auto& [j, f] : bc) {
+            auto& cell = lambda[j];
+            cell += factor * f;
+            if (cell == 0) lambda.erase(j);
+        }
+    }
 
     // Common denominator of the rational rule factors (Python's ``scale``).
     mpz_class scale = 1;
@@ -553,9 +591,9 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
         for (const auto& [l, c] : linear(source_.at(static_cast<std::size_t>(bank)).row))
             add(end, l, factor * c);
     }
-    Row clean;
     for (const auto& [l, c] : end)
         if (!mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t())) return std::nullopt;
+    Row clean;
     for (const auto& [l, c] : end)
         if (c != 0) clean[l] = c;
     try {
@@ -813,8 +851,10 @@ TerminalSelection select_terminal(const Carry& product, const std::vector<Carry>
     std::vector<Carry> candidates;
     for (const Carry& state : exact)
         if (product.cut - state.cut < window) candidates.push_back(state);
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Carry& a, const Carry& b) { return a.cut > b.cut; });
+    // Python's ``sorted(..., key=lambda r: -r['cut'])[:3]`` is a *stable* sort:
+    // for equal cuts the original insertion order is preserved (audit R8).
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Carry& a, const Carry& b) { return a.cut > b.cut; });
     if (candidates.size() > 3) candidates.resize(3);
     if (exact.empty()) selection.reason = "no_certified_exact_terminal_carry";
     else if (candidates.empty()) selection.reason = "no_exact_carry_in_terminal_window";
@@ -831,9 +871,9 @@ TerminalSelection select_terminal(const Carry& product, const std::vector<Carry>
 Rule parse_rule(const Json& object) {
     Rule rule;
     for (const Json& pair : object.at("row").as_array())
-        rule.row.emplace_back(pair.as_array()[0].as_int().get_si(), pair.as_array()[1].as_int());
+        rule.row.emplace_back(json_as_ll(pair.as_array()[0]), pair.as_array()[1].as_int());
     for (const Json& leaf : object.at("leaves").as_array())
-        rule.leaves.push_back(leaf.as_int().get_si());
+        rule.leaves.push_back(json_as_ll(leaf));
     return rule;
 }
 
@@ -855,9 +895,12 @@ std::vector<Rule> load_affine_banks(const std::filesystem::path& frontier) {
 std::vector<Column> load_weighted_frontier(const std::filesystem::path& frontier) {
     const Json doc = parse_json(read_file(frontier / "weighted-frontiers.json"));
     std::vector<Column> columns;
+    // Range-check every integer at the boundary: a 2^32 offset in the column
+    // index or a literal that does not fit a machine word was silently
+    // truncated before (audit R3).
     for (const Json& item : doc.at("after").as_array())
-        columns.push_back({static_cast<int>(item.as_array()[0].as_int().get_si()),
-                           item.as_array()[1].as_int().get_si(), item.as_array()[2].as_int()});
+        columns.push_back({json_as_int(item.as_array()[0]), json_as_ll(item.as_array()[1]),
+                           item.as_array()[2].as_int()});
     return columns;
 }
 

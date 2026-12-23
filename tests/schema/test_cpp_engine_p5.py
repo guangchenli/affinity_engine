@@ -136,6 +136,44 @@ class EngineEndToEndTest(EngineHarness):
         self.assertEqual(mismatches, [], f'engine bundle diverged from the reference: {mismatches}')
 
 
+class EngineIdentityTest(EngineHarness):
+    """Audit #3 R1: the Engine must bind the request to the prepared inputs."""
+
+    def test_mismatched_specification_is_rejected(self):
+        inputs = self.build_inputs()
+        run = self.tmp / 'run-cross'
+        from input_spec import legacy_unsigned
+        wrong = self.tmp / 'wrong-spec.json'
+        # A 2x2 spec can never describe the 1x1 frontier that was prepared.
+        wrong.write_text(legacy_unsigned(2, 2, 3, 0).canonical_json())
+        proc = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', wrong,
+                        '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                        '--seconds', '4')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr[-500:])
+        result = json.loads(proc.stdout)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['stage'], 'search')
+        self.assertFalse((run / 'search' / 'stage-manifest.json').is_file(),
+                         'a cross-specification search must not commit a success marker')
+
+    def test_recovery_rounds_budget_is_honoured(self):
+        # R6: the caller's recovery-rounds budget reaches the driver.  The 1x1
+        # case closes on the first terminal, so 0/1/default must all agree.
+        inputs = self.build_inputs()
+        outcomes = []
+        for rounds in ('0', '1', None):
+            run = self.tmp / f'run-rounds-{rounds}'
+            cmd = [self.consumer, 'search', '--raw', AIG, '--spec', self._spec,
+                   '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                   '--seconds', '4']
+            if rounds is not None:
+                cmd += ['--recovery-rounds', rounds]
+            proc = self.exec_cmd(*cmd)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr[-500:])
+            outcomes.append(json.loads(proc.stdout)['closed'])
+        self.assertEqual(outcomes, [True, True, True])
+
+
 class EngineFaultMatrixTest(EngineHarness):
     """G3 clean-consumer faults: timeout, no success marker, repeated call."""
 

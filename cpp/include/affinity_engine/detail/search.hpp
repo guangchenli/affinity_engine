@@ -156,6 +156,11 @@ struct EdgeRange {
 // A rule bank line ``{"row": [[lit, coef], ...], "leaves": [lit, ...]}``.
 [[nodiscard]] Rule parse_rule(const Json& object);
 
+// Range-checked JSON integer readers (audit N8/R3): a value that does not fit
+// the target type throws instead of being silently truncated.
+[[nodiscard]] long long json_as_ll(const Json& value);
+[[nodiscard]] int json_as_int(const Json& value);
+
 // ---- sampling (carry_sampling.py / carry_samples.py) -----------------------
 // The edge-case input words (all-zero, all-one, each single bit set/cleared).
 [[nodiscard]] std::vector<mpz_class> special_vectors(unsigned n);
@@ -398,6 +403,11 @@ struct SolverConfig {
 };
 [[nodiscard]] std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder,
                                      int seconds, int mib, long long conflicts = 0);
+
+// solver_budget.resolve_conflicts: a nonnegative conflict cap.  A positive
+// ``value`` wins; otherwise AFFINITY_ENGINE_CONFLICTS is consulted (``0`` means
+// "no conflict cap").  Throws on a malformed or negative environment value.
+[[nodiscard]] long long resolve_conflicts(long long value);
 
 struct EdgeOutcome {
     bool accepted{false};
