@@ -8,18 +8,28 @@
 #include "affinity_engine/detail/workspace.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace affinity_engine::detail::run {
 
 // A caller-driven run control.  ``cancelled`` and ``remaining_seconds`` are
-// polled between units of work; neither callback may be invoked while any
-// library lock is held (the library never holds one across the poll).
+// polled between units of work and while external solver/checker processes run;
+// neither callback may be invoked while any library lock is held (the library
+// never holds one across the poll).
 struct RunControl {
     std::function<bool()> cancelled;            // true => abort as cancelled
     std::function<double()> remaining_seconds;  // <= 0 => abort as timeout
 };
+
+// Returns 0 to continue, 1 if cancelled, 2 on the absolute run deadline.
+inline int poll(const RunControl& control) {
+    if (control.cancelled && control.cancelled()) return 1;
+    if (control.remaining_seconds && control.remaining_seconds() <= 0) return 2;
+    return 0;
+}
+inline int poll(const RunControl* control) { return control ? poll(*control) : 0; }
 
 // ---- carry search (ae-carry) ------------------------------------------------
 struct CarrySearchInputs {
@@ -29,7 +39,9 @@ struct CarrySearchInputs {
     fs::path out;       // search stage directory (may already hold frontier/candidates)
     std::string solver_path;
     std::string checker_path;
-    double seconds{16};
+    // nullopt is the SDK's explicit "no per-query time limit".  The CLI always
+    // supplies its integer --seconds value and keeps its existing default.
+    std::optional<double> seconds{16};
     long long conflicts{5000000};
     int max_window{13};
     int beam{16};

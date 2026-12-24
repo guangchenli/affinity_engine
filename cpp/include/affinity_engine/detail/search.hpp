@@ -22,6 +22,10 @@
 #include <utility>
 #include <vector>
 
+namespace affinity_engine::detail::run {
+struct RunControl;
+}
+
 namespace affinity_engine::detail::search {
 
 using aig::Builder;
@@ -299,8 +303,8 @@ class Refiner {
 public:
     Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<Pair>& gates0,
             const std::vector<Column>& columns, const Rewriter& rewriter, const SolverConfig& solver,
-            int seconds, int beam, const std::filesystem::path& out, long long conflicts,
-            const Json* identity);
+            std::optional<double> seconds, int beam, const std::filesystem::path& out,
+            long long conflicts, const Json* identity);
     // Bridge ``src -> dst`` (bridge(chain, dst, size)) into ``out_``; on success
     // writes the ``status.json`` the endpoint index advertises.
     bool bridge(const std::vector<Carry>& chain, const Carry& dst, int size);
@@ -313,7 +317,7 @@ private:
     const std::vector<Column>& columns_;
     const Rewriter& rewriter_;
     const SolverConfig& solver_;
-    int seconds_;
+    std::optional<double> seconds_;
     int beam_;
     std::filesystem::path out_;
     long long conflicts_;
@@ -347,7 +351,8 @@ struct EndpointInputs {
     std::filesystem::path out;       // the endpoint directory
     std::filesystem::path solver;
     std::filesystem::path checker;   // empty => in-process C++ RUP screen
-    int seconds{55};
+    std::optional<double> seconds{55};
+    const run::RunControl* control{nullptr};  // non-owning; valid for this synchronous call
     int beam{28};
     int attempts{5};
     int samples{65536};
@@ -360,6 +365,7 @@ struct EndpointInputs {
 struct EndpointOutcome {
     int attempted{0};
     int closed{0};
+    int stop_code{0};  // 0 ok / 1 cancelled / 2 global deadline
 };
 [[nodiscard]] EndpointOutcome run_endpoint_refinement(const EndpointInputs& in);
 
@@ -400,9 +406,13 @@ struct SolverConfig {
     // checker (detail::emit::screen_rup_check); no Python or external helper is
     // invoked.  checker_path is then ignored (M5 P1.2/P5).
     bool inproc_rup{false};
+    // The same caller control is polled while external tools run.  This is a
+    // non-owning pointer: SolverConfig never outlives its synchronous search.
+    const run::RunControl* control{nullptr};
 };
 [[nodiscard]] std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder,
-                                     double seconds, int mib, long long conflicts = 0);
+                                     std::optional<double> seconds, int mib,
+                                     long long conflicts = 0);
 
 // solver_budget.resolve_conflicts: a nonnegative conflict cap.  A positive
 // ``value`` wins; otherwise AFFINITY_ENGINE_CONFLICTS is consulted (``0`` means
@@ -411,13 +421,15 @@ struct SolverConfig {
 
 struct EdgeOutcome {
     bool accepted{false};
+    int stop_code{0};  // 0 ok / 1 cancelled / 2 global deadline
     std::map<std::string, std::string> states;
 };
 [[nodiscard]] EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates,
                                    const std::vector<Column>& columns, const Carry& source,
                                    const Carry& dest, const std::filesystem::path& folder,
                                    const Rewriter& rewriter, const SolverConfig& solver,
-                                   int seconds, int max_width, const Json* identity = nullptr);
+                                   std::optional<double> seconds, int max_width,
+                                   const Json* identity = nullptr);
 
 // Pretty JSON in the Python style (indent=2, sorted keys), for receipts.
 [[nodiscard]] std::string pretty_json(const Json& value);

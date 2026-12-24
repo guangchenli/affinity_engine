@@ -299,7 +299,7 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
         if (config.budget.wall_seconds && !(*config.budget.wall_seconds >= 0))
             return Error{Stage::Request, "the wall time budget is out of range",
                          {config.workspace}, {}};
-        in.seconds = config.budget.solver_seconds ? *config.budget.solver_seconds : 16;
+        in.seconds = config.budget.solver_seconds;
         in.conflicts = static_cast<long long>(config.budget.conflicts);
         // The caller's recovery-rounds budget is honoured by the search (audit
         // R6): without this the library silently ran the driver default of four
