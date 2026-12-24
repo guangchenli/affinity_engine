@@ -415,8 +415,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         ref.out = endpoint_dir;
         ref.solver = in.solver_path;
         ref.checker = in.checker_path;
-        ref.seconds = std::max(60, in.seconds);
-        ref.beam = in.beam;
+        ref.seconds = static_cast<int>(std::max(60.0, in.seconds));
+        ref.beam = 28;
         ref.attempts = in.refine_attempts;
         ref.samples = in.refine_samples;
         ref.conflicts = in.conflicts;
@@ -571,8 +571,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             // query that still had budget; audit G6).
             double query_seconds = static_cast<double>(in.seconds);
             search::SolverConfig query_solver = solver;
-            if (control.remaining_seconds) {
-                const double left = control.remaining_seconds();
+            if (ctl.remaining_seconds) {
+                const double left = ctl.remaining_seconds();
                 if (left <= 0) { abort_code = 2; return false; }
                 query_seconds = std::min(query_seconds, left);
                 query_solver.hang_seconds = query_seconds;
@@ -645,6 +645,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     std::vector<Json> refinements;
     std::vector<Json> endpoint_verified;
     std::vector<Carry> endpoint_carries;
+    std::set<std::string> endpoint_seen;
     // Pick up the screened endpoint refinements written by a run_refine call.
     auto collect_refinements = [&]() {
         if (!fs::exists(endpoint_dir / "index.json")) return;
@@ -656,7 +657,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             Carry carry = Carry::from_record(dst);
             if (const Json* width = dst.find("width"); width && !width->is_null())
                 carry.width = static_cast<int>(width->as_int().get_si());
-            if (!latest.count(carry.key())) {
+            if (!latest.count(carry.key()) && endpoint_seen.insert(carry.key()).second) {
                 std::vector<std::pair<std::string, Json>> with_path;
                 for (const auto& [k3, v] : dst.members()) with_path.emplace_back(k3, v);
                 with_path.emplace_back(
@@ -697,7 +698,10 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 const Carry candidate = Carry::from_record(item);
                 if (latest.count(candidate.key()) || endpoint_keys.count(candidate.key())) continue;
                 std::vector<Carry> opts;
-                for (const std::string& key2 : keys) {
+                // A tail edge screened for an earlier candidate is immediately
+                // eligible as a predecessor of later candidates, just like the
+                // Python dict updated after each successful final_edges call.
+                for (const std::string& key2 : state_order) {
                     const Carry state = Carry::from_record(carry_records.at(key2));
                     const int span = candidate.cut - state.cut;
                     if (state.width == 0 && span > 0 && span <= 9) opts.push_back(state);
@@ -739,10 +743,11 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     row.emplace_back("status", Json::string(edge.accepted ? "screened" : "unclosed"));
                     connect.push_back(Json::object(std::move(row)));
                     if (edge.accepted && !latest.count(candidate.key())) {
-                        add_state(candidate.key(), "tail/" + name, candidate.to_json());
+                        const Json candidate_record = candidate.to_json();
+                        add_state(candidate.key(), "tail/" + name, candidate_record);
                         provenance[candidate.key()] = pre.key();
                         std::vector<std::pair<std::string, Json>> with_path;
-                        for (const auto& [k3, v] : candidate.to_json().members())
+                        for (const auto& [k3, v] : candidate_record.members())
                             with_path.emplace_back(k3, v);
                         with_path.emplace_back("path", Json::string("tail/" + name));
                         verified.push_back(Json::object(std::move(with_path)));
@@ -824,11 +829,13 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
 
     // ---- terminal check -------------------------------------------------------
     {
-        std::vector<Carry> states = collect_states();
-        for (const Carry& carry : endpoint_carries)
-            if (states.empty() || std::none_of(states.begin(), states.end(),
-                                               [&](const Carry& s) { return s.key() == carry.key(); }))
-                states.push_back(carry);
+        // check_terminal.py consumes the tail index directly.  Preserve its
+        // direct-edge -> endpoint -> new-tail insertion order for tied cuts and
+        // for the stable three-candidate selection window.
+        std::vector<Carry> states;
+        const Json tail_index = parse_json(read_file(tail_dir / "index.json"), true);
+        for (const Json& record : tail_index.at("verified_up_to_screen_only").as_array())
+            states.push_back(Carry::from_record(record));
         bool closed = run_terminal_on(states, true, "terminal", control);
         if (abort_code == 1) { outcome.cancelled = true; outcome.detail = "cancelled during terminal check"; return outcome; }
         if (abort_code == 2) { outcome.timed_out = true; outcome.detail = "deadline during terminal check"; return outcome; }
@@ -998,12 +1005,13 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 if (!terminal_inputs.count(key)) gained = true;
             if (gained) {
                 for (const std::string& key : new_inputs) terminal_inputs.insert(key);
-                if (run_terminal_on(states, true, label + "-terminal", control)) {
+                const bool closed = run_terminal_on(states, true, label + "-terminal", control);
+                if (abort_now()) return outcome;
+                if (closed) {
                     outcome.closed = true;
                     outcome.detail = "screened";
                     return outcome;
                 }
-                if (abort_now()) return outcome;
             }
         }
         // Check the deadline/cancel once more after the final round's work, so
