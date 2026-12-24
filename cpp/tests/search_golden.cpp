@@ -457,10 +457,61 @@ void check_audit4_regressions() {
     check(inexact == 0, "F4 every ordering is a scale-1 exact solution");
 }
 
+// Audit #5 G4: the span must try *every* proportional rule (not just the first)
+// and small bounded combinations.  A single over-large rule (denominator 17 > 16)
+// must not hide a later rule that expresses the difference exactly, and two
+// correlated bridge rules placed last must still yield the scale-1 two-step
+// trace (the triangular basis alone forces a denominator above 16 there).
+void check_audit5_regressions() {
+    std::vector<aig::Pair> gates{{4, 2}, {6, 2}, {11, 9}, {13, 4}};
+    for (int i = 0; i < 6; ++i) gates.push_back({4, 2});
+    const Row initial{{2, -1}, {6, -1}, {8, -2}, {14, 2}, {16, 1}};
+    const Row target{{2, -1}, {6, -1}, {8, -1}, {14, 2}};
+    const Rule direct{{{8, 1}, {16, -1}}, {2, 4}};
+    auto mult = [](int k) { return Rule{{{8, k}, {16, -k}}, {2, 4}}; };
+    for (int k : {17, -17, 31}) {
+        const auto single = search::Rewriter({mult(k)}, 3, &gates).span(3, gates, initial, target);
+        check(!single.has_value(),
+              "G4 k=" + std::to_string(k) + " alone is not representable (scale > 16)");
+        std::vector<Rule> rules{mult(k), direct};
+        const auto z = search::Rewriter(rules, 3, &gates).span(3, gates, initial, target);
+        check(z.has_value(), "G4 k=" + std::to_string(k) + " + direct recovers");
+        if (z) {
+            check(z->scale == 1, "G4 k=" + std::to_string(k) + " scale 1");
+            check(z->rewritten == target, "G4 k=" + std::to_string(k) + " reaches target");
+        }
+    }
+
+    std::vector<aig::Pair> chain_gates = gates;
+    chain_gates.push_back({4, 2});  // node 14 == v28
+    std::vector<Rule> base{{{{8, 1}, {18, -1}}, {2, 4}}};
+    for (int k = 18; k <= 26; k += 2)
+        base.push_back({{{k, 2}, {k == 26 ? 18 : k + 2, -1}, {16, -1}}, {2, 4}});
+    const Rule bridge_a{{{8, 1}, {28, -1}}, {2, 4}};
+    const Rule bridge_b{{{28, 1}, {16, -1}}, {2, 4}};
+    std::vector<Rule> last = base;
+    last.push_back(bridge_a);
+    last.push_back(bridge_b);
+    const auto zl =
+        search::Rewriter(last, 3, &chain_gates).span(3, chain_gates, initial, target);
+    check(zl.has_value(), "G4 chain-last recovers");
+    if (zl) {
+        check(zl->scale == 1, "G4 chain-last scale 1");
+        check(zl->rewritten == target, "G4 chain-last reaches target");
+        check(zl->steps.size() == 2, "G4 chain-last two-step trace");
+    }
+    std::vector<Rule> first = base;
+    first.insert(first.begin(), bridge_a);
+    first.insert(first.begin() + 1, bridge_b);
+    const auto zf =
+        search::Rewriter(first, 3, &chain_gates).span(3, chain_gates, initial, target);
+    check(zf.has_value() && zf->scale == 1 && zf->rewritten == target,
+          "G4 chain-first recovers with scale 1");
+}
+
 }  // namespace
 
-int main(int argc, char** argv) {
-    if (argc != 2) {
+int main(int argc, char** argv) {    if (argc != 2) {
         std::cerr << "usage: affinity-search-golden GOLDEN.json\n";
         return 2;
     }
@@ -481,6 +532,7 @@ int main(int argc, char** argv) {
         check_cofactor(doc);
         check_audit3_regressions();
         check_audit4_regressions();
+        check_audit5_regressions();
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
         return 3;

@@ -26,7 +26,7 @@ bool proof_limit_exceeded(int returncode) {
 // -1 on timeout.  An argument vector -- not a shell string -- is used so solver
 // and checker paths containing spaces are passed intact (audit M7); ``bash`` is
 // still used to set ``ulimit -f`` before ``exec``-ing the real program.
-int run_argv_with_timeout(const std::vector<std::string>& argv, int seconds,
+int run_argv_with_timeout(const std::vector<std::string>& argv, double seconds,
                           const std::filesystem::path& log, const std::filesystem::path& stdin_path) {
     const int fd = ::open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) throw std::runtime_error("cannot open solver log");
@@ -55,7 +55,10 @@ int run_argv_with_timeout(const std::vector<std::string>& argv, int seconds,
     }
     if (in_fd >= 0) ::close(in_fd);
     ::close(fd);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(seconds));
     int status = 0;
     while (true) {
         const pid_t done = ::waitpid(pid, &status, WNOHANG);
@@ -108,12 +111,12 @@ Json with_status(Json trace, const std::string& status, const Json* identity) {
 
 }  // namespace
 
-std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder, int seconds,
+std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder, double seconds,
                        int mib, long long conflicts) {
     const std::filesystem::path cnf = folder / "mismatch.cnf";
     const std::filesystem::path proof = folder / "proof.lrat";
     const long long nconf = conflicts > 0 ? conflicts : cfg.conflicts;
-    const int wall = nconf > 0 ? std::max(seconds, cfg.hang_seconds) : seconds;
+    const double wall = nconf > 0 ? std::max(seconds, cfg.hang_seconds) : seconds;
     int limit = mib;
     while (true) {
         std::vector<std::string> argv{"bash", "-c", "ulimit -f \"$1\"; shift; exec \"$@\"",
@@ -145,7 +148,7 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         remove_compressed(proof);
         return "rup_checked";
     }
-    const int check_wall = std::max(30, seconds);
+    const double check_wall = std::max(30.0, seconds);
     int rc;
     try {
         rc = run_argv_with_timeout({cfg.checker_path, cnf.string()}, check_wall,

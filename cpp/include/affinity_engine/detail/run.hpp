@@ -46,6 +46,11 @@ struct CarrySearchInputs {
     bool prefer_short_chain{false};
     int recovery_rounds{4};
     std::vector<int> exclude_cuts{};  // target cuts deferred to refine/terminal
+    // Independent budget for the early (pre-final-edge) terminal, in seconds
+    // (run_search.py --early-terminal-seconds, default 300).  Its own expiry does
+    // not abort the run; the deferred final edge is chased instead.  A value <= 0
+    // disables the separate budget (the early terminal then shares the run budget).
+    int early_terminal_seconds{300};
     bool no_cert{false};
 };
 

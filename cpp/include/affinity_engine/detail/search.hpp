@@ -393,7 +393,7 @@ struct SolverConfig {
     std::string solver_path;
     std::string checker_path;
     long long conflicts{5000000};
-    int hang_seconds{600};
+    double hang_seconds{600};
     long long retry_mib{512};
     bool no_cert{false};
     // When true the LRAT screen runs in-process with the project-owned C++ RUP
@@ -402,7 +402,7 @@ struct SolverConfig {
     bool inproc_rup{false};
 };
 [[nodiscard]] std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder,
-                                     int seconds, int mib, long long conflicts = 0);
+                                     double seconds, int mib, long long conflicts = 0);
 
 // solver_budget.resolve_conflicts: a nonnegative conflict cap.  A positive
 // ``value`` wins; otherwise AFFINITY_ENGINE_CONFLICTS is consulted (``0`` means

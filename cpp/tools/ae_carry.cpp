@@ -36,6 +36,7 @@ struct Args {
     bool prefer_short_chain = false;
     int recovery_rounds = 4;
     std::vector<int> exclude_cuts;
+    int early_terminal_seconds = 300;
     bool no_cert = false;
 };
 
@@ -47,6 +48,7 @@ struct Args {
                  "                [--jobs N] [--allow-relaxed-window]\n"
                  "                [--refine] [--refine-attempts N] [--refine-samples N]\n"
                  "                [--prefer-short-chain] [--recovery-rounds N]\n"
+                 "                [--early-terminal-seconds N]\n"
                  "                [--exclude-cut C...] [--no-cert]\n";
     std::exit(2);
 }
@@ -107,6 +109,7 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--refine-samples") args.refine_samples = parse_int(flag, next());
         else if (flag == "--prefer-short-chain") args.prefer_short_chain = true;
         else if (flag == "--recovery-rounds") args.recovery_rounds = parse_int(flag, next());
+        else if (flag == "--early-terminal-seconds") args.early_terminal_seconds = parse_int(flag, next());
         else if (flag == "--exclude-cut") {
             const std::string first = next();
             if (first.starts_with("--")) usage("missing value for --exclude-cut");
@@ -159,6 +162,7 @@ int main(int argc, char** argv) {
         in.prefer_short_chain = args.prefer_short_chain;
         in.recovery_rounds = args.recovery_rounds;
         in.exclude_cuts = args.exclude_cuts;
+        in.early_terminal_seconds = args.early_terminal_seconds;
         in.no_cert = args.no_cert;
         const run::CarrySearchOutcome outcome = run::run_carry_search(in, run::RunControl{});
         if (outcome.closed) {
