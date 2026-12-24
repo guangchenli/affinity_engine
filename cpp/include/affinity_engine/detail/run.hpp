@@ -29,7 +29,7 @@ struct CarrySearchInputs {
     fs::path out;       // search stage directory (may already hold frontier/candidates)
     std::string solver_path;
     std::string checker_path;
-    int seconds{16};
+    double seconds{16};
     long long conflicts{5000000};
     int max_window{13};
     int beam{16};
@@ -41,7 +41,7 @@ struct CarrySearchInputs {
     // screened edges, refines, propagates, relaxes a deep exact candidate,
     // brackets new column cuts (find_bracket), screens and retries the terminal.
     bool refine{false};
-    int refine_attempts{5};
+    int refine_attempts{2};
     int refine_samples{65536};
     bool prefer_short_chain{false};
     int recovery_rounds{4};
