@@ -68,6 +68,20 @@ int parse_int(const std::string& flag, const std::string& text) {
     return static_cast<int>(value);
 }
 
+// Parse a possibly-64-bit value without narrowing it (the solver budget is
+// range-checked by ``resolve_conflicts``; audit F7).
+long long parse_ll(const std::string& flag, const std::string& text) {
+    std::size_t pos = 0;
+    long long value = 0;
+    try {
+        value = std::stoll(text, &pos);
+    } catch (const std::exception&) {
+        usage("invalid integer for " + flag + ": " + text);
+    }
+    if (pos != text.size()) usage("invalid integer for " + flag + ": " + text);
+    return value;
+}
+
 Args parse_args(int argc, char** argv) {
     Args args;
     std::vector<std::string> positional;
@@ -83,7 +97,7 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--solver") args.solver = next();
         else if (flag == "--checker") args.checker = next();
         else if (flag == "--seconds") args.seconds = parse_int(flag, next());
-        else if (flag == "--conflicts") args.conflicts = parse_int(flag, next());
+        else if (flag == "--conflicts") args.conflicts = parse_ll(flag, next());
         else if (flag == "--max-window") args.max_window = parse_int(flag, next());
         else if (flag == "--beam") args.beam = parse_int(flag, next());
         else if (flag == "--jobs") args.jobs = parse_int(flag, next());
@@ -110,6 +124,7 @@ Args parse_args(int argc, char** argv) {
     // run_search.py:83-84 rejects a negative recovery-rounds / conflicts budget.
     if (args.recovery_rounds < 0) usage("--recovery-rounds must be nonnegative");
     if (args.conflicts < 0) usage("--conflicts must be nonnegative");
+    if (args.seconds < 0) usage("--seconds must be nonnegative");
     return args;
 }
 
@@ -121,10 +136,10 @@ int main(int argc, char** argv) {
         // solver_budget.resolve_conflicts: a zero ``--conflicts`` falls back to
         // AFFINITY_ENGINE_CONFLICTS (carry_edges.py's ``conflicts or
         // conflict_limit()``), so the CLI's terminal queries honour the
-        // environment exactly like the Python reference (audit R5).  The library
-        // itself keeps the explicit budget it is handed.
-        args.conflicts = static_cast<int>(
-            affinity_engine::detail::search::resolve_conflicts(args.conflicts));
+        // environment exactly like the Python reference (audit R5).  The value
+        // stays 64-bit and is range-checked against the solver's 32-bit limit
+        // (a wider value is an error, never a silent wrap; audit F7).
+        args.conflicts = affinity_engine::detail::search::resolve_conflicts(args.conflicts);
         run::CarrySearchInputs in;
         in.raw_aig = args.raw;
         in.frontier = args.frontier;

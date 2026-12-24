@@ -238,6 +238,16 @@ int main(int argc, char** argv) {
                            fr::pretty_dump(splice, false) + "\n");
         }
 
+        // A reused --out must not keep subdirectories this run will not
+        // regenerate: an explicit --splice front end no longer writes the auto
+        // front end's candidates/splice/repairs, so a reused output directory
+        // could otherwise present another graph's stale evidence (audit F9).
+        // Delete *after* the splice has been read, so a --splice located inside
+        // those directories is consumed before it is cleared.
+        if (!args.splice.empty())
+            for (const char* sub : {"candidates", "splice", "repairs"})
+                std::filesystem::remove_all(std::filesystem::path(args.out) / sub);
+
         const sp::InputSpec spec = resolve_spec(args, splice, n);
         spec.validate(n);
         if (spec.output_index >= raw.outputs.size())
@@ -286,9 +296,10 @@ int main(int argc, char** argv) {
             banks.insert(banks.end(), repair_relations.begin(), repair_relations.end());
         }
         const std::size_t repair_bank = banks.size();
+        std::vector<aff::Relation> external_recovered;
         if (!args.recover.empty()) {
-            const auto recovered = load_rule_file(args.recover);
-            banks.insert(banks.end(), recovered.begin(), recovered.end());
+            external_recovered = load_rule_file(args.recover);
+            banks.insert(banks.end(), external_recovered.begin(), external_recovered.end());
         }
         long recovered_count = static_cast<long>(banks.size()) - static_cast<long>(repair_bank);
 
@@ -354,7 +365,16 @@ int main(int argc, char** argv) {
         // recovered).  Writing it only when recovery fires left a reused output
         // directory holding the *previous* run's bank (audit R9): persist the
         // whole file set so a reused ``--out`` can never present stale evidence.
-        ae::write_file(out / "affine-recover.jsonl", fr::affine_jsonl(recovered_rules));
+        // Publish the recovery bank this run *actually used*: the externally
+        // supplied rules plus any auto-recovered ones.  Publishing only the auto
+        // set left an explicit ``--recover`` library empty on disk -- and in an
+        // in-place rerun overwrote the just-read input file with zero lines
+        // (audit F9).  Since the used bank is written back verbatim, reusing the
+        // same path as an input no longer truncates it.
+        std::vector<aff::Relation> published_recovery = external_recovered;
+        published_recovery.insert(published_recovery.end(), recovered_rules.begin(),
+                                  recovered_rules.end());
+        ae::write_file(out / "affine-recover.jsonl", fr::affine_jsonl(published_recovery));
         const ae::Json rows_json = fr::arithmetic_rows(
             build.augmented_gates, n, spec, swap, [&] {
                 std::vector<long> rows;

@@ -66,6 +66,29 @@ std::optional<Error> check_request_inputs(const std::filesystem::path& inputs,
             sha && !sha->is_null() && sha->as_string() != raw_sha)
             return Error{Stage::Search, "the candidate roster is for a different AIG",
                          {inputs / "candidates"}, {}};
+        // The roster must also name the request's specification; a frontier with
+        // one specification's roster under another's was accepted before (audit
+        // F3).  An embedded specification is authoritative and must match the
+        // request exactly; a null hash beside an embedded spec is an incomplete
+        // modern record, not a legacy one (input_spec.py:775-798).
+        if (const Json* sha = roster.find("spec_sha256");
+            sha && !sha->is_null() && sha->as_string() != base_sha)
+            return Error{Stage::Search, "the candidate roster is for a different specification",
+                         {inputs / "candidates"}, {}};
+        if (const Json* version = roster.find("spec_version");
+            version && !version->is_null() && version->as_int().get_si() != static_cast<long long>(base_spec.spec_version))
+            return Error{Stage::Search, "the candidate roster is for a different specification version",
+                         {inputs / "candidates"}, {}};
+        if (const Json* embedded = roster.find("spec"); embedded && !embedded->is_null()) {
+            const auto parsed = detail::spec::input_spec_from_obj(*embedded);
+            if (parsed.canonical_json() != base_spec.canonical_json())
+                return Error{Stage::Search, "the candidate roster embeds a different specification",
+                             {inputs / "candidates"}, {}};
+            const Json* sha = roster.find("spec_sha256");
+            if (sha && sha->is_null())
+                return Error{Stage::Search, "the candidate roster is an incomplete modern record",
+                             {inputs / "candidates"}, {}};
+        }
     } catch (const std::exception& error) {
         return Error{Stage::Search, "cannot read the candidate roster", {inputs / "candidates"},
                      error.what()};
@@ -81,6 +104,34 @@ std::optional<Error> check_request_inputs(const std::filesystem::path& inputs,
         if (const Json* sha = summary.find("spec_sha256");
             sha && !sha->is_null() && sha->as_string() != base_sha)
             return Error{Stage::Search, "the prepared frontier is for a different specification",
+                         {inputs / "frontier"}, {}};
+        if (const Json* version = summary.find("spec_version");
+            version && !version->is_null() && version->as_int().get_si() != static_cast<long long>(base_spec.spec_version))
+            return Error{Stage::Search, "the prepared frontier is for a different specification version",
+                         {inputs / "frontier"}, {}};
+        // A summary that embeds a specification must embed *this* one; a null
+        // hash beside an embedded spec is an incomplete modern record, not a
+        // legacy one (audit F3, input_spec.py:769-798).
+        if (const Json* embedded = summary.find("spec"); embedded && !embedded->is_null()) {
+            const auto parsed = detail::spec::input_spec_from_obj(*embedded);
+            if (parsed.canonical_json() != base_spec.canonical_json())
+                return Error{Stage::Search, "the prepared frontier embeds a different specification",
+                             {inputs / "frontier"}, {}};
+            const Json* sha = summary.find("spec_sha256");
+            if (sha && sha->is_null())
+                return Error{Stage::Search, "the prepared frontier is an incomplete modern record",
+                             {inputs / "frontier"}, {}};
+        }
+        // The summary's own top-level product_bit/output_index must agree with
+        // the base specification; an edited output_index was executed verbatim
+        // while the receipt kept the request's identity (audit F3).
+        if (const Json* v = summary.find("product_bit");
+            v && !v->is_null() && v->as_int().get_si() != static_cast<long long>(base_spec.result_bit))
+            return Error{Stage::Search, "the prepared frontier product bit does not match the request",
+                         {inputs / "frontier"}, {}};
+        if (const Json* v = summary.find("output_index");
+            v && !v->is_null() && v->as_int().get_si() != static_cast<long long>(base_spec.output_index))
+            return Error{Stage::Search, "the prepared frontier output index does not match the request",
                          {inputs / "frontier"}, {}};
     } catch (const std::exception& error) {
         return Error{Stage::Search, "cannot read the prepared frontier", {inputs / "frontier"},
@@ -177,6 +228,25 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
                      "the model-dependent front end remains the Python reference (M5 P2/P4)"};
     if (!std::filesystem::is_regular_file(inputs / "candidates" / "candidate-roster.json"))
         return Error{Stage::Search, "candidate roster missing", {inputs / "candidates"}, {}};
+
+    // The public Engine searches a single result bit.  A whole-word (WordSpec)
+    // or assumed-input (AssumedSpec) request must not be recorded as a success
+    // from one bit's search: the aggregate identity would name a requirement no
+    // single-bit run proves (audit F2).  Refuse before any search rather than
+    // commit a single-bit result under the whole/assumed identity.
+    {
+        const detail::Json spec_obj = detail::parse_json(request.spec_json);
+        if (spec_obj.has("word_version"))
+            return Error{Stage::Request,
+                         "a whole-word request needs per-result-bit binding, which the "
+                         "single-bit Engine search does not implement",
+                         {inputs}, "the independent word driver binds each result bit separately"};
+        if (spec_obj.has("picks"))
+            return Error{Stage::Request,
+                         "an assumed-input request needs per-bit cofactor binding, which the "
+                         "single-bit Engine search does not implement",
+                         {inputs}, {}};
+    }
 
     // The prepared frontier and roster must belong to *this* request before the
     // search runs (audit R1); otherwise a successful search for one

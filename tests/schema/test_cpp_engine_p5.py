@@ -156,6 +156,46 @@ class EngineIdentityTest(EngineHarness):
         self.assertFalse((run / 'search' / 'stage-manifest.json').is_file(),
                          'a cross-specification search must not commit a success marker')
 
+    def test_whole_word_request_is_rejected(self):
+        # Audit #4 F2: the single-bit Engine search must not submit one bit's
+        # success under a whole-word identity.
+        inputs = self.build_inputs()
+        run = self.tmp / 'run-word'
+        from input_spec import legacy_unsigned
+        base = legacy_unsigned(1, 1, 0, 0)
+        word = {'word_version': 1, 'base': base.obj(),
+                'po_map': [{'output_index': 0, 'result_bit': 0}]}
+        word_spec = self.tmp / 'word.json'
+        word_spec.write_text(json.dumps(word, sort_keys=True, separators=(',', ':')))
+        proc = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', word_spec,
+                        '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                        '--seconds', '4')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr[-500:])
+        result = json.loads(proc.stdout)
+        self.assertFalse(result['ok'])
+        self.assertIn('whole-word', result['reason'])
+        self.assertFalse((run / 'search' / 'stage-manifest.json').is_file(),
+                         'a whole-word request must not commit a single-bit success')
+
+    def test_edited_summary_output_index_is_rejected(self):
+        # Audit #4 F3: a summary whose top-level output_index was edited must not
+        # be executed verbatim while the receipt keeps the request's identity.
+        inputs = self.build_inputs()
+        run = self.tmp / 'run-po'
+        summary = inputs / 'frontier' / 'summary.json'
+        doc = json.loads(summary.read_text())
+        doc['output_index'] = 1
+        summary.write_text(json.dumps(doc))
+        proc = self.exec_cmd(self.consumer, 'search', '--raw', AIG, '--spec', self._spec,
+                        '--inputs', inputs, '--workspace', run, '--solver', self.cadical,
+                        '--seconds', '4')
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr[-500:])
+        result = json.loads(proc.stdout)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['stage'], 'search')
+        self.assertFalse((run / 'search' / 'stage-manifest.json').is_file(),
+                         'an edited output_index must not commit a success marker')
+
     def test_recovery_rounds_budget_is_honoured(self):
         # R6: the caller's recovery-rounds budget reaches the driver.  The 1x1
         # case closes on the first terminal, so 0/1/default must all agree.
