@@ -19,6 +19,7 @@
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/json.hpp"
 #include "affinity_engine/detail/sha256.hpp"
+#include "affinity_engine/detail/search.hpp"
 #include "affinity_engine/detail/spec.hpp"
 
 #include <cstdlib>
@@ -204,7 +205,12 @@ sp::InputSpec resolve_spec(const Args& args, const ae::Json& splice, unsigned n)
 
 int main(int argc, char** argv) {
     try {
-        const Args args = parse_args(argc, argv);
+        Args args = parse_args(argc, argv);
+        // Resolve the conflict budget once at the shared entry so a fixed
+        // --splice/--repairs run (which never calls the solver) still rejects an
+        // out-of-range value and honours ``0 => environment`` the same way the
+        // solver-calling paths do (audit G7).
+        args.conflicts = affinity_engine::detail::search::resolve_conflicts(args.conflicts);
         const std::string raw_bytes = ae::read_file(args.raw);
         const aig::Aig raw = aig::Aig::parse(raw_bytes);
         const unsigned n = raw.input_count;

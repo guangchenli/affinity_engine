@@ -280,6 +280,25 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
         in.out = stage.temp_dir();
         in.solver_path = config.solver_path.string();
         in.checker_path = config.checker_path.string();
+        // Range-check the caller's budgets *before* narrowing.  The public API
+        // keeps ``conflicts == 0`` as "no cap"; a value outside the solver's
+        // supported range (0..INT_MAX conflicts, 0..INT_MAX seconds) is rejected
+        // instead of wrapping through ``int`` or being silently clamped by the
+        // solver (audit G7).  The CLI keeps its separate "0 => resolve the
+        // environment" semantics (ae-carry/ae-frontier call resolve_conflicts).
+        if (config.budget.conflicts >
+            static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+            return Error{Stage::Request, "the conflict budget exceeds the solver's supported range",
+                         {config.workspace}, {}};
+        if (config.budget.solver_seconds) {
+            const double seconds = *config.budget.solver_seconds;
+            if (!(seconds >= 0) || seconds > static_cast<double>(std::numeric_limits<int>::max()))
+                return Error{Stage::Request, "the solver time budget is out of range",
+                             {config.workspace}, {}};
+        }
+        if (config.budget.wall_seconds && !(*config.budget.wall_seconds >= 0))
+            return Error{Stage::Request, "the wall time budget is out of range",
+                         {config.workspace}, {}};
         in.seconds = static_cast<int>(config.budget.solver_seconds ? *config.budget.solver_seconds : 16);
         in.conflicts = static_cast<long long>(config.budget.conflicts);
         // The caller's recovery-rounds budget is honoured by the search (audit
@@ -296,6 +315,18 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
         if (outcome.timed_out) {
             stage.discard();
             return Error{Stage::Timeout, outcome.detail, {}, {}};
+        }
+        // Re-check the caller's cancel token and the shared deadline at the
+        // commit point: the final evidence write can outlive the budget, and a
+        // search that finished after the deadline must not be committed (audit
+        // G6).
+        if (control.cancelled && control.cancelled()) {
+            stage.discard();
+            return Error{Stage::Cancelled, "cancelled before commit", {}, {}};
+        }
+        if (control.remaining_seconds && control.remaining_seconds() <= 0) {
+            stage.discard();
+            return Error{Stage::Timeout, "deadline before commit", {}, {}};
         }
         stage.commit(make_manifest("search", result.raw_sha256, result.spec_sha256,
                                    result.spec_version, config.cert_mode));

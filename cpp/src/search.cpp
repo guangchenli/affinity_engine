@@ -556,36 +556,35 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
     // basis, so the triangular solve can lose the representation that expresses
     // the difference (audit F4).  ``match_single`` recovers the case where the
     // difference is exactly a rational multiple of one selectable rule.
-    auto match_single = [&](const Row& diff)
-        -> std::optional<std::pair<std::size_t, mpq_class>> {
-        for (std::size_t j = 0; j < rules_.size(); ++j) {
-            const Row& rule = rules_[j].second;
-            long long pivot = 0;
-            for (const auto& [l, c] : rule)
-                if (c != 0) { pivot = l; break; }
-            if (pivot == 0) continue;
-            const auto pit = diff.find(pivot);
-            if (pit == diff.end() || pit->second == 0) continue;
-            const mpq_class ratio = mpq_class(pit->second.get_str()) /
-                                    mpq_class(rule.at(pivot).get_str());
-            bool ok = true;
-            for (const auto& [l, c] : diff) {
-                const auto r = rule.find(l);
-                const mpq_class rv =
-                    r == rule.end() ? mpq_class(0) : mpq_class(r->second.get_str());
-                if (mpq_class(c.get_str()) != ratio * rv) { ok = false; break; }
-            }
-            if (ok)
-                for (const auto& [l, c] : rule) {
-                    if (c == 0) continue;
-                    const auto dd = diff.find(l);
-                    const mpq_class dv =
-                        dd == diff.end() ? mpq_class(0) : mpq_class(dd->second.get_str());
-                    if (dv != ratio * mpq_class(c.get_str())) { ok = false; break; }
-                }
-            if (ok) return std::make_pair(j, ratio);
+    // ``proportional``: the exact rational factor ``c`` with ``diff == c * rule_j``
+    // (both directions), or nullopt.  The caller iterates *all* rules instead of
+    // stopping at the first proportional one, so a rule whose common denominator
+    // exceeds 16 no longer hides a later rule that expresses ``diff`` with a
+    // denominator in range (audit G4).
+    auto proportional = [&](const Row& diff, std::size_t j) -> std::optional<mpq_class> {
+        const Row& rule = rules_[j].second;
+        long long pivot = 0;
+        for (const auto& [l, c] : rule)
+            if (c != 0) { pivot = l; break; }
+        if (pivot == 0) return std::nullopt;
+        const auto pit = diff.find(pivot);
+        if (pit == diff.end() || pit->second == 0) return std::nullopt;
+        const mpq_class ratio =
+            mpq_class(pit->second.get_str()) / mpq_class(rule.at(pivot).get_str());
+        for (const auto& [l, c] : diff) {
+            const auto r = rule.find(l);
+            const mpq_class rv =
+                r == rule.end() ? mpq_class(0) : mpq_class(r->second.get_str());
+            if (mpq_class(c.get_str()) != ratio * rv) return std::nullopt;
         }
-        return std::nullopt;
+        for (const auto& [l, c] : rule) {
+            if (c == 0) continue;
+            const auto dd = diff.find(l);
+            const mpq_class dv =
+                dd == diff.end() ? mpq_class(0) : mpq_class(dd->second.get_str());
+            if (dv != ratio * mpq_class(c.get_str())) return std::nullopt;
+        }
+        return ratio;
     };
 
     // Common denominator of the rational rule factors (Python's ``scale``) and
@@ -631,6 +630,54 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
         return SpanResult{std::move(rewritten), Int(scale), std::move(steps)};
     };
 
+    // Bounded combination search.  A difference that is a small integer
+    // combination of correlated rules (e.g. two bridge rules summing to the
+    // direct rule) is neither a single proportional match nor always reachable
+    // through the triangular basis (a dependent rule that reduces to zero
+    // changes the representation and can force a denominator above 16).  The
+    // DFS only runs over the rules that touch the difference's support, at most
+    // 16 of them and depth 3, so it stays cheap on the large real banks; every
+    // candidate is validated by ``finalize``'s integer replay (audit G4).
+    auto try_combinations = [&](const Row& diff) -> std::optional<SpanResult> {
+        if (diff.empty()) return std::nullopt;
+        std::vector<std::size_t> relevant;
+        for (std::size_t j = 0; j < rules_.size(); ++j)
+            for (const auto& [l, c] : rules_[j].second)
+                if (c != 0 && diff.count(l)) { relevant.push_back(j); break; }
+        if (relevant.empty() || relevant.size() > 16) return std::nullopt;
+        std::size_t nodes = 0;
+        std::function<std::optional<SpanResult>(const QRow&, std::map<std::size_t, mpq_class>, int)>
+            dfs = [&](const QRow& cur, std::map<std::size_t, mpq_class> combo,
+                      int depth) -> std::optional<SpanResult> {
+            if (nodes > 200000) return std::nullopt;
+            if (cur.empty() || leading(cur) == 0) return finalize(combo);
+            if (depth == 0) return std::nullopt;
+            const long long lead = leading(cur);
+            for (std::size_t j : relevant) {
+                const Row& rule = rules_[j].second;
+                const auto pit = rule.find(lead);
+                if (pit == rule.end() || pit->second == 0) continue;
+                const mpq_class factor =
+                    cur.at(lead) / mpq_class(pit->second.get_str());
+                QRow next = cur;
+                for (const auto& [l, c] : rule) {
+                    auto& cell = next[l];
+                    cell -= factor * mpq_class(c.get_str());
+                    if (cell == 0) next.erase(l);
+                }
+                ++nodes;
+                auto next_combo = combo;
+                auto& cell = next_combo[j];
+                cell += factor;
+                if (cell == 0) next_combo.erase(j);
+                if (auto res = dfs(next, std::move(next_combo), depth - 1)) return res;
+            }
+            return std::nullopt;
+        };
+        std::map<std::size_t, mpq_class> combo;
+        return dfs(to_q(diff), std::move(combo), 3);
+    };
+
     // Express the difference in the triangular basis.  A leading literal with no
     // basis vector means the triangular representation is incomplete.
     QRow d = to_q(difference);
@@ -658,13 +705,18 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
 
     std::optional<SpanResult> solution;
     if (expressible) solution = finalize(lambda);
+    // Try every single proportional rule (not only the first): a first match
+    // whose denominator exceeds 16 must not hide a later rule that expresses the
+    // difference exactly (audit G4).
     if (!solution) {
-        if (auto single = match_single(difference)) {
-            std::map<std::size_t, mpq_class> lam;
-            lam[single->first] = single->second;
-            solution = finalize(lam);
-        }
+        for (std::size_t j = 0; j < rules_.size() && !solution; ++j)
+            if (auto ratio = proportional(difference, j)) {
+                std::map<std::size_t, mpq_class> lam;
+                lam[j] = *ratio;
+                solution = finalize(lam);
+            }
     }
+    if (!solution) solution = try_combinations(difference);
     if (solution) return solution;
     if (!expressible) return SpanResult{initial, Int(1), {}};
     return std::nullopt;
