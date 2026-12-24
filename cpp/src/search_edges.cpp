@@ -168,7 +168,8 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
     }
     std::optional<double> check_wall;
-    if (seconds) check_wall = std::max(30.0, *seconds);
+    if (seconds) check_wall = nconf > 0 ? std::max(*seconds, cfg.hang_seconds)
+                                       : std::max(30.0, *seconds);
     int rc;
     try {
         rc = run_argv_with_timeout({cfg.checker_path, cnf.string()}, check_wall,
