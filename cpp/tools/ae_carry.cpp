@@ -31,7 +31,7 @@ struct Args {
     int jobs = 1;
     bool allow_relaxed_window = false;
     bool refine = false;
-    int refine_attempts = 5;
+    int refine_attempts = 2;
     int refine_samples = 65536;
     bool prefer_short_chain = false;
     int recovery_rounds = 4;

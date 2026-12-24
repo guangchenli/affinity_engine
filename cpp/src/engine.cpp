@@ -301,6 +301,8 @@ Result<SearchResult> do_search(const Request& request, const RunConfig& config,
                          {config.workspace}, {}};
         in.seconds = config.budget.solver_seconds;
         in.conflicts = static_cast<long long>(config.budget.conflicts);
+        in.jobs = static_cast<int>(std::min<unsigned>(
+            config.budget.jobs, static_cast<unsigned>(std::numeric_limits<int>::max())));
         // The caller's recovery-rounds budget is honoured by the search (audit
         // R6): without this the library silently ran the driver default of four
         // rounds even when the caller asked for none.
