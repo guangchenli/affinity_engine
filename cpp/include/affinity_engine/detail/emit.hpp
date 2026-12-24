@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+namespace affinity_engine::detail::run {
+struct RunControl;
+}
+
 namespace affinity_engine::detail::emit {
 
 using Lit = long long;
@@ -58,8 +62,23 @@ struct Route {
     const std::string& prefix = "");
 
 // ---- screen_rup.py ----------------------------------------------------------
+// A synchronous RUP call installs this scope so parsing and unit propagation
+// can observe the caller's control.  The two-argument checker entry point is
+// deliberately unchanged for CLI/fuzzer callers and for link-level probes.
+struct RupCheckStopped {
+    int stop_code;  // 1 cancelled / 2 global deadline
+};
+class RupControlScope {
+public:
+    explicit RupControlScope(const run::RunControl* control);
+    ~RupControlScope();
+
+private:
+    const run::RunControl* previous_;
+};
 // Streaming positive-hint RUP subset check of a textual LRAT proof in ``proof``
-// against the DIMACS ``cnf`` file.  Throws std::runtime_error only on I/O.
+// against the DIMACS ``cnf`` file.  Throws std::runtime_error only on I/O; with
+// an active RupControlScope it throws RupCheckStopped on cancellation/deadline.
 [[nodiscard]] bool screen_rup_check(const fs::path& cnf, std::string_view proof);
 
 // ---- emit_pack_replay.py ----------------------------------------------------

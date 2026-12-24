@@ -11,16 +11,43 @@
 #include "affinity_engine/detail/sha256.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
 #include <set>
+#include <signal.h>
 #include <string>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace affinity_engine::detail::run {
+
+ControlledChildWait wait_controlled_child(pid_t pid, const RunControl* control) {
+    ControlledChildWait out;
+    while (true) {
+        const pid_t done = ::waitpid(pid, &out.status, WNOHANG);
+        if (done == pid) return out;
+        if (done < 0) {
+            if (errno == EINTR) continue;
+            out.wait_failed = true;
+            return out;
+        }
+        if (const int stop = poll(control); stop != 0) {
+            ::kill(pid, SIGKILL);
+            while (::waitpid(pid, &out.status, 0) < 0 && errno == EINTR) {}
+            out.stop_code = stop;
+            return out;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 namespace {
 
 namespace search = affinity_engine::detail::search;
@@ -956,6 +983,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 bc.cuts = cuts;
                 bc.pool = 380;
                 bc.budget = candidates::Budget{};
+                bc.control = &control;
+                int bracket_stop = 0;
                 std::vector<candidates::BracketRecord> records;
                 try {
                     // find_bracket wants the frontier *directory* and appends
@@ -963,13 +992,17 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     // every recovery fit read a bogus path and be dropped (N2).
                     records = candidates::find_bracket(in.raw_aig,
                                                        in.frontier / "augmented.aig",
-                                                       in.frontier, bc);
+                                                       in.frontier, bc, &bracket_stop);
                 } catch (const std::exception& error) {
                     // Report a fit failure explicitly; an empty ``records`` from a
                     // successful call means "no bracket", not "fit failed" (N2).
                     std::cerr << "recovery find_bracket failed: " << error.what() << '\n';
                     records.clear();
                 }
+                // A stopped fit returns no usable records and bypasses all
+                // subsequent roster writes, edge searches and terminal commits.
+                if (note(bracket_stop)) break;
+                if (poll_abort()) break;
                 std::vector<Json> interval = roster.at("interval").as_array();
                 for (const candidates::BracketRecord& record : records) {
                     if (!record.fit || record.fit->training_bad != 0 || record.fit->stress_bad != 0)
