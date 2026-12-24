@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 namespace affinity_engine::detail::run {
@@ -30,6 +31,19 @@ inline int poll(const RunControl& control) {
     return 0;
 }
 inline int poll(const RunControl* control) { return control ? poll(*control) : 0; }
+
+// Wait for a synchronous in-process helper that was isolated with fork().  The
+// parent retains the hard global deadline/cancel boundary even when the helper
+// is inside a third-party call: on a stop it kills and reaps the child.  A
+// normal child exit is still subject to the caller's post-wait poll before any
+// result can be accepted.
+struct ControlledChildWait {
+    int status{0};
+    int stop_code{0};  // 0 reaped normally / 1 cancelled / 2 global deadline
+    bool wait_failed{false};
+};
+[[nodiscard]] ControlledChildWait wait_controlled_child(pid_t pid,
+                                                        const RunControl* control);
 
 // ---- carry search (ae-carry) ------------------------------------------------
 struct CarrySearchInputs {

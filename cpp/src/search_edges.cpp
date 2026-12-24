@@ -9,7 +9,9 @@
 #include <chrono>
 #include <cstdio>
 #include <fcntl.h>
+#include <fstream>
 #include <signal.h>
+#include <stdexcept>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -20,6 +22,76 @@ namespace {
 
 bool proof_limit_exceeded(int returncode) {
     return returncode == -SIGXFSZ || returncode == 128 + SIGXFSZ;
+}
+
+struct RupScreenOutcome {
+    bool accepted{false};
+    int stop_code{0};
+};
+
+// Read the LRAT in bounded chunks so the in-process checker has a cooperative
+// cancellation point even before CNF/LRAT parsing starts.
+std::string read_rup_proof(const std::filesystem::path& proof,
+                           const run::RunControl* control) {
+    std::ifstream src(proof, std::ios::binary);
+    if (!src) throw std::runtime_error("cannot read input file: " + proof.string());
+    std::string text;
+    char buffer[65536];
+    while (src) {
+        if (const int stop = run::poll(control); stop != 0) throw emit::RupCheckStopped{stop};
+        src.read(buffer, static_cast<std::streamsize>(sizeof(buffer)));
+        text.append(buffer, static_cast<std::size_t>(src.gcount()));
+    }
+    if (!src.eof()) throw std::runtime_error("cannot read input file: " + proof.string());
+    if (const int stop = run::poll(control); stop != 0) throw emit::RupCheckStopped{stop};
+    return text;
+}
+
+RupScreenOutcome screen_rup_controlled(const std::filesystem::path& cnf,
+                                       const std::filesystem::path& proof,
+                                       const run::RunControl* control) {
+    auto check = [&]() {
+        emit::RupControlScope scope(control);
+        const std::string text = read_rup_proof(proof, control);
+        // Keep the original two-argument entry point: it is part of the default
+        // project-owned RUP path and is also the audit probe's wrapping point.
+        return emit::screen_rup_check(cnf, text);
+    };
+    const bool isolate = control && (control->cancelled || control->remaining_seconds);
+    if (!isolate) {
+        try {
+            return {check(), 0};
+        } catch (const emit::RupCheckStopped& stop) {
+            return {false, stop.stop_code};
+        }
+    }
+    if (const int stop = run::poll(control); stop != 0) return {false, stop};
+
+    // The parent owns the hard boundary.  This also covers time spent before
+    // the real checker entry (and any third-party call that cannot itself poll):
+    // a late child is killed and reaped, and its success is never observed.
+    const pid_t pid = ::fork();
+    if (pid < 0) throw std::runtime_error("fork failed");
+    if (pid == 0) {
+        try {
+            ::_exit(check() ? 0 : 1);
+        } catch (const emit::RupCheckStopped& stop) {
+            ::_exit(stop.stop_code == 1 ? 90 : 91);
+        } catch (...) {
+            ::_exit(127);
+        }
+    }
+    const run::ControlledChildWait waited = run::wait_controlled_child(pid, control);
+    if (waited.stop_code != 0) return {false, waited.stop_code};
+    if (waited.wait_failed) throw std::runtime_error("wait for in-process RUP checker failed");
+    if (const int stop = run::poll(control); stop != 0) return {false, stop};
+    if (!WIFEXITED(waited.status)) throw std::runtime_error("in-process RUP checker failed");
+    const int rc = WEXITSTATUS(waited.status);
+    if (rc == 90) return {false, 1};
+    if (rc == 91) return {false, 2};
+    if (rc == 0) return {true, 0};
+    if (rc == 1) return {false, 0};
+    throw std::runtime_error("in-process RUP checker failed");
 }
 
 // Run an argv vector with an optional per-query wall-clock timeout, redirecting
@@ -159,11 +231,16 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
     }
     if (cfg.no_cert) return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
     if (cfg.inproc_rup) {
-        // Project-owned in-process RUP screen: no Python, no external checker.
+        // Project-owned RUP screen: no Python or external checker executable.
+        // The controlled helper includes the proof read, CNF/LRAT parse and RUP
+        // replay, so the global wall is a hard upper bound for the whole screen.
         if (run::poll(cfg.control) != 0) { std::filesystem::remove(proof); return "timeout"; }
-        const bool ok = emit::screen_rup_check(cnf, read_file(proof));
-        if (run::poll(cfg.control) != 0) { std::filesystem::remove(proof); return "timeout"; }
-        if (!ok) return "rup_rejected";
+        const RupScreenOutcome screen = screen_rup_controlled(cnf, proof, cfg.control);
+        if (screen.stop_code != 0 || run::poll(cfg.control) != 0) {
+            std::filesystem::remove(proof);
+            return "timeout";
+        }
+        if (!screen.accepted) return "rup_rejected";
         remove_compressed(proof, cfg.control);
         return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
     }

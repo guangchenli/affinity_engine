@@ -24,6 +24,10 @@
 #include <utility>
 #include <vector>
 
+namespace affinity_engine::detail::run {
+struct RunControl;
+}
+
 namespace affinity_engine::detail::candidates {
 
 using Int = mpz_class;
@@ -113,12 +117,20 @@ struct BracketConfig {
     std::vector<int> cuts;
     int pool{160};
     Budget budget;
+    // Non-owning and valid for this synchronous call.  Candidate discovery uses
+    // the default null control and therefore keeps its deterministic in-process
+    // HiGHS path unchanged.
+    const run::RunControl* control{nullptr};
 };
 
+// ``stop_code`` (when supplied) receives 0/1/2 with RunControl semantics.  No
+// partial fit may be consumed after a nonzero code.
 [[nodiscard]] std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
-                                                      const std::filesystem::path& augmented,
-                                                      const std::filesystem::path& frontier,
-                                                      const BracketConfig& config);
+                                                       const std::filesystem::path& augmented,
+                                                       const std::filesystem::path& frontier,
+                                                       const BracketConfig& config,
+                                                       int* stop_code = nullptr);
+
 
 // ---- structural zero-carry bound (carry_bound.py) --------------------------
 [[nodiscard]] bool prefix_carry_is_zero(const std::vector<FrontierTerm>& terms, int cut);

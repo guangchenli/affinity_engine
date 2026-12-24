@@ -2,6 +2,7 @@
 #include "affinity_engine/detail/emit.hpp"
 
 #include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/run.hpp"
 
 #include <algorithm>
 #include <array>
@@ -288,20 +289,43 @@ std::string leaf_name(const fs::path& folder) {
 
 // ---- screen_rup -------------------------------------------------------------
 namespace {
+thread_local const run::RunControl* active_rup_control = nullptr;
+
+void rup_checkpoint() {
+    if (const int stop = run::poll(active_rup_control); stop != 0)
+        throw RupCheckStopped{stop};
+}
+}  // namespace
+
+RupControlScope::RupControlScope(const run::RunControl* control) : previous_(active_rup_control) {
+    active_rup_control = control;
+}
+RupControlScope::~RupControlScope() { active_rup_control = previous_; }
+
+namespace {
 [[nodiscard]] bool units_conflict(const std::set<long>& candidate, const std::vector<long>& hints,
                                   const std::map<long, std::set<long>>& db) {
+    rup_checkpoint();
     std::set<long> assumed;
-    for (long v : candidate) assumed.insert(-v);
+    std::size_t steps = 0;
+    for (long v : candidate) {
+        if ((steps++ & 63) == 0) rup_checkpoint();
+        assumed.insert(-v);
+    }
     for (long v : assumed)
         if (assumed.count(-v)) return true;
     for (long hint : hints) {
+        rup_checkpoint();
         if (hint <= 0 || !db.count(hint)) return false;
         const std::set<long>& clause = db.at(hint);
         for (long v : assumed)
             if (clause.count(v)) return false;
         std::set<long> left;
-        for (long v : clause)
+        steps = 0;
+        for (long v : clause) {
+            if ((steps++ & 63) == 0) rup_checkpoint();
             if (!assumed.count(-v)) left.insert(v);
+        }
         if (left.empty()) return true;
         if (left.size() != 1) return false;
         assumed.insert(*left.begin());
@@ -311,6 +335,7 @@ namespace {
 }  // namespace
 
 bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
+    rup_checkpoint();
     std::map<long, std::set<long>> db;
     {
         std::ifstream src(cnf);
@@ -320,6 +345,7 @@ bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
         long maxvar = 0, count = 0;
         std::string line;
         while (std::getline(src, line)) {
+            rup_checkpoint();
             std::istringstream ss(line);
             std::string first;
             if (!(ss >> first)) continue;
@@ -336,7 +362,9 @@ bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
             }
             std::istringstream ns(line);
             long n;
+            std::size_t steps = 0;
             while (ns >> n) {
+                if ((steps++ & 63) == 0) rup_checkpoint();
                 if (n == 0) {
                     db[static_cast<long>(db.size()) + 1] = {clauses.begin(), clauses.end()};
                     clauses.clear();
@@ -348,39 +376,57 @@ bool screen_rup_check(const fs::path& cnf, std::string_view proof) {
             }
         }
         if (!clauses.empty() || static_cast<long>(db.size()) != count) return false;
-        for (auto& [k, v] : db)
+        for (auto& [k, v] : db) {
+            rup_checkpoint();
             if (v.empty()) return true;
+        }
     }
     long last = static_cast<long>(db.size());
     std::stringstream ps{std::string(proof)};
     std::string line;
     while (std::getline(ps, line)) {
+        rup_checkpoint();
         std::istringstream ss(line);
         std::vector<std::string> tok;
         std::string t;
-        while (ss >> t) tok.push_back(t);
+        std::size_t steps = 0;
+        while (ss >> t) {
+            if ((steps++ & 63) == 0) rup_checkpoint();
+            tok.push_back(t);
+        }
         if (tok.empty() || tok[0] == "c") continue;
         long cid = std::stol(tok[0]);
         if (tok.size() < 2 || tok.back() != "0") return false;
         if (tok[1] == "d") {
-            for (std::size_t i = 2; i + 1 < tok.size(); ++i) db.erase(std::stol(tok[i]));
+            for (std::size_t i = 2; i + 1 < tok.size(); ++i) {
+                if ((i & 63) == 0) rup_checkpoint();
+                db.erase(std::stol(tok[i]));
+            }
             continue;
         }
         std::vector<long> nums;
-        for (std::size_t i = 1; i < tok.size(); ++i) nums.push_back(std::stol(tok[i]));
+        for (std::size_t i = 1; i < tok.size(); ++i) {
+            if ((i & 63) == 0) rup_checkpoint();
+            nums.push_back(std::stol(tok[i]));
+        }
         auto it0 = std::find(nums.begin(), nums.end(), 0L);
         // Both the clause and its hints must have a terminator. Every
         // literal admitted to the database must have a representable negation.
         if (it0 == nums.end() || it0 + 1 == nums.end()) return false;
         if (std::find(nums.begin(), it0, std::numeric_limits<long>::min()) != it0)
             return false;
+        rup_checkpoint();
         std::set<long> candidate(nums.begin(), it0);
         std::vector<long> hints(it0 + 1, nums.end() - 1);
         if (cid <= last || !units_conflict(candidate, hints, db)) return false;
-        if (candidate.empty()) return true;
+        if (candidate.empty()) {
+            rup_checkpoint();
+            return true;
+        }
         db[cid] = candidate;
         last = cid;
     }
+    rup_checkpoint();
     return false;
 }
 

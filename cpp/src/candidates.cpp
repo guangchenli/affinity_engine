@@ -5,6 +5,7 @@
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/json.hpp"
 #include "affinity_engine/detail/pyrng.hpp"
+#include "affinity_engine/detail/run.hpp"
 #include "affinity_engine/detail/search.hpp"
 #include "affinity_engine/detail/sha256.hpp"
 
@@ -19,19 +20,25 @@
 #include <Eigen/SparseCore>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <lapacke.h>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/wait.h>
 #include <tuple>
 #include <unordered_map>
+#include <unistd.h>
 #include <vector>
 
 namespace affinity_engine::detail::candidates {
@@ -155,6 +162,7 @@ struct SolveOutcome {
     int scipy_status{4};
     int highs_status{kHighsModelStatusNotset};
     long long nodes{0};
+    int stop_code{0};  // 0 ok / 1 cancelled / 2 global deadline
 };
 
 int scipy_status_of(int highs_status) {
@@ -185,8 +193,12 @@ struct HighsRequest {
     long long seed{0};
 };
 
-SolveOutcome solve_highs(const HighsRequest& req) {
+SolveOutcome solve_highs_direct(const HighsRequest& req, const run::RunControl* control) {
     SolveOutcome out;
+    if (const int stop = run::poll(control); stop != 0) {
+        out.stop_code = stop;
+        return out;
+    }
     void* highs = Highs_create();
     // A budget that does not fit HiGHS's ``HighsInt`` must be rejected, not
     // narrowed (audit M8); ``static_cast`` alone silently truncated it.
@@ -235,7 +247,17 @@ SolveOutcome solve_highs(const HighsRequest& req) {
         out.scipy_status = 2;
         return out;
     }
+    if (const int stop = run::poll(control); stop != 0) {
+        Highs_destroy(highs);
+        out.stop_code = stop;
+        return out;
+    }
     Highs_run(highs);
+    if (const int stop = run::poll(control); stop != 0) {
+        Highs_destroy(highs);
+        out.stop_code = stop;
+        return out;
+    }
     const HighsInt model_status = Highs_getModelStatus(highs);
     out.highs_status = static_cast<int>(model_status);
     out.scipy_status = scipy_status_of(static_cast<int>(model_status));
@@ -254,6 +276,122 @@ SolveOutcome solve_highs(const HighsRequest& req) {
         }
     }
     Highs_destroy(highs);
+    return out;
+}
+
+// Binary result channel for the controlled recovery helper.  The child gets a
+// private copy of the HiGHS model; only the small, POD solution summary and its
+// double vector return to the parent.  An unlinked tmpfile avoids pipe-capacity
+// deadlocks and never becomes search evidence.
+struct SolveWire {
+    std::int32_t has_x;
+    std::int32_t scipy_status;
+    std::int32_t highs_status;
+    std::int32_t stop_code;
+    std::int64_t nodes;
+    std::uint64_t x_size;
+};
+
+bool write_all(int fd, const void* data, std::size_t size) {
+    const char* next = static_cast<const char*>(data);
+    while (size != 0) {
+        const ssize_t n = ::write(fd, next, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        next += n;
+        size -= static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+bool read_all(int fd, void* data, std::size_t size) {
+    char* next = static_cast<char*>(data);
+    while (size != 0) {
+        const ssize_t n = ::read(fd, next, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        next += n;
+        size -= static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+void write_solve_outcome(int fd, const SolveOutcome& out) {
+    const SolveWire wire{out.has_x ? 1 : 0, out.scipy_status, out.highs_status,
+                         out.stop_code, out.nodes,
+                         out.has_x ? static_cast<std::uint64_t>(out.x.size()) : 0};
+    if (!write_all(fd, &wire, sizeof(wire)) ||
+        (out.has_x && !write_all(fd, out.x.data(),
+                                static_cast<std::size_t>(out.x.size()) * sizeof(double))))
+        throw std::runtime_error("cannot return HiGHS result");
+}
+
+SolveOutcome read_solve_outcome(int fd) {
+    if (::lseek(fd, 0, SEEK_SET) < 0) throw std::runtime_error("cannot read HiGHS result");
+    SolveWire wire{};
+    if (!read_all(fd, &wire, sizeof(wire))) throw std::runtime_error("short HiGHS result");
+    if (wire.x_size > static_cast<std::uint64_t>(
+                          std::numeric_limits<std::size_t>::max() / sizeof(double)) ||
+        (!wire.has_x && wire.x_size != 0))
+        throw std::runtime_error("malformed HiGHS result");
+    SolveOutcome out;
+    out.has_x = wire.has_x != 0;
+    out.scipy_status = wire.scipy_status;
+    out.highs_status = wire.highs_status;
+    out.stop_code = wire.stop_code;
+    out.nodes = wire.nodes;
+    if (out.has_x) {
+        out.x.resize(static_cast<Eigen::Index>(wire.x_size));
+        if (!read_all(fd, out.x.data(), out.x.size() * sizeof(double)))
+            throw std::runtime_error("short HiGHS solution");
+    }
+    char extra;
+    ssize_t n;
+    do { n = ::read(fd, &extra, 1); } while (n < 0 && errno == EINTR);
+    if (n != 0) throw std::runtime_error("malformed HiGHS result");
+    return out;
+}
+
+SolveOutcome solve_highs(const HighsRequest& req, const run::RunControl* control = nullptr) {
+    const bool isolate = control && (control->cancelled || control->remaining_seconds);
+    if (!isolate) return solve_highs_direct(req, control);
+    auto stopped = [](int code) {
+        SolveOutcome out;
+        out.stop_code = code;
+        return out;
+    };
+    if (const int stop = run::poll(control); stop != 0) return stopped(stop);
+
+    struct FileCloser {
+        void operator()(std::FILE* file) const { if (file) std::fclose(file); }
+    };
+    using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
+    FilePtr channel(std::tmpfile());
+    if (!channel) throw std::runtime_error("cannot create HiGHS result channel");
+    const int fd = ::fileno(channel.get());
+    const pid_t pid = ::fork();
+    if (pid < 0) throw std::runtime_error("fork failed");
+    if (pid == 0) {
+        try {
+            const SolveOutcome out = solve_highs_direct(req, control);
+            write_solve_outcome(fd, out);
+            ::_exit(0);
+        } catch (...) {
+            ::_exit(127);
+        }
+    }
+
+    const run::ControlledChildWait waited = run::wait_controlled_child(pid, control);
+    if (waited.stop_code != 0) return stopped(waited.stop_code);
+    if (waited.wait_failed) throw std::runtime_error("wait for HiGHS failed");
+    if (const int stop = run::poll(control); stop != 0) return stopped(stop);
+    if (!WIFEXITED(waited.status) || WEXITSTATUS(waited.status) != 0)
+        throw std::runtime_error("HiGHS helper failed");
+    SolveOutcome out = read_solve_outcome(fd);
+    if (out.stop_code != 0) return stopped(out.stop_code);
+    // A solution that crossed the global deadline is discarded before the fit
+    // loop can inspect it, even if the child exited just before being killed.
+    if (const int stop = run::poll(control); stop != 0) return stopped(stop);
     return out;
 }
 
@@ -1023,9 +1161,20 @@ FitRun fit_sparse_carry_ranked(const std::filesystem::path& original,
 std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
                                         const std::filesystem::path& augmented,
                                         const std::filesystem::path& frontier,
-                                        const BracketConfig& config) {
+                                        const BracketConfig& config, int* stop_code) {
+    if (stop_code) *stop_code = 0;
+    auto note_stop = [&](int code) {
+        if (stop_code) *stop_code = code;
+    };
+    auto stopped = [&]() {
+        const int code = run::poll(config.control);
+        if (code != 0) note_stop(code);
+        return code != 0;
+    };
+    if (stopped()) return {};
     OriginalGraph og = parse_aig(original);
     Aig aug = Aig::parse(read_file(augmented));
+    if (stopped()) return {};
     if (static_cast<int>(aug.input_count) != og.n) throw std::runtime_error("original/augmented input count differ");
     if (aug.ands.size() < og.gates.size()) throw std::runtime_error("augmented graph misses the original prefix");
     for (std::size_t i = 0; i < og.gates.size(); ++i)
@@ -1046,15 +1195,22 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
         rng.reseed(seed);
         d.mask = (mpz_class(1) << count) - 1;
         std::vector<mpz_class> pts(static_cast<std::size_t>(count));
-        for (int i = 0; i < count; ++i) pts[static_cast<std::size_t>(i)] = rng.getrandbits_mpz(n);
+        for (int i = 0; i < count; ++i) {
+            if ((i & 63) == 0 && stopped()) return d;
+            pts[static_cast<std::size_t>(i)] = rng.getrandbits_mpz(n);
+        }
         d.u.assign(static_cast<std::size_t>(nodes) + 1, mpz_class(0));
         for (int j = 0; j < n; ++j) {
+            if (stopped()) return d;
             mpz_class sig = 0;
-            for (int k = 0; k < count; ++k)
+            for (int k = 0; k < count; ++k) {
+                if ((k & 255) == 0 && stopped()) return d;
                 if (mpz_tstbit(pts[static_cast<std::size_t>(k)].get_mpz_t(), j)) mpz_setbit(sig.get_mpz_t(), k);
+            }
             d.u[static_cast<std::size_t>(j) + 1] = sig;
         }
         for (std::size_t idx = 0; idx < ga.size(); ++idx) {
+            if ((idx & 63) == 0 && stopped()) return d;
             const Pair& g = ga[idx];
             mpz_class left = d.u[static_cast<std::size_t>(g[0] >> 1)];
             if (g[0] & 1) left ^= d.mask;
@@ -1064,10 +1220,13 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
         }
         std::vector<long long> q(static_cast<std::size_t>(count), 0);
         for (int k = 0; k < max_cut; ++k) {
+            if (stopped()) return d;
             std::vector<long long> add(static_cast<std::size_t>(count), 0);
             auto it = terms_by_cut.find(k);
             if (it != terms_by_cut.end()) {
+                std::size_t work = 0;
                 for (const auto& [l, c] : it->second) {
+                    if ((work++ & 15) == 0 && stopped()) return d;
                     mpz_class sig = d.u[static_cast<std::size_t>(l >> 1)];
                     if (l & 1) sig ^= d.mask;
                     std::vector<long long> a = unpack_mpz(sig, count);
@@ -1081,7 +1240,9 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
     };
 
     DatSet U = dat(640, 171912);
+    if (stopped()) return {};
     DatSet V = dat(8192, 819417);
+    if (stopped()) return {};
     (void)U.mask;
 
     std::vector<int> ids;
@@ -1110,6 +1271,7 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
 
     std::vector<BracketRecord> output;
     for (int k : config.cuts) {
+        if (stopped()) return {};
         if (!U.y.count(k)) continue;
         const std::vector<long long>& yv = U.y[k];
         Eigen::VectorXd y(640);
@@ -1119,6 +1281,7 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
         Eigen::VectorXd e = yy;
         std::set<int> chosen;
         for (int i = 0; i < 18; ++i) {
+            if (stopped()) return {};
             Eigen::VectorXd score = (S.transpose() * e).cwiseAbs();
             for (Eigen::Index c = 0; c < score.size(); ++c) score[c] /= norm[c];
             std::vector<double> scv(score.data(), score.data() + score.size());
@@ -1154,9 +1317,12 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
         const std::vector<long long>& vY = V.y[k];
         const int val_n = V.count;
         for (int iteration = 0; iteration < 4; ++iteration) {
+            if (stopped()) return {};
             std::vector<std::vector<double>> K;
             Eigen::VectorXd row_lo, row_hi;
+            std::size_t work = 0;
             for (int r : keep) {
+                if ((work++ & 15) == 0 && stopped()) return {};
                 std::vector<double> row(static_cast<std::size_t>(2 * m + 1), 0.0);
                 row[0] = 1.0;
                 for (int j = 0; j < m; ++j) {
@@ -1192,9 +1358,11 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             }
             // Assemble rowwise sparse K.
             std::vector<Eigen::Triplet<double>> kt;
-            for (std::size_t r = 0; r < K.size(); ++r)
+            for (std::size_t r = 0; r < K.size(); ++r) {
+                if ((r & 15) == 0 && stopped()) return {};
                 for (std::size_t c = 0; c < K[r].size(); ++c)
                     if (K[r][c] != 0.0) kt.emplace_back(static_cast<int>(r), static_cast<int>(c), K[r][c]);
+            }
             SpRow Kmat(static_cast<int>(K.size()), 2 * m + 1);
             Kmat.setFromTriplets(kt.begin(), kt.end());
             Kmat.makeCompressed();
@@ -1217,11 +1385,18 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             req.node_limit = config.budget.bracket_nodes;
             req.rel_gap = 0.0;
             req.seed = 0;
-            SolveOutcome sol = solve_highs(req);
+            if (stopped()) return {};
+            SolveOutcome sol = solve_highs(req, config.control);
+            if (sol.stop_code != 0) {
+                note_stop(sol.stop_code);
+                return {};
+            }
+            if (stopped()) return {};
             if (!sol.has_x) break;
             std::vector<long long> c = rint_vec(sol.x);
             std::vector<int> bad;
             for (int r = 0; r < 640; ++r) {
+                if ((r & 31) == 0 && stopped()) return {};
                 long long f = c[0];
                 for (int j = 0; j < m; ++j) f += (c[1 + j] - c[m + 1 + j]) * static_cast<long long>(Vv(r, j));
                 if (f < static_cast<long long>(y[r]) || f > static_cast<long long>(y[r]) + 1) bad.push_back(r);
@@ -1232,6 +1407,7 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             // stress error over the validation set.
             std::vector<long long> error(static_cast<std::size_t>(val_n), c[0]);
             for (int j = 0; j < m; ++j) {
+                if ((j & 3) == 0 && stopped()) return {};
                 const long long b = c[1 + j] - c[m + 1 + j];
                 if (!b) continue;
                 std::vector<long long> vb = unpack_mpz(V.u[static_cast<std::size_t>(ids[static_cast<std::size_t>(pool[static_cast<std::size_t>(j)])])], val_n);
@@ -1241,6 +1417,7 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             std::vector<int> vbad;
             long long rmin = std::numeric_limits<long long>::max(), rmax = std::numeric_limits<long long>::lowest();
             for (int s = 0; s < val_n; ++s) {
+                if ((s & 255) == 0 && stopped()) return {};
                 rmin = std::min(rmin, error[static_cast<std::size_t>(s)]);
                 rmax = std::max(rmax, error[static_cast<std::size_t>(s)]);
                 if (error[static_cast<std::size_t>(s)] < 0 || error[static_cast<std::size_t>(s)] > 1) vbad.push_back(s);
@@ -1253,15 +1430,18 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
                 const long long b = c[1 + j] - c[m + 1 + j];
                 if (b) f.terms.emplace_back(2 * ids[static_cast<std::size_t>(pool[static_cast<std::size_t>(j)])], b);
             }
+            if (stopped()) return {};
             fit = f;
             std::set<int> sk(stress_keep.begin(), stress_keep.end());
             std::vector<int> fresh;
             for (int s : vbad) if (!sk.count(s)) fresh.push_back(s);
             if (static_cast<int>(fresh.size()) > 80) fresh.resize(80);
             for (int s : fresh) {
+                if (stopped()) return {};
                 std::vector<double> row(static_cast<std::size_t>(2 * m + 1), 0.0);
                 row[0] = 1.0;
                 for (int j = 0; j < m; ++j) {
+                    if ((j & 3) == 0 && stopped()) return {};
                     std::vector<long long> vb = unpack_mpz(V.u[static_cast<std::size_t>(ids[static_cast<std::size_t>(pool[static_cast<std::size_t>(j)])])], val_n);
                     row[static_cast<std::size_t>(1 + j)] = static_cast<double>(vb[static_cast<std::size_t>(s)]);
                     row[static_cast<std::size_t>(m + 1 + j)] = -static_cast<double>(vb[static_cast<std::size_t>(s)]);
@@ -1277,12 +1457,14 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             }
         }
         if (!U.y.count(k)) continue;
+        if (stopped()) return {};
         BracketRecord rec;
         rec.cut = k;
         rec.pool = m;
         rec.fit = fit;
         output.push_back(std::move(rec));
     }
+    if (stopped()) return {};
     return output;
 }
 

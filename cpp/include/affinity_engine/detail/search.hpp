@@ -350,7 +350,7 @@ struct EndpointInputs {
     std::filesystem::path screened;  // the edges/index.json to refine from
     std::filesystem::path out;       // the endpoint directory
     std::filesystem::path solver;
-    std::filesystem::path checker;   // empty => in-process C++ RUP screen
+    std::filesystem::path checker;   // empty => project-owned C++ RUP screen
     std::optional<double> seconds{55};
     const run::RunControl* control{nullptr};  // non-owning; valid for this synchronous call
     int beam{28};
@@ -402,8 +402,9 @@ struct SolverConfig {
     double hang_seconds{600};
     long long retry_mib{512};
     bool no_cert{false};
-    // When true the LRAT screen runs in-process with the project-owned C++ RUP
-    // checker (detail::emit::screen_rup_check); no Python or external helper is
+    // When true the LRAT screen uses the project-owned C++ RUP checker
+    // (detail::emit::screen_rup_check), isolated in a controlled helper process
+    // when RunControl is active; no Python or external checker executable is
     // invoked.  checker_path is then ignored (M5 P1.2/P5).
     bool inproc_rup{false};
     // The same caller control is polled while external tools run.  This is a
