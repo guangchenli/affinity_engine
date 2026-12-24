@@ -42,16 +42,6 @@ Json identity_of(const Json& summary) {
 
 std::string carry_key(const Carry& carry) { return carry.key(); }
 
-// Poll the control: returns 0 to continue, 1 if cancelled, 2 on the deadline.
-int poll(const RunControl& control) {
-    if (control.cancelled && control.cancelled()) return 1;
-    if (control.remaining_seconds) {
-        const double left = control.remaining_seconds();
-        if (left <= 0) return 2;
-    }
-    return 0;
-}
-
 // ``candidate (not) in roster['interval']`` (carry_recovery.relax_exact_candidates
 // / find_bracket append): Python compares the *whole* record, so a relaxed unit
 // interval that shares cut/offset/terms with a plain interval is a distinct entry
@@ -71,7 +61,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     // Validate the budgets at the shared entry before any narrowing: a conflict
     // cap above the solver's 32-bit limit or a negative per-query time would be
     // narrowed/wrapped silently (audit G7).  ``in.conflicts == 0`` stays "no cap".
-    if (in.seconds < 0) throw WorkspaceError("solver seconds must be nonnegative");
+    if (in.seconds && *in.seconds < 0) throw WorkspaceError("solver seconds must be nonnegative");
     if (in.conflicts < 0 || in.conflicts > std::numeric_limits<int>::max())
         throw WorkspaceError("conflict budget exceeds the solver's supported range");
     const Json summary = parse_json(read_file(in.frontier / "summary.json"), true);
@@ -141,6 +131,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     solver.conflicts = in.conflicts;
     solver.no_cert = in.no_cert;
     solver.inproc_rup = in.checker_path.empty();
+    solver.control = &control;
 
     // Range-check the boundary integers: a frontier whose summary.product_bit /
     // output_index was inflated by 2^32 was previously narrowed silently and
@@ -378,6 +369,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                                                                 columns, lo.state, target, folder,
                                                                 rewriter, solver, in.seconds, in.beam,
                                                                 &identity);
+                    if (edge.stop_code != 0) return edge.stop_code;
                     attempted.insert(carry_key(lo.state) + "->" + carry_key(target));
                     std::vector<std::pair<std::string, Json>> row;
                     row.emplace_back("base", lo.state.to_json());
@@ -406,7 +398,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     // that reach an exact candidate.  ``extend``/``stop_after`` mirror the
     // recovery-period call (carry_recovery.py:90-96).
     auto run_refine = [&](const fs::path& roster_path, const fs::path& screened, bool extend,
-                          bool stop_after) {
+                          bool stop_after) -> int {
         search::EndpointInputs ref;
         ref.raw = in.raw_aig;
         ref.frontier = in.frontier;
@@ -415,7 +407,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         ref.out = endpoint_dir;
         ref.solver = in.solver_path;
         ref.checker = in.checker_path;
-        ref.seconds = static_cast<int>(std::max(60.0, in.seconds));
+        ref.seconds = in.seconds;
+        ref.control = &control;
         ref.beam = 28;
         ref.attempts = in.refine_attempts;
         ref.samples = in.refine_samples;
@@ -428,7 +421,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         ref.prefer_short_chain = true;
         ref.extend = extend;
         ref.stop_after_success = stop_after;
-        (void)search::run_endpoint_refinement(ref);
+        return search::run_endpoint_refinement(ref).stop_code;
     };
 
     auto collect_states = [&]() -> std::vector<Carry> {
@@ -569,13 +562,14 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             // truncating to whole seconds (``max(1, int(left))`` rounded a
             // positive remainder down to one second and could overrun or stall a
             // query that still had budget; audit G6).
-            double query_seconds = static_cast<double>(in.seconds);
+            std::optional<double> query_seconds = in.seconds;
             search::SolverConfig query_solver = solver;
+            query_solver.control = &ctl;
             if (ctl.remaining_seconds) {
                 const double left = ctl.remaining_seconds();
                 if (left <= 0) { abort_code = 2; return false; }
-                query_seconds = std::min(query_seconds, left);
-                query_solver.hang_seconds = query_seconds;
+                query_seconds = query_seconds ? std::min(*query_seconds, left) : left;
+                query_solver.hang_seconds = *query_seconds;
             }
             const std::string status =
                 search::run_solver(query_solver, cand, query_seconds, 32, in.conflicts);
@@ -731,6 +725,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     search::EdgeOutcome edge =
                         search::run_edge(raw.input_count, augmented.ands, columns, pre, candidate,
                                          folder, rewriter, solver, in.seconds, 24, &identity);
+                    if (edge.stop_code != 0) { abort_code = edge.stop_code; break; }
                     attempted.insert(carry_key(pre) + "->" + carry_key(candidate));
                     std::vector<std::pair<std::string, Json>> row;
                     row.emplace_back("path", Json::string("tail/" + name));
@@ -821,11 +816,17 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         const int p = poll(control);
         if (p == 1) { outcome.cancelled = true; outcome.detail = "cancelled before refinement"; return outcome; }
         if (p == 2) { outcome.timed_out = true; outcome.detail = "deadline before refinement"; return outcome; }
-        run_refine(in.roster, edges / "index.json", false, false);
+        switch (run_refine(in.roster, edges / "index.json", false, false)) {
+            case 1: outcome.cancelled = true; outcome.detail = "cancelled during refinement"; return outcome;
+            case 2: outcome.timed_out = true; outcome.detail = "deadline during refinement"; return outcome;
+            default: break;
+        }
         collect_refinements();
     }
 
     build_tail(true);
+    if (abort_code == 1) { outcome.cancelled = true; outcome.detail = "cancelled during tail search"; return outcome; }
+    if (abort_code == 2) { outcome.timed_out = true; outcome.detail = "deadline during tail search"; return outcome; }
 
     // ---- terminal check -------------------------------------------------------
     {
@@ -905,7 +906,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             states = merge_states();
             if (in.refine_attempts > 0) {
                 if (poll_abort()) break;
-                run_refine(expanded, edges / "index.json", true, true);
+                if (note(run_refine(expanded, edges / "index.json", true, true))) break;
                 if (poll_abort()) break;
             }
             states = merge_states();
@@ -934,8 +935,9 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     search::save_json(expanded, roster);
                     if (note(run_edges(roster, true, true, in.exclude_cuts))) break;
                     states = merge_states();
-                    if (in.refine_attempts > 0)
-                        run_refine(expanded, edges / "index.json", true, true);
+                    if (in.refine_attempts > 0) {
+                        if (note(run_refine(expanded, edges / "index.json", true, true))) break;
+                    }
                     states = merge_states();
                 }
             }
@@ -993,7 +995,9 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 }
                 if (note(run_edges(roster, true, true, in.exclude_cuts))) break;
                 states = merge_states();
-                if (in.refine_attempts > 0) run_refine(expanded, edges / "index.json", true, true);
+                if (in.refine_attempts > 0) {
+                    if (note(run_refine(expanded, edges / "index.json", true, true))) break;
+                }
                 states = merge_states();
                 if (note(run_edges(roster, true, true, in.exclude_cuts))) break;
                 states = merge_states();

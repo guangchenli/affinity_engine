@@ -11,6 +11,7 @@
 #include "affinity_engine/detail/search.hpp"
 
 #include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/run.hpp"
 #include "affinity_engine/detail/sha256.hpp"
 
 #include <algorithm>
@@ -237,7 +238,7 @@ std::vector<std::vector<long long>> guard_cubes(const SampleSet& sample, unsigne
 // ---- Refiner ----------------------------------------------------------------
 Refiner::Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<Pair>& gates0,
                  const std::vector<Column>& columns, const Rewriter& rewriter,
-                 const SolverConfig& solver, int seconds, int beam,
+                 const SolverConfig& solver, std::optional<double> seconds, int beam,
                  const std::filesystem::path& out, long long conflicts, const Json* identity)
     : n_(n), gates_(gates), gates0_(gates0), columns_(columns), rewriter_(rewriter),
       solver_(solver), seconds_(seconds), beam_(beam), out_(out), conflicts_(conflicts),
@@ -245,6 +246,7 @@ Refiner::Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<P
 
 bool Refiner::solve_query(Builder& b, long long root, const std::filesystem::path& folder,
                           const Json& trace) {
+    if (run::poll(solver_.control) != 0) return false;
     std::filesystem::create_directories(folder);
     const aig::Lit lroot = static_cast<aig::Lit>(root);
     write_file(folder / "mismatch.cnf", aig::dimacs(b.gates(), b.input_count(), lroot));
@@ -255,6 +257,9 @@ bool Refiner::solve_query(Builder& b, long long root, const std::filesystem::pat
         nodes += std::to_string(static_cast<long long>(v) - n_ - 1) + " ";
     write_file(folder / "nodes", nodes);
     const std::string status = run_solver(solver_, folder, seconds_, 64, conflicts_);
+    // A result that arrived at/after the absolute run stop is not allowed to
+    // make this bridge screened, and no subsequent refinement query is started.
+    if (run::poll(solver_.control) != 0) return false;
     std::vector<std::pair<std::string, Json>> members;
     for (const auto& [k, v] : trace.members()) members.emplace_back(k, v);
     members.emplace_back("status", Json::string(status));
@@ -263,6 +268,7 @@ bool Refiner::solve_query(Builder& b, long long root, const std::filesystem::pat
     if (identity_)
         for (const auto& [k, v] : identity_->members()) members.emplace_back(k, v);
     save_json(folder / "receipt.json", Json::object(std::move(members)));
+    if (run::poll(solver_.control) != 0) return false;
     return status == "rup_checked";
 }
 
@@ -322,6 +328,7 @@ bool Refiner::equality(const Row& r, const Int& k, const Int& P, Builder& builde
 
 bool Refiner::correction(const std::vector<Carry>& chain, bool desired, Builder& builder,
                          long long cond, const std::filesystem::path& folder) {
+    if (run::poll(solver_.control) != 0) return false;
     if (chain.size() < 2) return false;
     const Carry& base = chain[chain.size() - 2];
     const Carry& dest = chain[chain.size() - 1];
@@ -340,12 +347,14 @@ bool Refiner::correction(const std::vector<Carry>& chain, bool desired, Builder&
               object_with(info, {{"root", Json::integer(end)},
                                  {"combined_condition", Json::integer(next_cond)}}));
     std::vector<Carry> trimmed(chain.begin(), chain.end() - 1);
+    if (run::poll(solver_.control) != 0) return false;
     return correction(trimmed, desired, builder, next_cond, folder / "inner");
 }
 
 bool Refiner::check_endpoint(const std::vector<Carry>& chain, const Carry& terminal, const Row& R,
                              const Int& P, const SampleSet& sample, bool desired,
                              const std::filesystem::path& endpoint_dir) {
+    if (run::poll(solver_.control) != 0) return false;
     const Int trigger = desired ? Int(-1) : P - 1;
     std::filesystem::create_directories(endpoint_dir);
     Builder b(n_);
@@ -380,7 +389,9 @@ bool Refiner::check_endpoint(const std::vector<Carry>& chain, const Carry& termi
     const auto found = guard_cubes(sample, n_,
                                    static_cast<long long>(n_) + static_cast<long long>(gates0_.size()),
                                    H, opposite, nodes, beam_);
+    if (run::poll(solver_.control) != 0) return false;
     for (std::size_t j = 0; j < found.size(); ++j) {
+        if (run::poll(solver_.control) != 0) return false;
         const auto& C = found[j];
         long long c = 1;
         for (long long l : C) c = static_cast<long long>(b.land(static_cast<aig::Lit>(c), static_cast<aig::Lit>(l)));
@@ -393,8 +404,12 @@ bool Refiner::check_endpoint(const std::vector<Carry>& chain, const Carry& termi
                                            {"endpoint", Json::integer(trigger)},
                                            {"source", src.to_json()},
                                            {"dest", terminal.to_json()}});
-        if (!solve_query(b, guard_neg, p / "implies_guard", trace)) continue;
+        if (!solve_query(b, guard_neg, p / "implies_guard", trace)) {
+            if (run::poll(solver_.control) != 0) return false;
+            continue;
+        }
         if (correction(chain, desired, b, c, p / "remainder")) {
+            if (run::poll(solver_.control) != 0) return false;
             save_json(endpoint_dir / "status.json",
                       Json::object({{"guard", list_json(C)},
                                     {"path", Json::string(p.filename().string())},
@@ -402,10 +417,12 @@ bool Refiner::check_endpoint(const std::vector<Carry>& chain, const Carry& termi
             return true;
         }
     }
+    if (run::poll(solver_.control) != 0) return false;
     const std::filesystem::path direct = endpoint_dir / "direct-remainder";
     std::filesystem::create_directories(direct);
     save_json(direct / "selector.json", object_with(receipt, {{"root", Json::integer(root)}}));
     const bool ok = correction(chain, desired, b, root, direct);
+    if (run::poll(solver_.control) != 0) return false;
     save_json(endpoint_dir / "status.json",
               Json::object({{"learned_cubes", Json::integer(static_cast<long long>(found.size()))},
                             {"path", Json::string("direct-remainder")},
@@ -432,6 +449,8 @@ Carry state_of(const Json& record) {
 
 EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
     EndpointOutcome outcome;
+    outcome.stop_code = run::poll(in.control);
+    if (outcome.stop_code != 0) return outcome;
     const Json supported = parse_json(read_file(in.screened), true);
     const Json candidates = parse_json(read_file(in.roster), true);
     const std::string sha = sha256_hex(read_file(in.raw));
@@ -456,6 +475,7 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
     solver.conflicts = in.conflicts;
     solver.no_cert = in.no_cert;  // L3: refinement must inherit --no-cert
     solver.inproc_rup = in.checker.empty();
+    solver.control = in.control;
 
     std::map<std::string, Carry> parents;
     // carry_refine.py:227 builds the parent map over ``reversed(attempts)``, so
@@ -533,6 +553,8 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
                                   : static_cast<std::size_t>(in.attempts);
     int k = static_cast<int>(history.size());
     for (std::size_t i = 0; i < limit; ++i) {
+        outcome.stop_code = run::poll(in.control);
+        if (outcome.stop_code != 0) return outcome;
         const Work& item = work[i];
         const std::filesystem::path folder = in.out / ("try" + std::to_string(k) + "-" +
                                                        std::to_string(item.src.cut) + "-" +
@@ -540,6 +562,8 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
         Refiner refiner(augmented.input_count, augmented.ands, raw.ands, columns, rewriter, solver,
                         in.seconds, in.beam, folder, in.conflicts, &identity);
         const bool ok = refiner.bridge(item.chain, item.dst, in.samples);
+        outcome.stop_code = run::poll(in.control);
+        if (outcome.stop_code != 0) return outcome;
         std::vector<std::pair<std::string, Json>> entry;
         entry.emplace_back("src", item.src.to_json());
         entry.emplace_back("dst", item.dst.to_json());
@@ -551,6 +575,8 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
         doc.emplace_back("qualification", Json::string("external checked screening, not Lean"));
         for (const auto& [key, value] : identity.members()) doc.emplace_back(key, value);
         save_json(in.out / "index.json", Json::object(std::move(doc)));
+        outcome.stop_code = run::poll(in.control);
+        if (outcome.stop_code != 0) return outcome;
         ++outcome.attempted;
         if (ok) {
             ++outcome.closed;
@@ -559,10 +585,12 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
         ++k;
     }
     (void)index_path;
+    outcome.stop_code = run::poll(in.control);
     return outcome;
 }
 
 bool Refiner::bridge(const std::vector<Carry>& chain, const Carry& dst, int size) {
+    if (run::poll(solver_.control) != 0) return false;
     const Carry& source = chain.back();
     const Int P = Int(1) << (dst.cut - source.cut);
     const Row R = delta(source, dst, columns_);
@@ -572,10 +600,15 @@ bool Refiner::bridge(const std::vector<Carry>& chain, const Carry& dst, int size
     Builder hi_builder(n_);
     hi_builder.set_gates_with_canon(gates_);
     if (!range(R, Int(-1), true, out_ / "coarse-lower", P, lo_builder, 1)) return false;
+    if (run::poll(solver_.control) != 0) return false;
     if (!range(R, P, false, out_ / "coarse-upper", P, hi_builder, 1)) return false;
+    if (run::poll(solver_.control) != 0) return false;
     const SampleSet sample = sampled(n_, gates_, columns_, dst.cut, static_cast<std::size_t>(size));
+    if (run::poll(solver_.control) != 0) return false;
     const bool lower_ok = check_endpoint(chain, dst, R, P, sample, true, out_ / "lower-endpoint");
+    if (run::poll(solver_.control) != 0) return false;
     const bool upper_ok = check_endpoint(chain, dst, R, P, sample, false, out_ / "upper-endpoint");
+    if (run::poll(solver_.control) != 0) return false;
     return lower_ok && upper_ok;
 }
 

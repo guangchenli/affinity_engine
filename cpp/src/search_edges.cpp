@@ -2,6 +2,7 @@
 
 #include "affinity_engine/detail/emit.hpp"
 #include "affinity_engine/detail/io.hpp"
+#include "affinity_engine/detail/run.hpp"
 #include "affinity_engine/detail/sha256.hpp"
 
 #include <algorithm>
@@ -21,13 +22,17 @@ bool proof_limit_exceeded(int returncode) {
     return returncode == -SIGXFSZ || returncode == 128 + SIGXFSZ;
 }
 
-// Run an argv vector with a wall-clock timeout, redirecting stdout/stderr into
-// ``log`` and (optionally) stdin from ``stdin_path``.  Returns the exit code or
-// -1 on timeout.  An argument vector -- not a shell string -- is used so solver
-// and checker paths containing spaces are passed intact (audit M7); ``bash`` is
-// still used to set ``ulimit -f`` before ``exec``-ing the real program.
-int run_argv_with_timeout(const std::vector<std::string>& argv, double seconds,
-                          const std::filesystem::path& log, const std::filesystem::path& stdin_path) {
+// Run an argv vector with an optional per-query wall-clock timeout, redirecting
+// stdout/stderr into ``log`` and (optionally) stdin from ``stdin_path``.  The
+// caller's absolute run deadline and cancellation are polled independently, so
+// a solver hang guard can never extend the total run budget.  Returns the exit
+// code or -1 on either kind of timeout/cancellation.  An argument vector -- not
+// a shell string -- is used so solver and checker paths containing spaces are
+// passed intact (audit M7); ``bash`` is still used to set ``ulimit -f`` before
+// ``exec``-ing the real program.
+int run_argv_with_timeout(const std::vector<std::string>& argv, std::optional<double> seconds,
+                          const std::filesystem::path& log, const std::filesystem::path& stdin_path,
+                          const run::RunControl* control = nullptr) {
     const int fd = ::open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) throw std::runtime_error("cannot open solver log");
     int in_fd = -1;
@@ -55,16 +60,19 @@ int run_argv_with_timeout(const std::vector<std::string>& argv, double seconds,
     }
     if (in_fd >= 0) ::close(in_fd);
     ::close(fd);
-    const auto deadline =
-        std::chrono::steady_clock::now() +
-        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-            std::chrono::duration<double>(seconds));
+    std::optional<std::chrono::steady_clock::time_point> deadline;
+    if (seconds) {
+        deadline = std::chrono::steady_clock::now() +
+                   std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                       std::chrono::duration<double>(*seconds));
+    }
     int status = 0;
     while (true) {
         const pid_t done = ::waitpid(pid, &status, WNOHANG);
         if (done == pid) break;
         if (done < 0) break;
-        if (std::chrono::steady_clock::now() >= deadline) {
+        const auto now = std::chrono::steady_clock::now();
+        if ((deadline && now >= *deadline) || run::poll(control) != 0) {
             ::kill(pid, SIGKILL);
             ::waitpid(pid, &status, 0);
             return -1;
@@ -77,11 +85,11 @@ int run_argv_with_timeout(const std::vector<std::string>& argv, double seconds,
 }
 
 // ``zstd -q --rm`` without a shell, so a proof path with spaces is removed intact.
-void remove_compressed(const std::filesystem::path& proof) {
+void remove_compressed(const std::filesystem::path& proof, const run::RunControl* control) {
     if (!std::filesystem::exists(proof)) return;
     const std::filesystem::path log = proof.parent_path() / "zstd.log";
     try {
-        run_argv_with_timeout({"zstd", "-q", "--rm", proof.string()}, 60, log, {});
+        run_argv_with_timeout({"zstd", "-q", "--rm", proof.string()}, 60, log, {}, control);
     } catch (const std::exception&) {
         std::filesystem::remove(proof);
     }
@@ -111,12 +119,21 @@ Json with_status(Json trace, const std::string& status, const Json* identity) {
 
 }  // namespace
 
-std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder, double seconds,
-                       int mib, long long conflicts) {
+std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& folder,
+                       std::optional<double> seconds, int mib, long long conflicts) {
     const std::filesystem::path cnf = folder / "mismatch.cnf";
     const std::filesystem::path proof = folder / "proof.lrat";
+    if (run::poll(cfg.control) != 0) {
+        std::filesystem::remove(proof);
+        return "timeout";
+    }
     const long long nconf = conflicts > 0 ? conflicts : cfg.conflicts;
-    const double wall = nconf > 0 ? std::max(seconds, cfg.hang_seconds) : seconds;
+    // With conflicts enabled, ``seconds`` is a soft budget and hang_seconds is
+    // the local process guard.  nullopt means *no* per-query limit, so it must
+    // not silently acquire either a 16-second default or the 600-second guard.
+    // The independent RunControl still enforces wall_seconds/cancellation.
+    std::optional<double> wall;
+    if (seconds) wall = nconf > 0 ? std::max(*seconds, cfg.hang_seconds) : *seconds;
     int limit = mib;
     while (true) {
         std::vector<std::string> argv{"bash", "-c", "ulimit -f \"$1\"; shift; exec \"$@\"",
@@ -127,7 +144,7 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         argv.push_back(cnf.string());
         if (!cfg.no_cert) argv.push_back(proof.string());
         int rc;
-        try { rc = run_argv_with_timeout(argv, wall, folder / "solver.log", {}); }
+        try { rc = run_argv_with_timeout(argv, wall, folder / "solver.log", {}, cfg.control); }
         catch (const std::exception&) { rc = -2; }
         if (rc == -1) { std::filesystem::remove(proof); return "timeout"; }
         if (rc == 10) { std::filesystem::remove(proof); return "counterexample_to_local_abstraction"; }
@@ -140,24 +157,27 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
         std::filesystem::remove(proof);
         return "solver_no_verdict";
     }
-    if (cfg.no_cert) return "rup_checked";
+    if (cfg.no_cert) return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
     if (cfg.inproc_rup) {
         // Project-owned in-process RUP screen: no Python, no external checker.
+        if (run::poll(cfg.control) != 0) { std::filesystem::remove(proof); return "timeout"; }
         const bool ok = emit::screen_rup_check(cnf, read_file(proof));
+        if (run::poll(cfg.control) != 0) { std::filesystem::remove(proof); return "timeout"; }
         if (!ok) return "rup_rejected";
-        remove_compressed(proof);
-        return "rup_checked";
+        remove_compressed(proof, cfg.control);
+        return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
     }
-    const double check_wall = std::max(30.0, seconds);
+    std::optional<double> check_wall;
+    if (seconds) check_wall = std::max(30.0, *seconds);
     int rc;
     try {
         rc = run_argv_with_timeout({cfg.checker_path, cnf.string()}, check_wall,
-                                   folder / "proof-check.log", proof);
+                                   folder / "proof-check.log", proof, cfg.control);
     } catch (const std::exception&) { rc = -2; }
     if (rc == -1) { std::filesystem::remove(proof); return "checker_timeout"; }
     if (rc != 0) return "rup_rejected";
-    remove_compressed(proof);
-    return "rup_checked";
+    remove_compressed(proof, cfg.control);
+    return run::poll(cfg.control) == 0 ? "rup_checked" : "timeout";
 }
 
 namespace {
@@ -198,7 +218,7 @@ std::pair<long long, long long> gate_cofactors(Builder& builder, long long root,
 std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
                                         const std::vector<unsigned>& live, const Carry& source,
                                         const Carry& dest, const std::filesystem::path& folder,
-                                        const SolverConfig& solver, int seconds,
+                                        const SolverConfig& solver, std::optional<double> seconds,
                                         const Json* identity) {
     const unsigned n = builder.input_count();
     const std::vector<Pair>& gates = builder.gates();
@@ -237,6 +257,7 @@ std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
     const std::filesystem::path split = folder / "cofactors";
     std::filesystem::create_directories(split);
     auto screen = [&](const std::string& label, long long lit) {
+        if (run::poll(solver.control) != 0) return std::string("timeout");
         const std::filesystem::path here = split / label;
         std::filesystem::create_directories(here);
         const std::vector<unsigned> nodes = aig::cone(builder.gates(), n, static_cast<aig::Lit>(lit));
@@ -245,7 +266,9 @@ std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
         std::string node_text;
         for (unsigned v : nodes) node_text += std::to_string(static_cast<long long>(v) - n - 1) + " ";
         write_file(here / "nodes", node_text);
-        const std::string verdict = run_solver(solver, here, std::max(seconds, 30), 64, solver.conflicts);
+        const std::optional<double> query_seconds =
+            seconds ? std::optional<double>(std::max(30.0, *seconds)) : std::nullopt;
+        const std::string verdict = run_solver(solver, here, query_seconds, 64, solver.conflicts);
         std::vector<std::pair<std::string, Json>> members;
         members.emplace_back("root", Json::integer(lit));
         members.emplace_back("status", Json::string(verdict));
@@ -256,12 +279,16 @@ std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
         return verdict;
     };
     const std::string zero_state = screen("zero", zero);
+    if (run::poll(solver.control) != 0) return std::nullopt;
     const std::string one_state = screen("one", one);
+    if (run::poll(solver.control) != 0) return std::nullopt;
     std::vector<std::pair<std::string, Json>> checks;
     checks.emplace_back("zero", Json::string(zero_state));
     checks.emplace_back("one", Json::string(one_state));
-    if (zero_state == "rup_checked" && one_state == "rup_checked")
+    if (zero_state == "rup_checked" && one_state == "rup_checked") {
         checks.emplace_back("cover", Json::string(screen("cover", cover)));
+        if (run::poll(solver.control) != 0) return std::nullopt;
+    }
     return Json::object({{"cut", Json::integer(cut)},
                          {"roots", Json::object({{"zero", Json::integer(zero)},
                                                  {"one", Json::integer(one)},
@@ -273,23 +300,31 @@ std::optional<Json> try_carry_cofactors(Builder& builder, long long root,
 
 EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vector<Column>& columns,
                      const Carry& source, const Carry& dest, const std::filesystem::path& folder,
-                     const Rewriter& rewriter, const SolverConfig& solver, int seconds,
-                     int max_width, const Json* identity) {
+                     const Rewriter& rewriter, const SolverConfig& solver,
+                     std::optional<double> seconds, int max_width, const Json* identity) {
     std::filesystem::create_directories(folder);
     const Row t = delta(source, dest, columns);
     const Int D = Int(1) << (dest.cut - source.cut);
     const Int lim = Int(dest.width + 1) * D - source.width;
     EdgeOutcome outcome;
+    auto stopped = [&]() {
+        outcome.stop_code = run::poll(solver.control);
+        return outcome.stop_code != 0;
+    };
+    if (stopped()) return outcome;
 
     // A recognized prefix carry group may express the edge as an integer
     // least-squares two-operand sum (carry_edges.run_edge:431-435).
     std::optional<GroupRecovery> recovered;
     for (const CarryGroup& group : carry_groups(n, gates, source, dest)) {
+        if (stopped()) return outcome;
         recovered = recover_group_expression(n, gates, t, group, rewriter);
+        if (stopped()) return outcome;
         if (recovered) break;
     }
 
     for (bool lower : {true, false}) {
+        if (stopped()) return outcome;
         const Int threshold = lower ? Int(0) : lim;
         auto [lo, hi] = bounds(t);
         Row a = t;
@@ -351,6 +386,8 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
                 return live;
             };
             auto solve = [&](const std::vector<unsigned>& stops, const std::vector<unsigned>& req) {
+                if (run::poll(solver.control) != 0)
+                    return std::pair<std::string, std::vector<unsigned>>{"timeout", {}};
                 write_file(here / "mismatch.cnf",
                            aig::dimacs(b.gates(), n, static_cast<aig::Lit>(root), stops, req));
                 auto live = live_of(stops, req);
@@ -361,13 +398,19 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
                     run_solver(solver, here, seconds, 48, solver.conflicts), std::move(live)};
             };
             auto solved = solve(pins, required);
-            if (!pins.empty() && solved.first != "rup_checked") solved = solve({}, {});
+            if (stopped()) return outcome;
+            if (!pins.empty() && solved.first != "rup_checked") {
+                if (stopped()) return outcome;
+                solved = solve({}, {});
+                if (stopped()) return outcome;
+            }
             phase = solved.first;
             std::vector<std::pair<std::string, Json>> members = base;
             members.emplace_back("query", query.to_json());
             members.emplace_back("live_nodes", Json::integer(static_cast<long long>(solved.second.size())));
             trace = Json::object(std::move(members));
             if (phase == "timeout" || phase == "solver_no_verdict") {
+                if (stopped()) return outcome;
                 const auto& live = solved.second;
                 if (auto split = try_carry_cofactors(b, root, live, source, dest, here, solver,
                                                      seconds, identity)) {
@@ -379,10 +422,12 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
                         phase = "rup_checked";
                     trace = Json::object(std::move(members2));
                 }
+                if (stopped()) return outcome;
             }
         }
         outcome.states[side] = phase;
         save_json(here / "receipt.json", with_status(std::move(trace), phase, identity));
+        if (stopped()) return outcome;
     }
     const std::string& lower_state = outcome.states.at("lower");
     const std::string& upper_state = outcome.states.at("upper");
@@ -399,6 +444,7 @@ EdgeOutcome run_edge(unsigned n, const std::vector<Pair>& gates, const std::vect
     members.emplace_back("dest", dest.to_json());
     if (identity) for (const auto& [k, v] : identity->members()) members.emplace_back(k, v);
     save_json(folder / "receipt.json", Json::object(std::move(members)));
+    if (stopped()) return outcome;
     return outcome;
 }
 
