@@ -11,6 +11,7 @@
 #include "affinity_engine/detail/json.hpp"
 #include "affinity_engine/detail/search.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <map>
@@ -408,6 +409,54 @@ void check_audit3_regressions() {
     check(search::json_as_int(Json::integer(7LL)) == 7, "R3 json_as_int passes in-range");
 }
 
+// Audit #4 F4: the rational span must not lose the one-step exact solution when
+// the direct rule is linearly dependent on an earlier rule and enters last (the
+// triangular basis dropped it).  Every rule order must reach the target exactly
+// with scale 1 -- no missed solution for any of the 7! orderings.
+void check_audit4_regressions() {
+    std::vector<aig::Pair> gates{{4, 2}, {6, 2}, {11, 9}, {13, 4}};
+    for (int i = 0; i < 6; ++i) gates.push_back({4, 2});
+    const auto groups = search::carry_groups(3, gates, Carry{1, 0, 0, {{8, -1}}},
+                                             Carry{2, 0, 0, {{14, -1}}});
+    check(!groups.empty(), "F4 carry_groups");
+    const Row initial{{2, -1}, {6, -1}, {8, -2}, {14, 2}, {16, 1}};
+    const Row target{{2, -1}, {6, -1}, {8, -1}, {14, 2}};
+    std::vector<Rule> base{{{{8, 1}, {18, -1}}, {2, 4}}};
+    for (int k = 18; k <= 26; k += 2)
+        base.push_back({{{k, 2}, {k == 26 ? 18 : k + 2, -1}, {16, -1}}, {2, 4}});
+    const Rule direct{{{8, 1}, {16, -1}}, {2, 4}};
+
+    for (int at = 0; at <= 6; ++at) {
+        std::vector<Rule> rules = base;
+        rules.insert(rules.begin() + at, direct);
+        const auto z = search::recover_group_expression(3, gates, initial, groups.at(0),
+                                                        search::Rewriter(rules, 3, &gates));
+        check(z.has_value(), "F4 direct-at-" + std::to_string(at) + " recovers");
+        if (z) {
+            check(z->scale == 1, "F4 direct-at-" + std::to_string(at) + " scale 1");
+            check(z->rewritten == target, "F4 direct-at-" + std::to_string(at) + " reaches target");
+            check(z->steps == std::vector<std::pair<long long, Int>>{{at, 1}},
+                  "F4 direct-at-" + std::to_string(at) + " uses the direct rule");
+        }
+    }
+
+    std::vector<Rule> all = base;
+    all.push_back(direct);
+    std::vector<int> perm{0, 1, 2, 3, 4, 5, 6};
+    int misses = 0, inexact = 0, count = 0;
+    do {
+        std::vector<Rule> rules;
+        for (int j : perm) rules.push_back(all[static_cast<std::size_t>(j)]);
+        const auto z = search::Rewriter(rules, 3, &gates).span(3, gates, initial, target);
+        ++count;
+        if (!z) { ++misses; continue; }
+        if (z->scale != 1 || z->rewritten != target) ++inexact;
+    } while (std::next_permutation(perm.begin(), perm.end()));
+    check(count == 5040, "F4 7! orderings counted");
+    check(misses == 0, "F4 no ordering misses the exact solution");
+    check(inexact == 0, "F4 every ordering is a scale-1 exact solution");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -431,6 +480,7 @@ int main(int argc, char** argv) {
         check_relax(doc);
         check_cofactor(doc);
         check_audit3_regressions();
+        check_audit4_regressions();
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << '\n';
         return 3;

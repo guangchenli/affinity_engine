@@ -100,6 +100,15 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
 
     const std::string raw_bytes = read_file(in.raw_aig);
     const std::string raw_sha = sha256_hex(raw_bytes);
+    // The prepared frontier must belong to the supplied raw AIG before any
+    // screening: otherwise a frontier for one output/graph could be accepted
+    // against a different AIG and the receipt would carry two contradictory raw
+    // identities (audit F1).  This is the shared entry, so the CLI is bound too.
+    for (const char* key : {"raw_sha256", "original_sha256"})
+        if (const Json* sha = summary.find(key); sha && !sha->is_null() &&
+                                                 sha->as_string() != raw_sha)
+            throw WorkspaceError("the prepared frontier is for a different AIG (" +
+                                 std::string(key) + ")");
     const auto raw = aig::Aig::parse(raw_bytes);
     const auto augmented = aig::Aig::parse(read_file(in.frontier / "augmented.aig"));
     if (raw.input_count != augmented.input_count || augmented.ands.size() < raw.ands.size() ||
@@ -107,6 +116,15 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         throw WorkspaceError("augmented graph does not extend the original graph");
     }
     const std::vector<Column> columns = search::load_weighted_frontier(in.frontier);
+    // Every frontier literal must name a node of the augmented graph (or an
+    // in-range constant); a literal that fit the wire type but indexed a
+    // nonexistent node was previously narrowed to a different signal (audit F5).
+    for (const Column& col : columns) {
+        const long long lit = col.lit;
+        if (lit <= 1) continue;
+        if ((lit >> 1) > static_cast<long long>(augmented.input_count + augmented.ands.size()))
+            throw WorkspaceError("weighted frontier literal is outside the augmented graph");
+    }
     const std::vector<search::Rule> banks = search::load_affine_banks(in.frontier);
     const Rewriter rewriter(banks, augmented.input_count, &augmented.ands);
 
@@ -293,7 +311,12 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 bool has_group{false};
             };
             std::vector<Opt> opts;
-            for (const auto& [key, path] : latest) {
+            // Iterate the states in *insertion* order.  The string-keyed map
+            // sorts "...,-1" before "...,-2", which picked a different tied
+            // predecessor than Python (which keeps its ``latest`` dict in
+            // insertion order; audit F8).
+            for (const std::string& key : state_order) {
+                const auto& path = latest.at(key);
                 (void)path;
                 const Carry state = Carry::from_record(carry_records.at(key));
                 const int diff = target.cut - state.cut;
@@ -304,13 +327,18 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 if (!has_group && diff > window) continue;
                 opts.push_back({state, key, has_group});
             }
-            std::sort(opts.begin(), opts.end(), [&](const Opt& a, const Opt& b) {
+            // Python's ``sorted`` is stable and its insertion order (the roster's
+            // (cut,width,offset,terms) order) breaks ties; make the sort stable
+            // and compare the offset as well so a tied predecessor is deterministic
+            // (audit F8).
+            std::stable_sort(opts.begin(), opts.end(), [&](const Opt& a, const Opt& b) {
                 if (a.has_group != b.has_group) return a.has_group;  // group-backed first
                 const int da = target.cut - a.state.cut + a.state.width * 3;
                 const int db = target.cut - b.state.cut + b.state.width * 3;
                 if (da != db) return da < db;
                 if (a.state.width != b.state.width) return a.state.width < b.state.width;
                 if (a.state.cut != b.state.cut) return a.state.cut > b.state.cut;
+                if (a.state.offset != b.state.offset) return a.state.offset < b.state.offset;
                 return std::lexicographical_compare(a.state.terms.begin(), a.state.terms.end(),
                                                     b.state.terms.begin(), b.state.terms.end());
             });
@@ -513,8 +541,25 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             for (auto v : live)
                 nodes += std::to_string(static_cast<long long>(v) - augmented.input_count - 1) + " ";
             write_file(cand / "nodes", nodes);
-            const std::string status = search::run_solver(solver, cand, in.seconds, 32, in.conflicts);
-
+            // The external query must obey the remaining total budget; and once
+            // it returns, the deadline/cancel is rechecked *before* this receipt
+            // can mark the run closed (a query that outlived the budget must not
+            // commit; audit F6).
+            int query_seconds = in.seconds;
+            search::SolverConfig query_solver = solver;
+            if (control.remaining_seconds) {
+                const double left = control.remaining_seconds();
+                if (left <= 0) { abort_code = 2; return false; }
+                query_seconds = std::min(query_seconds,
+                                         std::max(1, static_cast<int>(left)));
+                query_solver.hang_seconds = query_seconds;
+            }
+            const std::string status =
+                search::run_solver(query_solver, cand, query_seconds, 32, in.conflicts);
+            if (const int after = poll(control); after != 0) {
+                abort_code = after;
+                return false;
+            }
             std::vector<std::pair<std::string, Json>> rec;
             rec.emplace_back("status", Json::string(status));
             rec.emplace_back("source", Json::string(raw_sha));
@@ -804,6 +849,23 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         if (abort_now()) return outcome;
     }
 
+    // A deadline or cancellation observed during the final unit of work (or in
+    // the zero-recovery-round path, which skips the recovery poll above) must
+    // still prevent the unclosed commit and be reported as a stop (audit F6).
+    if (abort_code == 0) {
+        const int p = poll(control);
+        if (p != 0) abort_code = p;
+    }
+    if (abort_code == 1) {
+        outcome.cancelled = true;
+        outcome.detail = "cancelled before commit";
+        return outcome;
+    }
+    if (abort_code == 2) {
+        outcome.timed_out = true;
+        outcome.detail = "deadline before commit";
+        return outcome;
+    }
     outcome.closed = false;
     outcome.detail = "unclosed";
     return outcome;

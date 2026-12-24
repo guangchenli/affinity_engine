@@ -60,19 +60,26 @@ Int imax(const Int& a, const Int& b) { return a < b ? b : a; }
 // environment's AFFINITY_ENGINE_CONFLICTS; a malformed or negative environment
 // value is an error rather than a silent zero (audit R5).
 long long resolve_conflicts(long long value) {
-    if (value > 0) return value;
-    const char* env = std::getenv("AFFINITY_ENGINE_CONFLICTS");
-    if (!env || !*env) return 0;
-    std::size_t pos = 0;
-    long long n = 0;
-    try {
-        n = std::stoll(env, &pos);
-    } catch (const std::exception&) {
-        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+    long long n = value;
+    if (n <= 0) {
+        const char* env = std::getenv("AFFINITY_ENGINE_CONFLICTS");
+        if (!env || !*env) return 0;
+        std::size_t pos = 0;
+        try {
+            n = std::stoll(env, &pos);
+        } catch (const std::exception&) {
+            throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+        }
+        if (pos != std::strlen(env))
+            throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
+        if (n < 0) throw std::runtime_error("conflict budget must be nonnegative");
     }
-    if (pos != std::strlen(env))
-        throw std::runtime_error("AFFINITY_ENGINE_CONFLICTS must be an integer");
-    if (n < 0) throw std::runtime_error("conflict budget must be nonnegative");
+    // CaDiCaL reads ``-c`` as a 32-bit conflict limit (a larger value is silently
+    // clamped to INT_MAX).  An out-of-range budget from either source is an
+    // error rather than a silent wrap/clamp, so the explicit and environment
+    // budgets agree (audit F7).
+    if (n > std::numeric_limits<int>::max())
+        throw std::runtime_error("conflict budget exceeds the solver's supported range");
     return n;
 }
 
@@ -544,13 +551,96 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
     // Express the difference in the basis.  A leading literal with no basis
     // vector means the proposed operand sum is not an exact affine combination:
     // keep the initial row for the residual fallback.
+    // A rule that is linearly dependent on an earlier one (a rule inserted last
+    // with the same leading literal) reduces to zero and is dropped from the
+    // basis, so the triangular solve can lose the representation that expresses
+    // the difference (audit F4).  ``match_single`` recovers the case where the
+    // difference is exactly a rational multiple of one selectable rule.
+    auto match_single = [&](const Row& diff)
+        -> std::optional<std::pair<std::size_t, mpq_class>> {
+        for (std::size_t j = 0; j < rules_.size(); ++j) {
+            const Row& rule = rules_[j].second;
+            long long pivot = 0;
+            for (const auto& [l, c] : rule)
+                if (c != 0) { pivot = l; break; }
+            if (pivot == 0) continue;
+            const auto pit = diff.find(pivot);
+            if (pit == diff.end() || pit->second == 0) continue;
+            const mpq_class ratio = mpq_class(pit->second.get_str()) /
+                                    mpq_class(rule.at(pivot).get_str());
+            bool ok = true;
+            for (const auto& [l, c] : diff) {
+                const auto r = rule.find(l);
+                const mpq_class rv =
+                    r == rule.end() ? mpq_class(0) : mpq_class(r->second.get_str());
+                if (mpq_class(c.get_str()) != ratio * rv) { ok = false; break; }
+            }
+            if (ok)
+                for (const auto& [l, c] : rule) {
+                    if (c == 0) continue;
+                    const auto dd = diff.find(l);
+                    const mpq_class dv =
+                        dd == diff.end() ? mpq_class(0) : mpq_class(dd->second.get_str());
+                    if (dv != ratio * mpq_class(c.get_str())) { ok = false; break; }
+                }
+            if (ok) return std::make_pair(j, ratio);
+        }
+        return std::nullopt;
+    };
+
+    // Common denominator of the rational rule factors (Python's ``scale``) and
+    // the integer replay of the resulting trace.
+    auto finalize = [&](std::map<std::size_t, mpq_class> lambda)
+        -> std::optional<SpanResult> {
+        mpz_class scale = 1;
+        for (const auto& [j, factor] : lambda) {
+            (void)j;
+            if (factor == 0) continue;
+            mpz_class den = factor.get_den();
+            mpz_class g;
+            mpz_gcd(g.get_mpz_t(), scale.get_mpz_t(), den.get_mpz_t());
+            scale = (scale / g) * den;
+        }
+        if (scale > 16) return std::nullopt;
+        std::vector<std::pair<long long, Int>> steps;
+        for (const auto& [j, factor] : lambda) {
+            if (factor == 0) continue;
+            const mpq_class scaled = factor * mpq_class(scale.get_str());
+            mpz_class value = scaled.get_num() / scaled.get_den();
+            steps.emplace_back(static_cast<long long>(rules_[j].first), Int(value));
+        }
+        Row start = initial;
+        for (auto& [l, c] : start) c *= scale;
+        Row end = start;
+        for (const auto& [bank, factor] : steps) {
+            for (const auto& [l, c] : linear(source_.at(static_cast<std::size_t>(bank)).row))
+                add(end, l, factor * c);
+        }
+        for (const auto& [l, c] : end)
+            if (!mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t())) return std::nullopt;
+        Row clean;
+        for (const auto& [l, c] : end)
+            if (c != 0) clean[l] = c;
+        try {
+            recheck(n, gates, start, clean, steps);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+        Row rewritten;
+        for (const auto& [l, c] : clean) rewritten[l] = c / scale;
+        return SpanResult{std::move(rewritten), Int(scale), std::move(steps)};
+    };
+
+    // Express the difference in the triangular basis.  A leading literal with no
+    // basis vector means the triangular representation is incomplete.
     QRow d = to_q(difference);
     std::map<std::size_t, mpq_class> lambda;
+    bool expressible = true;
     while (true) {
         const long long lead = leading(d);
         if (lead == 0) break;
         auto it = basis.find(lead);
-        if (it == basis.end()) return SpanResult{initial, Int(1), {}};
+        if (it == basis.end()) { expressible = false; break; }
         const QRow& bv = it->second.first;
         const auto& bc = it->second.second;
         const mpq_class factor = d.at(lead) / bv.at(lead);
@@ -566,44 +656,18 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
         }
     }
 
-    // Common denominator of the rational rule factors (Python's ``scale``).
-    mpz_class scale = 1;
-    for (const auto& [j, factor] : lambda) {
-        if (factor == 0) continue;
-        mpz_class den = factor.get_den();
-        mpz_class g;
-        mpz_gcd(g.get_mpz_t(), scale.get_mpz_t(), den.get_mpz_t());
-        scale = (scale / g) * den;
+    std::optional<SpanResult> solution;
+    if (expressible) solution = finalize(lambda);
+    if (!solution) {
+        if (auto single = match_single(difference)) {
+            std::map<std::size_t, mpq_class> lam;
+            lam[single->first] = single->second;
+            solution = finalize(lam);
+        }
     }
-    if (scale > 16) return std::nullopt;
-
-    std::vector<std::pair<long long, Int>> steps;
-    for (const auto& [j, factor] : lambda) {
-        if (factor == 0) continue;
-        const mpq_class scaled = factor * mpq_class(scale.get_str());
-        mpz_class value = scaled.get_num() / scaled.get_den();
-        steps.emplace_back(static_cast<long long>(rules_[j].first), Int(value));
-    }
-    Row start = initial;
-    for (auto& [l, c] : start) c *= scale;
-    Row end = start;
-    for (const auto& [bank, factor] : steps) {
-        for (const auto& [l, c] : linear(source_.at(static_cast<std::size_t>(bank)).row))
-            add(end, l, factor * c);
-    }
-    for (const auto& [l, c] : end)
-        if (!mpz_divisible_p(c.get_mpz_t(), scale.get_mpz_t())) return std::nullopt;
-    Row clean;
-    for (const auto& [l, c] : end)
-        if (c != 0) clean[l] = c;
-    try {
-        recheck(n, gates, start, clean, steps);
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
-    Row rewritten;
-    for (const auto& [l, c] : clean) rewritten[l] = c / scale;
-    return SpanResult{std::move(rewritten), Int(scale), std::move(steps)};
+    if (solution) return solution;
+    if (!expressible) return SpanResult{initial, Int(1), {}};
+    return std::nullopt;
 }
 
 // ---- pack -------------------------------------------------------------------
@@ -897,10 +961,16 @@ std::vector<Column> load_weighted_frontier(const std::filesystem::path& frontier
     std::vector<Column> columns;
     // Range-check every integer at the boundary: a 2^32 offset in the column
     // index or a literal that does not fit a machine word was silently
-    // truncated before (audit R3).
-    for (const Json& item : doc.at("after").as_array())
-        columns.push_back({json_as_int(item.as_array()[0]), json_as_ll(item.as_array()[1]),
-                           item.as_array()[2].as_int()});
+    // truncated before (audit R3); a literal above the AIG literal type then
+    // narrowed to a different wire (audit F5).
+    for (const Json& item : doc.at("after").as_array()) {
+        const int w = json_as_int(item.as_array()[0]);
+        const long long lit = json_as_ll(item.as_array()[1]);
+        if (lit < 0 || static_cast<unsigned long long>(lit) >
+                           static_cast<unsigned long long>(std::numeric_limits<unsigned>::max()))
+            throw std::runtime_error("weighted frontier literal outside the AIG literal range");
+        columns.push_back({w, lit, item.as_array()[2].as_int()});
+    }
     return columns;
 }
 
