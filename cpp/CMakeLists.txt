@@ -98,6 +98,10 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     add_executable(ae-run tools/ae_run.cpp)
     target_link_libraries(ae-run PRIVATE affinity_engine)
 
+    # M5 P1 harness adapter: argv[1] names the reference Python runner.
+    add_executable(affinity-run tools/affinity_run.cpp)
+    target_link_libraries(affinity-run PRIVATE affinity_engine)
+
     # M5 line F frontier driver: the weighted-frontier / row-geometry front end.
     # Not installed; the public library stays entry-point free.
     add_executable(ae-frontier tools/ae_frontier.cpp)

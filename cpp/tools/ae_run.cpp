@@ -1,8 +1,9 @@
 // Thin C++ driver for the M5 P4 4.7 hybrid proof drivers (detail/run.hpp).
 //
 // ``with-lean`` mirrors search/run_with_lean.py and ``word`` mirrors
-// search/run_word.py.  The model-dependent search front end stays Python
-// (``run_search.py``); the proof generation uses the ported C++ emitters and the
+// search/run_word.py.  ``--native-runner`` selects the pure C++ search chain;
+// without it the historical Python front end is used.  Proof generation uses
+// the ported C++ emitters and the
 // independent audit uses the *out-of-library* ``ae-audit`` (interface v3, kernel
 // type exactly ``AEAudit.Claim R``), which links nothing from libaffinity_engine.
 #include "affinity_engine/detail/run.hpp"
@@ -33,12 +34,12 @@ std::string shell_quote(const std::string& value) {
                  "[--solver-seconds N] [--conflicts N] [--recovery-rounds N] [--refine-attempts N] "
                  "[--jobs N] [--cpus N] [--lean L] [--lean-path D]... [--lean-seconds N] "
                  "[--lean-memory-mib N] [--no-cert] [--resume-lean] [--python PY] "
-                 "[--search-python PY]\n"
+                 "[--search-python PY] [--native-runner PATH]\n"
                  "  ae-run word AIG WORD_SPEC --out DIR --search-dir DIR [--model M] [--solver S] "
                  "[--affine-extractor A] [--solver-seconds N] [--conflicts N] [--recovery-rounds N] "
                  "[--refine-attempts N] [--jobs N] [--cpus N] [--lean L] [--lean-path D]... "
                  "[--lean-seconds N] [--lean-memory-mib N] [--no-cert] [--aggregate] [--continue] "
-                 "[--report R] [--python PY] [--search-python PY]\n";
+                 "[--report R] [--python PY] [--search-python PY] [--native-runner PATH]\n";
     std::exit(2);
 }
 
@@ -73,6 +74,7 @@ struct Common {
     std::string model;
     std::string python = "python3";
     std::string search_python = "python3";
+    std::string native_runner;
     std::string lean;
     std::string ae_audit;
     std::string policy;
@@ -159,6 +161,7 @@ int main(int argc, char** argv) {
             else if (flag == "--model") c.model = next();
             else if (flag == "--python") c.python = next();
             else if (flag == "--search-python") c.search_python = next();
+            else if (flag == "--native-runner") c.native_runner = next();
             else if (flag == "--lean") c.lean = next();
             else if (flag == "--ae-audit") c.ae_audit = next();
             else if (flag == "--policy") c.policy = next();
@@ -212,6 +215,7 @@ int main(int argc, char** argv) {
             in.support_dir = search;
             in.search_python = c.search_python;
             in.run_search_py = search / "run_search.py";
+            in.native_runner = c.native_runner;
             in.python = c.python;
             in.lean_build_graph = search / "lean_build_graph.py";
             const run::WithLeanOutcome r = run::run_with_lean(in);
@@ -247,6 +251,7 @@ int main(int argc, char** argv) {
         in.support_dir = search;
         in.search_python = c.search_python;
         in.run_search_py = search / "run_search.py";
+        in.native_runner = c.native_runner;
         in.python = c.python;
         in.lean_build_graph = search / "lean_build_graph.py";
         in.report = report;

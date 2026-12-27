@@ -1893,11 +1893,135 @@ namespace {
 
 }  // namespace
 
+// ---- unsigned scenario-B top (legacy shape, interface-v3 cofactor entry) ----
+namespace {
+
+std::pair<std::string, std::string> legacy_operand_bridge(const std::string& name,
+                                                            const Operand& base,
+                                                            const Operand& cof) {
+    if (lean_operand_word(cof) == lean_operand_word(base)) return {"", ""};
+    const long off = base.bits[0].index;
+    const long w = static_cast<long>(base.width);
+    const std::vector<Lit> lits = operand_literals(cof);
+    const std::string lits_lean = "[" + joinstr(strlist(lits), ", ") + "]";
+    std::vector<std::string> facts, enames, hvnames;
+    for (std::size_t k = 0; k < lits.size(); ++k) {
+        const Lit lit = lits[k];
+        const long pos = off + static_cast<long>(k) + 1;
+        const std::string K = std::to_string(k);
+        if (lit <= 1) {
+            if (lit) {
+                facts.push_back("  have e" + K + " : F.denote i 1 = true := Aig.denote_one F i");
+                facts.push_back("  have hv" + K + " : i " + std::to_string(2 * pos) + " = true := by\n"
+                    "    have hm := hmem " + std::to_string(2 * pos) + " (by decide)\n"
+                    "    rwa [Aig.denote_input graph i (by norm_num) (by norm_num) "
+                    "(by native_decide)] at hm");
+            } else {
+                facts.push_back("  have e" + K + " : F.denote i 0 = false := Aig.denote_zero F i");
+                facts.push_back("  have hv" + K + " : i " + std::to_string(2 * pos) + " = false := by\n"
+                    "    have hm := hmem " + std::to_string(2 * pos + 1) + " (by decide)\n"
+                    "    rw [Aig.denote_odd graph i (by norm_num), show " + std::to_string(2 * pos + 1) +
+                    " - 1 = " + std::to_string(2 * pos) + " by rfl,\n"
+                    "        Aig.denote_input graph i (by norm_num) (by norm_num) "
+                    "(by native_decide)] at hm\n"
+                    "    cases hb : i " + std::to_string(2 * pos) + "\n"
+                    "    · rfl\n"
+                    "    · simp [hb] at hm");
+            }
+            enames.push_back("e" + K);
+            hvnames.push_back("hv" + K);
+        } else {
+            facts.push_back("  have e" + K + " : F.denote i " + std::to_string(lit) + " = i " +
+                std::to_string(lit) + " := Aig.denote_input F i (by norm_num) (by norm_num) "
+                "(by native_decide)");
+            enames.push_back("e" + K);
+        }
+    }
+    const std::string e_list = joinstr(enames, ", ");
+    const std::string hv_list = hvnames.empty() ? "" : ", " + joinstr(hvnames, ", ");
+    const std::string thm =
+        "private theorem bridge_" + name + " (i : Nat → Bool) (h : good i = true) :\n"
+        "    wordOf i " + lits_lean + " = inputNat i " + std::to_string(off) + " " +
+        std::to_string(w) + " := by\n"
+        "  have hmem : ∀ l ∈ goodLits, graph.denote i l = true := by\n"
+        "    have hm : goodLits.all (fun l => graph.denote i l) = true := by simpa only [good] using h\n"
+        "    exact List.all_eq_true.mp hm\n" + joinstr(facts, "\n") + "\n"
+        "  simp only [wordOf, inputNat, Finset.sum_range_succ, Finset.sum_range_zero,\n"
+        "             " + e_list + hv_list + ", bitN, Bool.false_eq_true]\n"
+        "  norm_num\n"
+        "  split_ifs <;> ring\n";
+    return {thm, "\n  rw [bridge_" + name + " i h]"};
+}
+
+void emit_legacy_unsigned_top(const fs::path& out, long order, long bit, long orig_po, long cof_po,
+                              const std::string& ns, const std::string& transfer_ns,
+                              const Operand& base_a, const Operand& base_b,
+                              const Operand& cof_a, const Operand& cof_b) {
+    const std::string original_product = lean_operand_word(base_a) + " * " + lean_operand_word(base_b);
+    const long W = static_cast<long>(base_a.width + base_b.width);
+    const auto ba = legacy_operand_bridge("a", base_a, cof_a);
+    const auto bb = legacy_operand_bridge("b", base_b, cof_b);
+    std::string bridge_thms;
+    for (const auto& b : {ba, bb}) if (!b.first.empty()) bridge_thms += (bridge_thms.empty() ? "" : "\n") + b.first;
+    const std::string bridge_rws = ba.second + bb.second;
+    const std::string s =
+        "import CofactorTransfer\nimport End2End\nimport WeightedChain\nimport InputSpec\n"
+        "open PacSat AffinityEngine.Original AffinityEngine.PairCheck AffinityEngine.FreshWord AffinityEngine.FreeCutTruth\n"
+        "open " + transfer_ns + "\nnamespace " + ns + "\n"
+        "set_option maxHeartbeats 0\nset_option maxRecDepth 100000\n"
+        "abbrev cofactor : Aig := AffinityEngine.WeightedChain.source\n"
+        "abbrev originalProduct (i : Nat → Bool) := " + original_product + "\n"
+        "theorem cofPrefix : prefixCheck cofactor graph = true := by native_decide\n"
+        "private theorem cofactorEnd (i : Nat → Bool) :\n"
+        "    cofactor.denote i " + std::to_string(cof_po) +
+        " = decide ((AffinityEngine.InputSpec.product i / " + p2str(bit) + ") % 2 = 1) := by\n"
+        "  have E := AffinityEngine.End2End.mult i\n"
+        "  unfold AEAudit.po at E\n"
+        "  rw [AffinityEngine.End2End.graphEq,\n"
+        "      show AffinityEngine.End2End.R.outputIndex = " + std::to_string(order) +
+        " by native_decide] at E\n"
+        "  rw [show cofactor.outputs[" + std::to_string(order) + "]? = some " + std::to_string(cof_po) +
+        " by native_decide] at E\n"
+        "  simp only [Option.map_some, Option.some.injEq] at E\n"
+        "  rw [AEAudit.bit, AffinityEngine.End2End.resultRes,\n"
+        "      show AffinityEngine.End2End.R.resultBit = " + std::to_string(bit) +
+        " by native_decide] at E\n"
+        "  have hmod : (AffinityEngine.InputSpec.product i % 2^" + std::to_string(W) +
+        ") % 2^(" + std::to_string(bit) + "+1) = AffinityEngine.InputSpec.product i % 2^(" +
+        std::to_string(bit) + "+1) := Nat.mod_mod_of_dvd _ (by norm_num)\n"
+        "  have hbit := AEAudit.testBit_of_mod_eq hmod\n"
+        "  rw [hbit, Nat.testBit_eq_decide_div_mod_eq] at E\n"
+        "  exact E\n" + bridge_thms +
+        "theorem productBridge (i : Nat → Bool) (h : good i = true) :\n"
+        "    AffinityEngine.InputSpec.product i = originalProduct i := by\n"
+        "  simp only [AffinityEngine.InputSpec.product, originalProduct]" + bridge_rws + "\n"
+        "theorem multAssuming (i : Nat → Bool) (h : good i = true) :\n"
+        "    (source.outputs[" + std::to_string(order) + "]?).map (source.denote i) =\n"
+        "      some (decide (originalProduct i / " + p2str(bit) + " % 2 = 1)) := by\n"
+        "  rw [show source.outputs[" + std::to_string(order) + "]? = some " + std::to_string(orig_po) +
+        " by native_decide]\n"
+        "  simp only [Option.map_some, Option.some.injEq]\n"
+        "  rw [cofactorTransfer i h]\n"
+        "  rw [← prefixDenote cofPrefix i " + std::to_string(cof_po) + " (by native_decide)]\n"
+        "  rw [cofactorEnd i]\n"
+        "  rw [productBridge i h]\n"
+        "#print axioms multAssuming\nend " + ns + "\n";
+    write_file(out / "End2EndAssuming.lean", s);
+}
+
+}  // namespace
+
 void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, long cof_po,
                        const std::string& ns, const std::string& transfer_ns,
                        const InputSpec& base, const InputSpec& cof, const std::string& model,
                        bool swap, const std::string& prefix) {
-    if (!base.any_signed()) throw std::runtime_error("cofactor-top: unsigned top not yet ported");
+    if (!base.any_signed()) {
+        if (!prefix.empty() || base.c)
+            throw std::runtime_error("cofactor-top: only the empty-prefix unsigned A*B top is ported");
+        emit_legacy_unsigned_top(out, order, bit, orig_po, cof_po, ns, transfer_ns,
+                                 base.a, base.b, cof.a, cof.b);
+        return;
+    }
     const auto [recoder, data] = operand_roles(base, swap);
     const auto [cof_recoder, cof_data] = operand_roles(cof, swap);
     const long nr = static_cast<long>(recoder->width), nd = static_cast<long>(data->width);
@@ -1968,9 +2092,18 @@ void emit_cofactor_top(const fs::path& out, long order, long bit, long orig_po, 
          "    cofactor.denote i " + std::to_string(cof_po) + " = decide ((" + inp +
          ".resultNat i / " + p2str(bit) + ") % 2 = 1) := by\n"
          "  have E := " + namespace_name("End2End", prefix) + "." + (with_c ? "mac" : "mult") + " i\n"
+         "  unfold AEAudit.po at E\n"
+         "  rw [" + namespace_name("End2End", prefix) + ".graphEq,\n"
+         "      show " + namespace_name("End2End", prefix) + ".R.outputIndex = " +
+         std::to_string(order) + " by native_decide] at E\n"
          "  rw [show cofactor.outputs[" + std::to_string(order) + "]? = some " + std::to_string(cof_po) +
          " by native_decide] at E\n"
-         "  simpa only [Option.map_some, Option.some.injEq] using E\n" +
+         "  simp only [Option.map_some, Option.some.injEq] at E\n"
+         "  rw [AEAudit.bit, " + namespace_name("End2End", prefix) + ".resultRes,\n"
+         "      show " + namespace_name("End2End", prefix) + ".R.resultBit = " + std::to_string(bit) +
+         " by native_decide] at E\n"
+         "  rw [Nat.testBit_eq_decide_div_mod_eq] at E\n"
+         "  exact E\n" +
          joinstr(bridges, "\n") + joinstr(eqs, "\n") + spec_c_eq +
          "theorem resultBridge (i : Nat → Bool) (h : good i = true) :\n"
          "    " + inp + ".resultNat i = origResultNat i := by\n"
@@ -2187,7 +2320,7 @@ namespace {
     }
     s += "theorem " + vlemma + " (i : Nat → Bool) : AEAudit.v i " + op_expr + " = (" + word +
          " : Int) := by\n  unfold AEAudit.v\n  rw [" + ulemma + " i]\n  simp only [R, " +
-         extra + req + "]\n  simp\n";
+         extra + req + "]\n  simp only [Bool.false_eq_true, ↓reduceIte, sub_zero]\n";
     return s;
 }
 
@@ -2438,6 +2571,9 @@ namespace {
              ", bits := [" + lean_operand_literal(*sp.c) + "] }\n";
         s += audit_signed_c_bridge(*sp.c, "cOp", req, fw, inp);
         c_rw = "  rw [cBridge i]\n";
+    } else {
+        // No addend: AEAudit.addendValue i none and InputSpec.specC are both 0.
+        c_rw = "  simp only [AEAudit.addendValue, " + inp + ".specC]\n";
     }
     const std::string mul_comm = swap
         ? "  rw [Int.mul_comm (" + inp + ".specB i) (" + inp + ".specA i)]\n"

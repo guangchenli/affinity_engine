@@ -871,27 +871,42 @@ std::string req_equality(const std::string& ref, const InputSpec& sp, const std:
 
 std::string bit_theorem(const std::string& prefix, const std::string& ref, unsigned k,
                         unsigned order, Lit literal, const std::string& top_name,
-                        const std::string& top_ref, const std::string& ref_leaf) {
+                        const std::string& top_ref, const std::string& ref_leaf, unsigned width) {
     const std::string src = "AffinityEngine." + prefix + ".WeightedChain.source";
     const std::string refsrc = "AffinityEngine." + ref + ".WeightedChain.source";
     const std::string rhs = "AffinityEngine." + ref + "." + ref_leaf + "." + top_ref + " i";
-    const std::string ref_line = (prefix == ref) ? "  rw [reqEq i] at d\n"
-                                                 : ("  rw [refEq" + prefix + " i] at d\n");
-    return "private theorem bit" + std::to_string(k) + " (i : Nat \u2192 Bool) :\n"
+    const std::string e2e = "AffinityEngine." + prefix + ".End2End";
+    const std::string input = "AffinityEngine." + prefix + ".InputSpec." + top_ref;
+    const std::string ref_line = (prefix == ref) ? "  rw [reqEq i] at h\n"
+                                                 : ("  rw [refEq" + prefix + " i] at h\n");
+    std::string proof =
+        "  have h := " + e2e + "." + top_name + " i\n"
+        "  unfold AEAudit.po at h\n"
+        "  rw [" + e2e + ".graphEq, show " + e2e + ".R.outputIndex = " + std::to_string(order) +
+        " by native_decide] at h\n"
+        "  rw [show " + src + ".outputs[" + std::to_string(order) + "]? = some " +
+        std::to_string(literal) + " by native_decide] at h\n"
+        "  simp only [Option.map_some, Option.some.injEq] at h\n"
+        "  rw [AEAudit.bit, " + e2e + ".resultRes, show " + e2e + ".R.resultBit = " +
+        std::to_string(k) + " by native_decide] at h\n";
+    if (top_ref != "resultNat") {
+        proof +=
+            "  have hmod : (" + input + " i % 2^" + std::to_string(width) + ") % 2^(" +
+            std::to_string(k) + "+1) = " + input + " i % 2^(" + std::to_string(k) +
+            "+1) := Nat.mod_mod_of_dvd _ (by norm_num)\n"
+            "  have hbit := AEAudit.testBit_of_mod_eq hmod\n"
+            "  rw [hbit] at h\n";
+    }
+    proof +=
+        "  rw [Nat.testBit_eq_decide_div_mod_eq] at h\n" + ref_line +
+        "  exact (AffinityEngine.Original.prefixDenote\n"
+        "    (by native_decide : AffinityEngine.Original.prefixCheck " + refsrc + " " + src +
+        " = true)\n"
+        "    i " + std::to_string(literal) + " (by native_decide)).trans h\n";
+    return "private theorem bit" + std::to_string(k) + " (i : Nat → Bool) :\n"
            "    AffinityEngine." + ref + ".WeightedChain.source.denote i " +
            std::to_string(literal) + " =\n"
-           "      decide ((" + rhs + " / 2^" + std::to_string(k) + ") % 2 = 1) := by\n"
-           "  have h := AffinityEngine." + prefix + ".End2End." + top_name + " i\n"
-           "  rw [show " + src + ".outputs[" + std::to_string(order) + "]? = some " +
-           std::to_string(literal) + " by native_decide] at h\n"
-           "  have d : " + src + ".denote i " + std::to_string(literal) + " =\n"
-           "      decide ((AffinityEngine." + prefix + ".InputSpec." + top_ref + " i / 2^" +
-           std::to_string(k) + ") % 2 = 1) :=\n"
-           "    Option.some.inj h\n" + ref_line +
-           "  exact (AffinityEngine.Original.prefixDenote\n"
-           "    (by native_decide : AffinityEngine.Original.prefixCheck " + refsrc + " " + src +
-           " = true)\n"
-           "    i " + std::to_string(literal) + " (by native_decide)).trans d\n";
+           "      decide ((" + rhs + " / 2^" + std::to_string(k) + ") % 2 = 1) := by\n" + proof;
 }
 
 std::string conjunction_proof(const std::vector<std::string>& names, const std::string& i) {
@@ -1042,7 +1057,7 @@ WordAggregateResult emit_word_aggregate(const WordAggregateOptions& a) {
     std::vector<std::string> bit_theorems;
     for (const Bit& bit : bits)
         bit_theorems.push_back(bit_theorem(bit.prefix, ref, bit.result_bit, bit.output_index,
-                                           bit.literal, top_name, top_ref, ref_leaf));
+                                           bit.literal, top_name, top_ref, ref_leaf, width));
     const std::string bittheorems = joinstr(bit_theorems, "\n");
     const std::string rhs = "AffinityEngine." + ref + "." + ref_leaf + "." + top_ref + " i";
     std::vector<std::string> names;

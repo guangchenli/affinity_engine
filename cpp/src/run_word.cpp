@@ -1,8 +1,9 @@
 // M5 P4 4.7: the run_with_lean / run_word hybrid drivers.
 //
-// The model-dependent search front end stays Python (the maintainer decision),
-// so these drivers invoke the frozen ``run_search.py`` as a subprocess and then
-// do the proof generation with the ported C++ emitters.  The per-bit entry is
+// The search front end is selected by ``native_runner``: the P1 affinity-run
+// adapter uses the pure C++ chain, while an empty value preserves the historical
+// Python subprocess.  Proof generation uses the ported C++ emitters.  The
+// per-bit entry is
 // adjudicated by the *out-of-library* ``ae-audit`` (interface v3, kernel type
 // exactly ``AEAudit.Claim R``); the whole-word aggregate is the separate design
 // boundary.  Everything the driver itself decides -- the request resolution, the
@@ -309,15 +310,18 @@ WithLeanOutcome run_with_lean(const WithLeanInputs& in) {
         fs::create_directories(d);
         write_file(d / "input-spec.json", request.canonical_json() + "\n");
         std::vector<std::string> argv = {
-            in.search_python.string(), in.run_search_py.string(), raw.string(),
+            in.native_runner.empty() ? in.search_python.string() : in.native_runner.string(),
+            in.native_runner.empty() ? in.run_search_py.string() : "run_search.py", raw.string(),
             "--input-spec", (d / "input-spec.json").string(), "--solver", in.solver.string(),
             "--affine-extractor", in.affine_extractor.string(), "--jobs", std::to_string(jobs),
             "--seconds", std::to_string(in.solver_seconds), "--refine-attempts",
             std::to_string(in.refine_attempts), "--out", search_out.string(), "--recovery-rounds",
             std::to_string(in.recovery_rounds), "--conflicts", std::to_string(in.conflicts),
             "--model", in.model, "--external-only"};
-        const int rc = run_command(argv, d / "search.log", 0,
-                                   {{"AFFINITY_ENGINE_CPUS", std::to_string(cpus)}});
+        std::vector<std::pair<std::string, std::string>> search_env = {
+            {"AFFINITY_ENGINE_CPUS", std::to_string(cpus)}};
+        if (in.no_cert) search_env.emplace_back("AFFINITY_ENGINE_NO_CERT", "1");
+        const int rc = run_command(argv, d / "search.log", 0, search_env);
         if (rc != 0 && !fs::is_regular_file(search_out / "status.json"))
             throw std::runtime_error("the search front end failed (exit " + std::to_string(rc) + ")");
     }
@@ -505,13 +509,17 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         wi.support_dir = in.support_dir;
         wi.search_python = in.search_python;
         wi.run_search_py = in.run_search_py;
+        wi.native_runner = in.native_runner;
         wi.python = in.python;
         wi.lean_build_graph = in.lean_build_graph;
         wi.ae_audit = in.ae_audit;
         wi.policy = in.policy;
         wi.schema = in.schema;
         wi.trusted_lean = in.trusted_lean;
+        const auto bit_started = std::chrono::steady_clock::now();
         const WithLeanOutcome r = run_with_lean(wi);
+        const double bit_seconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - bit_started).count();
         std::string state = "failed";
         const fs::path status_path = (out / label) / "status.json";
         if (fs::is_regular_file(status_path)) {
@@ -521,6 +529,29 @@ WordRunOutcome run_word(const WordRunInputs& in) {
                                                                       : "unclosed";
         }
         bit.emplace_back("status", Json::string(state));
+        auto seconds_json = [](double value) {
+            mpq_class q;
+            mpq_set_d(q.get_mpq_t(), value);
+            return Json::real(q);
+        };
+        bit.emplace_back("seconds", seconds_json(bit_seconds));
+        if (fs::is_regular_file(status_path)) {
+            const Json status = parse_json(read_file(status_path), true);
+            double search_seconds = 0;
+            if (const Json* steps = status.find("steps"))
+                for (const auto& [_, value] : steps->members())
+                    if (value.is_real()) search_seconds += value.as_real().get_d();
+                    else if (value.is_int()) search_seconds += value.as_int().get_d();
+            bit.emplace_back("search_seconds", seconds_json(search_seconds));
+            for (const char* key : {"model", "cert_mode", "audit_theorem", "external_terminal"})
+                if (const Json* value = status.find(key)) bit.emplace_back(key, *value);
+            bit.emplace_back("lean_seconds", Json::null());
+        } else {
+            bit.emplace_back("search_seconds", Json::null());
+            bit.emplace_back("lean_seconds", Json::null());
+        }
+        bit.emplace_back("out", Json::string((out / label).string()));
+        bit.emplace_back("returncode", Json::integer(r.audited || (in.no_cert && r.screened) ? 0 : 2));
         bits.push_back(Json::object(std::move(bit)));
         if (!r.audited && !(in.no_cert && r.screened) && !in.keep_going) stopped = true;
     }
@@ -549,6 +580,55 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         wo.lean_seconds = in.lean_seconds;
         const emit::WordAggregateResult r = emit::emit_word_aggregate(wo);
         const Json manifest = parse_json(read_file(r.manifest), true);
+        // Interface v3 gives every bit its own AEAudit.Request.r_<raw>_<spec>
+        // constant.  They live in modules with the same name, so a LEAN_PATH
+        // containing all per-bit support directories can only expose one of
+        // them.  Merge the request definitions into one module and put it first.
+        const fs::path merged_support = out / "aggregate-ae-support";
+        const fs::path first_support = out / ("Bit" + std::to_string(word.po_map.front().result_bit)) /
+            "lean-audit" / "ae-support";
+        if (fs::is_directory(first_support)) {
+            fs::create_directories(merged_support);
+            for (const auto& entry : fs::directory_iterator(first_support)) {
+                if (entry.path().filename() == "AEAudit") continue;
+                fs::copy(entry.path(), merged_support / entry.path().filename(),
+                         fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+            }
+        }
+        fs::create_directories(merged_support / "AEAudit");
+        if (fs::is_directory(first_support / "AEAudit"))
+            for (const auto& entry : fs::directory_iterator(first_support / "AEAudit")) {
+                if (entry.path().filename().string().starts_with("Request.")) continue;
+                fs::copy_file(entry.path(), merged_support / "AEAudit" / entry.path().filename(),
+                              fs::copy_options::overwrite_existing);
+            }
+        std::string requests = "import AEAudit.Semantics\n\nnamespace AEAudit.Request\n\n";
+        for (const auto& entry : word.po_map) {
+            const fs::path request = out / ("Bit" + std::to_string(entry.result_bit)) /
+                "lean-audit" / "ae-support" / "AEAudit" / "Request.lean";
+            const std::string text = read_file(request);
+            const std::string begin_mark = "namespace AEAudit.Request";
+            const std::string end_mark = "end AEAudit.Request";
+            const std::size_t begin = text.find(begin_mark);
+            const std::size_t end = text.rfind(end_mark);
+            if (begin == std::string::npos || end == std::string::npos || end <= begin)
+                throw std::runtime_error("malformed per-bit AEAudit.Request module");
+            requests += text.substr(begin + begin_mark.size(), end - begin - begin_mark.size()) + "\n";
+        }
+        requests += "end AEAudit.Request\n";
+        const fs::path request_source = merged_support / "AEAudit" / "Request.lean";
+        write_file(request_source, requests);
+        std::string lean_path;
+        auto add_path = [&](const fs::path& path) {
+            if (!lean_path.empty()) lean_path += ':';
+            lean_path += fs::weakly_canonical(path).string();
+        };
+        for (const fs::path& path : in.lean_paths) add_path(path);
+        if (fs::is_directory(first_support)) add_path(first_support);
+        const int request_rc = run_command({fs::absolute(in.lean).string(), "-R", merged_support.string(), "-o",
+                     (merged_support / "AEAudit" / "Request.olean").string(), request_source.string()},
+                    out / "aggregate-request.log", 0, {{"LEAN_PATH", lean_path}});
+        if (request_rc != 0) throw std::runtime_error("could not compile the merged AEAudit.Request module");
         std::vector<std::string> argv = {in.python.string(), in.lean_build_graph.string(),
                                          jstr(manifest, "entry"), "--roots"};
         // The aggregate manifest records the module root and the rebuilt oleans.
@@ -567,6 +647,8 @@ WordRunOutcome run_word(const WordRunInputs& in) {
         argv.push_back(std::to_string(cpus));
         argv.push_back("--seconds");
         argv.push_back(std::to_string(in.lean_seconds));
+        argv.push_back("--lean-path");
+        argv.push_back(fs::weakly_canonical(merged_support).string());
         for (const Json& dir : manifest.at("olean_dirs").as_array()) {
             argv.push_back("--lean-path");
             argv.push_back(dir.as_string());
@@ -586,29 +668,43 @@ WordRunOutcome run_word(const WordRunInputs& in) {
                 argv.push_back(fs::weakly_canonical(sup).string());
             }
         }
-        run_command(argv, out / "aggregate.log", 0, {});
+        const int aggregate_rc = run_command(argv, out / "aggregate.log", 0, {});
         const fs::path index = out / "aggregate-logs" / "index.json";
-        const bool audited = fs::is_regular_file(index) &&
+        const bool audited = aggregate_rc == 0 && fs::is_regular_file(index) &&
                              parse_json(read_file(index), true).at("independently_audited").as_bool();
         std::vector<std::pair<std::string, Json>> agg;
         agg.emplace_back("status", Json::string(audited ? "audited" : "failed"));
         agg.emplace_back("theorem", Json::string(r.aggregate_theorem));
         agg.emplace_back("claim", Json::string(r.claim));
         agg.emplace_back("manifest", Json::string(r.manifest.string()));
+        agg.emplace_back("returncode", Json::integer(aggregate_rc));
         aggregate = Json::object(std::move(agg));
         outcome.aggregate_audited = audited;
     }
 
     std::vector<std::pair<std::string, Json>> report;
     report.emplace_back("aig", Json::string(aig.string()));
+    report.emplace_back("raw_sha256", Json::string(sha256_hex(read_file(aig))));
+    report.emplace_back("word_sha256", Json::string(word.word_sha256()));
     report.emplace_back("claim", Json::string(word.claim()));
     report.emplace_back("full_word", Json::boolean(word.is_full_word()));
+    report.emplace_back("result_width", Json::integer(static_cast<long long>(word.base.result_width)));
     report.emplace_back("bit_count", Json::integer(static_cast<long long>(word.po_map.size())));
+    report.emplace_back("budget", Json::object({
+        {"solver", Json::string(in.solver.string())}, {"model", Json::string(in.model)},
+        {"solver_seconds", Json::integer(in.solver_seconds)}, {"lean_seconds", Json::integer(in.lean_seconds)},
+        {"conflicts", Json::integer(in.conflicts)}, {"recovery_rounds", Json::integer(in.recovery_rounds)},
+        {"cpus", Json::integer(cpus)}, {"cert_mode", Json::string(in.no_cert ? "none" : "lrat")}}));
+    std::vector<std::pair<std::string, Json>> summary;
+    for (const char* state : {"audited", "screened", "unclosed", "failed", "skipped"})
+        summary.emplace_back(state, Json::integer(static_cast<long long>(
+            std::count_if(bits.begin(), bits.end(), [&](const Json& bit) { return jstr(bit, "status") == state; }))));
+    report.emplace_back("summary", Json::object(std::move(summary)));
     report.emplace_back("bits", Json::array(std::move(bits)));
     report.emplace_back("complete", Json::boolean(complete));
     report.emplace_back("aggregate", aggregate);
     const fs::path report_path = in.report.empty() ? (out / "word-report.json") : in.report;
-    write_file(report_path, Json::object(std::move(report)).canonical_dump() + "\n");
+    write_file(report_path, dump_json(Json::object(std::move(report))) + "\n");
     outcome.report = report_path;
     outcome.claim = word.claim();
     return outcome;
