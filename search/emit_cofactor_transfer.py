@@ -27,6 +27,7 @@ from pathlib import Path
 
 from input_spec import (lean_operand_word, operand_literals, operand_is_contiguous,
                         operand_roles)
+from prepare_lean import _audit_operand_bridge, _lean_operand_literal
 import module_prefix as mp
 
 
@@ -535,6 +536,120 @@ end {namespace}
     return src
 
 
+def _audit_request_operand(op):
+    return ('{ signed := false, width := ' + str(op.width) + ', bits := ['
+            + _lean_operand_literal(op) + '] }')
+
+
+def _unsigned_v3_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix,
+                     base, cof):
+    """Conditional interface-v3 target on the *original* trusted request.
+
+    The cofactor entry supplies ``AEAudit.Claim`` for the fixed request.  The
+    transfer proof carries its PO back to the raw graph, while the ordinary
+    operand bridges identify the fixed and original arithmetic under ``good``.
+    The exported proposition therefore uses ``AEAudit.po/result/bit`` directly,
+    rather than the pre-v3 ``InputSpec.product``/``result`` target.
+    """
+    e2e = mp.namespace('End2End', prefix)
+    inp = mp.namespace('InputSpec', prefix)
+    with_c = base.c is not None
+    assuming = 'macAssuming' if with_c else 'multAssuming'
+    top_ref = 'result' if with_c else 'product'
+    original_product = f'{lean_operand_word(base.a)} * {lean_operand_word(base.b)}'
+    original_result = (f'{original_product} + {lean_operand_word(base.c)}' if with_c
+                       else original_product)
+    operands = [('a', base.a, cof.a), ('b', base.b, cof.b)]
+    if with_c:
+        operands.append(('c', base.c, cof.c))
+    bridges = [_word_bridge(name, b, cf) for name, b, cf in operands]
+    bridge_thms = '\n'.join(t for t, _ in bridges if t)
+    bridge_rws = ''.join(r for _, r in bridges if r)
+    unfold = [f'{inp}.{top_ref}']
+    if with_c:
+        unfold += [f'{inp}.product', f'{inp}.addend']
+    unfold += ['originalResult', 'originalProduct']
+    c_value = 'some ' + _audit_request_operand(base.c) if with_c else 'none'
+    W = base.result_width
+    src = f'''import {mp.module_name('CofactorTransfer', prefix)}
+import {mp.module_name('End2End', prefix)}
+import {mp.module_name('WeightedChain', prefix)}
+import {mp.module_name('InputSpec', prefix)}
+import AEAudit.Semantics
+open PacSat AffinityEngine.Original AffinityEngine.PairCheck {mp.namespace('FreshWord', prefix)} AffinityEngine.FreeCutTruth
+open {transfer_ns}
+namespace {namespace}
+set_option maxHeartbeats 0
+set_option maxRecDepth 100000
+abbrev cofactor : Aig := {mp.namespace('WeightedChain', prefix)}.source
+abbrev originalR : AEAudit.Request :=
+  {{ graph := source, resultWidth := {W}, resultBit := {bit}, outputIndex := {order},
+     a := {_audit_request_operand(base.a)}, b := {_audit_request_operand(base.b)},
+     c := {c_value} }}
+abbrev R := originalR
+abbrev originalProduct (i : Nat → Bool) := {original_product}
+abbrev originalResult (i : Nat → Bool) := {original_result}
+'''
+    src += _audit_operand_bridge(base.a, 'a', 'uOrigA_eq', 'vOrigA_eq', 'originalR')
+    src += _audit_operand_bridge(base.b, 'b', 'uOrigB_eq', 'vOrigB_eq', 'originalR')
+    if with_c:
+        src += ('abbrev origCOp : AEAudit.Operand := ' + _audit_request_operand(base.c) + '\n')
+        src += _audit_operand_bridge(base.c, 'origCOp', 'uOrigC_eq', 'vOrigC_eq', 'originalR')
+    c_rw = ''
+    if with_c:
+        c_rw = '''  rw [show AEAudit.addendValue i R.c = AEAudit.v i origCOp by
+    unfold AEAudit.addendValue
+    simp only [R, originalR]]
+  rw [vOrigC_eq i]
+'''
+    int_expr = (f'({lean_operand_word(base.a)} : Int) * ({lean_operand_word(base.b)} : Int)'
+                + (f' + ({lean_operand_word(base.c)} : Int)' if with_c else ''))
+    unfold_original = 'originalResult originalProduct' if with_c else 'originalProduct'
+    src += f'''theorem cofPrefix : prefixCheck cofactor graph = true := by native_decide
+private theorem cofactorEnd (i : Nat → Bool) :
+    cofactor.denote i {cof_po} =
+      AEAudit.bit (AEAudit.result {e2e}.R i) {bit} := by
+  have E := {e2e}.{'mac' if with_c else 'mult'} i
+  unfold AEAudit.po at E
+  rw [{e2e}.graphEq] at E
+  change (cofactor.outputs[{order}]?).map (cofactor.denote i) = _ at E
+  rw [show cofactor.outputs[{order}]? = some {cof_po} by native_decide] at E
+  have hb : {e2e}.R.resultBit = {bit} := by native_decide
+  rw [← hb]
+  simpa only [Option.map_some, Option.some.injEq] using E
+{bridge_thms}theorem cofactorResultBridge (i : Nat → Bool) (h : good i = true) :
+    {inp}.{top_ref} i = original{'Result' if with_c else 'Product'} i := by
+  simp only [{', '.join(unfold)}]{bridge_rws}
+theorem originalResultRes (i : Nat → Bool) :
+    AEAudit.result originalR i = original{'Result' if with_c else 'Product'} i % 2^{W} := by
+  unfold AEAudit.result {unfold_original}
+  rw [vOrigA_eq i, vOrigB_eq i]
+{c_rw}  simp only [R, originalR{'' if with_c else ', AEAudit.addendValue'}, Int.add_zero]
+  rw [show {int_expr} = (({original_result} : Nat) : Int) by push_cast; ring]
+  have hmod : (({original_result} : Nat) : Int) % ((2:Int)^{W}) =
+      ((({original_result}) % 2^{W} : Nat) : Int) :=
+    Int.natCast_emod _ _
+  rw [hmod, Int.toNat_natCast]
+theorem resultBridge (i : Nat → Bool) (h : good i = true) :
+    AEAudit.result {e2e}.R i = AEAudit.result originalR i := by
+  rw [{e2e}.resultRes, originalResultRes, cofactorResultBridge i h]
+theorem {assuming} (i : Nat → Bool) (h : good i = true) :
+    AEAudit.po originalR i =
+      some (AEAudit.bit (AEAudit.result originalR i) originalR.resultBit) := by
+  unfold AEAudit.po
+  rw [show originalR.graph.outputs[{order}]? = some {orig_po} by native_decide]
+  simp only [Option.map_some, Option.some.injEq]
+  rw [cofactorTransfer i h]
+  rw [← prefixDenote cofPrefix i {cof_po} (by native_decide)]
+  rw [cofactorEnd i, resultBridge i h]
+#print axioms {assuming}
+end {namespace}
+'''
+    path = mp.dest(out, 'End2EndAssuming', prefix)
+    path.write_text(src)
+    return path
+
+
 def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix, base, cof,
              model=None, swap=False):
     """The conditional top theorem ``multAssuming``/``macAssuming``.
@@ -546,64 +661,8 @@ def emit_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns, prefix, b
     if base.any_signed():
         return _signed_top(out, order, bit, orig_po, cof_po, namespace, transfer_ns,
                            prefix, base, cof, model, swap)
-    with_c = base.c is not None
-    if not prefix and not with_c:
-        # Frozen legacy bytes for the empty-prefix unsigned A*B conditional.
-        return _legacy_unsigned_top(out, order, bit, orig_po, cof_po, namespace,
-                                    transfer_ns, prefix, base.a, base.b, cof.a, cof.b)
-    top_ref = 'result' if with_c else 'product'
-    assuming = 'macAssuming' if with_c else 'multAssuming'
-    inp = mp.namespace('InputSpec', prefix)
-    original_product = f'{lean_operand_word(base.a)} * {lean_operand_word(base.b)}'
-    if with_c:
-        original_result = f'{original_product} + {lean_operand_word(base.c)}'
-    else:
-        original_result = original_product
-    operands = [('a', base.a, cof.a), ('b', base.b, cof.b)]
-    if with_c:
-        operands.append(('c', base.c, cof.c))
-    bridges = [_word_bridge(name, b, cf) for name, b, cf in operands]
-    bridge_thms = '\n'.join(t for t, _ in bridges if t)
-    bridge_rws = ''.join(r for _, r in bridges if r)
-    unfold = [f'{inp}.{top_ref}']
-    if with_c:
-        unfold += [f'{inp}.product', f'{inp}.addend']
-    unfold += ['originalResult', 'originalProduct']
-    src = mp.dest(out, 'End2EndAssuming', prefix)
-    src.write_text(f'''import {mp.module_name('CofactorTransfer', prefix)}
-import {mp.module_name('End2End', prefix)}
-import {mp.module_name('WeightedChain', prefix)}
-import {mp.module_name('InputSpec', prefix)}
-open PacSat AffinityEngine.Original AffinityEngine.PairCheck {mp.namespace('FreshWord', prefix)} AffinityEngine.FreeCutTruth
-open {transfer_ns}
-namespace {namespace}
-set_option maxHeartbeats 0
-set_option maxRecDepth 100000
-abbrev cofactor : Aig := {mp.namespace('WeightedChain', prefix)}.source
-abbrev originalProduct (i : Nat → Bool) := {original_product}
-abbrev originalResult (i : Nat → Bool) := {original_result}
-theorem cofPrefix : prefixCheck cofactor graph = true := by native_decide
-private theorem cofactorEnd (i : Nat → Bool) :
-    cofactor.denote i {cof_po} = decide (({inp}.{top_ref} i / {1 << bit}) % 2 = 1) := by
-  have E := {mp.namespace('End2End', prefix)}.{'mac' if with_c else 'mult'} i
-  rw [show cofactor.outputs[{order}]? = some {cof_po} by native_decide] at E
-  simpa only [Option.map_some, Option.some.injEq] using E
-{bridge_thms}theorem resultBridge (i : Nat → Bool) (h : good i = true) :
-    {inp}.{top_ref} i = original{'Result' if with_c else 'Product'} i := by
-  simp only [{", ".join(unfold)}]{bridge_rws}
-theorem {assuming} (i : Nat → Bool) (h : good i = true) :
-    (source.outputs[{order}]?).map (source.denote i) =
-      some (decide (original{'Result' if with_c else 'Product'} i / {1 << bit} % 2 = 1)) := by
-  rw [show source.outputs[{order}]? = some {orig_po} by native_decide]
-  simp only [Option.map_some, Option.some.injEq]
-  rw [cofactorTransfer i h]
-  rw [← prefixDenote cofPrefix i {cof_po} (by native_decide)]
-  rw [cofactorEnd i]
-  rw [resultBridge i h]
-#print axioms {assuming}
-end {namespace}
-''')
-    return src
+    return _unsigned_v3_top(out, order, bit, orig_po, cof_po, namespace,
+                            transfer_ns, prefix, base, cof)
 
 
 def main():

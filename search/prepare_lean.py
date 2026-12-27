@@ -32,6 +32,7 @@ def _range_peel(width):
     return '[' + ', '.join(['List.range_succ'] * (width - 1) + ['List.range_one']) + ']'
 def _audit_operand_bridge(op, field, ulemma, vlemma, req):
     word = _lean_operand_word(op)
+    op_expr = f'R.{field}' if field in ('a', 'b', 'c') else field
     if operand_is_contiguous(op):
         body = (
             f'  simp only [R, {req}, AEAudit.u, AEAudit.boolToNat, AffinityEngine.FreshWord.inputNat]\n'
@@ -53,9 +54,13 @@ def _audit_operand_bridge(op, field, ulemma, vlemma, req):
             '    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n'
             '    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshWord.wordOf,\n'
             '    Aig.denote_zero, Aig.denote_one]\n' + rw + '  ring_nf\n')
-    return (f'theorem {ulemma} (i : Nat → Bool) : AEAudit.u i R.{field} = {word} := by\n' + body +
-            f'theorem {vlemma} (i : Nat → Bool) : AEAudit.v i R.{field} = ({word} : Int) := by\n'
-            f'  unfold AEAudit.v\n  rw [{ulemma} i]\n  simp only [R, {req}]\n  simp\n')
+    return (f'theorem {ulemma} (i : Nat → Bool) : AEAudit.u i {op_expr} = {word} := by\n' + body +
+            f'theorem {vlemma} (i : Nat → Bool) : AEAudit.v i {op_expr} = ({word} : Int) := by\n'
+            '  unfold AEAudit.v\n'
+            f'  rw [{ulemma} i]\n'
+            f'  have hsg : {op_expr}.signed = false := by native_decide\n'
+            '  rw [hsg]\n'
+            '  simp only [Bool.false_eq_true, if_false, Int.sub_zero]\n')
 def _audit_entry_unsigned(spec, bit, order, req, P):
     e2e = mp.namespace('End2End', P)
     W = spec.result_width
@@ -86,11 +91,23 @@ def _audit_entry_unsigned(spec, bit, order, req, P):
          '  apply aigEqBool_sound; native_decide\n\n')
     s += _audit_operand_bridge(spec.a, 'a', 'uA_eq', 'vA_eq', req)
     s += _audit_operand_bridge(spec.b, 'b', 'uB_eq', 'vB_eq', req)
-    if nc: s += _audit_operand_bridge(nc, 'c', 'uC_eq', 'vC_eq', req)
+    if nc:
+        s += ('abbrev cOp : AEAudit.Operand := { signed := false, width := '
+              f'{nc.width}, bits := [' + _lean_operand_literal(nc) + '] }\n')
+        s += _audit_operand_bridge(nc, 'cOp', 'uC_eq', 'vC_eq', req)
+    c_rw = ''
+    if nc:
+        c_rw = ('  rw [show AEAudit.addendValue i R.c = AEAudit.v i cOp by\n'
+                '    unfold AEAudit.addendValue\n'
+                f'    simp only [R, {req}]]\n'
+                '  rw [vC_eq i]\n')
+    unfold_model = model
+    if nc:
+        unfold_model += ' AffinityEngine.InputSpec.product AffinityEngine.InputSpec.addend'
     s += (f'theorem resultRes (i : Nat → Bool) : AEAudit.result R i = {model} i % 2^{W} := by\n'
-          f'  unfold AEAudit.result {model}\n'
-          f'  rw [vA_eq i, vB_eq i' + (', vC_eq i' if nc else '') + ']\n'
-          f'  simp only [R, {req}, AEAudit.addendValue, Int.add_zero]\n'
+          f'  unfold AEAudit.result {unfold_model}\n'
+          '  rw [vA_eq i, vB_eq i]\n' + c_rw +
+          f'  simp only [R, {req}' + ('' if nc else ', AEAudit.addendValue') + ', Int.add_zero]\n'
           f'  rw [show {int_expr} = (({nat_expr} : Nat) : Int) by push_cast; ring]\n'
           f'  have hmod : (({nat_expr} : Nat) : Int) % ((2:Int)^{W}) =\n'
           f'      ((({nat_expr}) % 2^{W} : Nat) : Int) :=\n'
@@ -247,8 +264,10 @@ def _audit_end2end_signed(spec, bit, order, req, swap, P):
          'AffinityEngine.InputSpec.resultNat i := by\n'
          '  rw [AffinityEngine.InputSpec.resultNat_spec i]\n'
          '  unfold AEAudit.result\n'
-         '  rw [vRec_eq i, vData_eq i]\n' + c_rw +
-         f'  simp only [R, {req}]\n' + mul_comm + '\n'
+          '  rw [vRec_eq i, vData_eq i]\n' + c_rw +
+          f'  simp only [R, {req}' + ('' if nc else
+               ', AEAudit.addendValue, AffinityEngine.InputSpec.specC, Int.add_zero') + ']\n'
+          + mul_comm + '\n'
          'theorem resultBridge (i : Nat → Bool) : AEAudit.result R i % 2^(R.resultBit + 1) = '
          'AffinityEngine.InputSpec.resultNat i % 2^(R.resultBit + 1) := by\n'
          '  rw [resultRes i]\n\n'
@@ -271,6 +290,95 @@ def _audit_end2end_signed(spec, bit, order, req, swap, P):
           f'  AEAudit.finish (T := fun i => {total}) R retained normalized\n\n'
           f'end {e2e}\n')
     return s
+def _combine_edge_modules(out, datadir, P):
+    """Combine the independent edge-certificate namespaces in dependency order."""
+    paths = sorted(datadir.glob('Run_*.lean'), key=lambda p: p.name)
+    paths = [p for p in paths if '_search_edges_' in p.name]
+    paths += sorted(datadir.glob('CheckedBound_*.lean'), key=lambda p: p.name)
+    paths += sorted(datadir.glob('CheckedEdge_*.lean'), key=lambda p: p.name)
+    if not paths:
+        return
+    skip = {mp.module_name(path.stem, P) for path in paths}
+    imports, bodies = [], []
+    for path in paths:
+        body = []
+        for line in path.read_text().splitlines():
+            if line.startswith('import '):
+                name = line.removeprefix('import ').strip()
+                if name not in skip and name not in imports:
+                    imports.append(name)
+            else:
+                body.append(line)
+        bodies.append('\n'.join(body))
+    aggregate = datadir / 'CheckedEdges.lean'
+    aggregate.write_text(''.join(f'import {name}\n' for name in imports)
+                         + '\n'.join(bodies) + '\n')
+    # Keep the original source files for prefix/naming and emitter-replay users;
+    # the rewritten import graph no longer compiles them on the audited path.
+    module = mp.module_name('CheckedEdges', P)
+    for path in out.rglob('*.lean'):
+        if path == aggregate or path in paths:
+            continue
+        lines = path.read_text().splitlines()
+        out_lines, changed, inserted = [], False, False
+        for line in lines:
+            if line.startswith('import ') and line.removeprefix('import ').strip() in skip:
+                if not inserted:
+                    out_lines.append(f'import {module}')
+                    inserted = True
+                changed = True
+                continue
+            out_lines.append(line)
+        if changed:
+            path.write_text('\n'.join(out_lines) + '\n')
+
+
+def _combine_row_modules(rowdir, input_spec, count, P):
+    """Compile the unchanged row proofs in one Lean process/environment.
+
+    Each FreshAlias/FreshRow namespace used to be a separate module, so a 32-row
+    certificate paid for 64 Lean startups and 64 copies of the same imports.
+    Concatenating the source bodies preserves every declaration and proof while
+    removing that fixed per-module cost.  This matters for the frozen 180-second
+    single-CPU fast regression budget.
+    """
+    if count <= 0:
+        return
+    paths = []
+    for j in range(count):
+        paths.extend((rowdir / f'FreshAlias{j}.lean', rowdir / f'FreshRow{j}.lean'))
+    if not all(path.is_file() for path in paths):
+        raise ValueError('cannot combine incomplete FreshAlias/FreshRow modules')
+    skip = {mp.module_name(f'FreshAlias{j}', P) for j in range(count)}
+    skip |= {mp.module_name(f'FreshRow{j}', P) for j in range(count)}
+    imports, bodies = [], []
+    for path in paths:
+        body = []
+        for line in path.read_text().splitlines():
+            if line.startswith('import '):
+                name = line.removeprefix('import ').strip()
+                if name not in skip and name not in imports:
+                    imports.append(name)
+            else:
+                body.append(line)
+        bodies.append('\n'.join(body))
+    aggregate = rowdir / 'FreshRows.lean'
+    aggregate.write_text(''.join(f'import {name}\n' for name in imports)
+                         + '\n'.join(bodies) + '\n')
+    lines = input_spec.read_text().splitlines()
+    out, inserted = [], False
+    for line in lines:
+        if line.startswith('import ') and line.removeprefix('import ').strip() in skip:
+            if not inserted:
+                out.append(f'import {mp.module_name("FreshRows", P)}')
+                inserted = True
+            continue
+        out.append(line)
+    if not inserted:
+        raise ValueError('InputSpec does not import the generated row modules')
+    input_spec.write_text('\n'.join(out) + '\n')
+
+
 def invoke(name,*arguments):
     subprocess.run([sys.executable,str(HERE/name),*(str(x)for x in arguments)],check=True)
 def reconstruct_rows(rows,references):
@@ -411,6 +519,8 @@ def main():
     invoke('emit_math_join.py',mp.dest(ro,'InputSpec',P),
         '--fresh-input-module','FreshRawInput',
         *spec_args,'--product-bit',bit,'--model',model,*swap_args,*prefix_args)
+    _combine_row_modules(rowdir,mp.dest(ro,'InputSpec',P),len(rows),P)
+    _combine_edge_modules(out,datadir,P)
     top_ref='resultNat' if signed else ('result' if nc else 'product')
     # Name the theorem by the arithmetic, not by "exact"/"nextState": the plain
     # multiplier is `mult`, and the addend case is `mac` (R = A*B + C). The mac
