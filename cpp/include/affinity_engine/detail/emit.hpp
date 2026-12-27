@@ -204,6 +204,13 @@ void emit_math_join(const spec::InputSpec& sp, const fs::path& out,
                     const std::string& model, bool swap_operands,
                     const std::string& prefix = "");
 
+// Preserve the original row/edge source files and declarations, but compile
+// their namespaces through shared modules on the audited import graph.
+void combine_row_modules(const fs::path& rowdir, const fs::path& input_spec,
+                         std::size_t count, const std::string& prefix = "");
+void combine_edge_modules(const fs::path& out, const fs::path& datadir,
+                          const std::string& prefix = "");
+
 // ---- emit_cofactor_transfer.py ----------------------------------------------
 // The scenario-B transfer ``good -> origPO = cofPO`` (emit_transfer), importing
 // the checked LRAT core ``core_name``.
