@@ -191,6 +191,7 @@ struct HighsRequest {
     long long node_limit{0};
     double rel_gap{0.0};
     long long seed{0};
+    double time_limit{0.0};  // seconds; 0 = no wall-clock cap (fit_sparse --seconds)
 };
 
 SolveOutcome solve_highs_direct(const HighsRequest& req, const run::RunControl* control) {
@@ -212,7 +213,12 @@ SolveOutcome solve_highs_direct(const HighsRequest& req, const run::RunControl* 
     };
     Highs_setBoolOptionValue(highs, "output_flag", 0);
     Highs_setBoolOptionValue(highs, "log_to_console", 0);
-    Highs_setStringOptionValue(highs, "presolve", "on");
+    // HiGHS presolve drives these degenerate equality/MIP systems through an
+    // HFactor zeroCol assertion (radix4-area-low, USP_DT_BK).  The reference
+    // per-fit time limits keep the no-presolve path within budget, so disable
+    // presolve uniformly rather than aborting the whole discovery process.
+    Highs_setStringOptionValue(highs, "presolve", "off");
+    if (req.time_limit > 0) Highs_setDoubleOptionValue(highs, "time_limit", req.time_limit);
     set_int("random_seed", req.seed);
     set_int("simplex_iteration_limit", req.iteration_limit);
     Highs_setIntOptionValue(highs, "simplex_dual_edge_weight_strategy", 0);  // Dantzig
@@ -1069,6 +1075,7 @@ FitRun fit_sparse_carry_ranked(const std::filesystem::path& original,
             req.integrality.assign(static_cast<std::size_t>(2 * m + 1), 1);
             req.iteration_limit = config.budget.lp_iterations;
             req.node_limit = config.budget.exact_nodes;
+            req.time_limit = config.seconds;
             req.rel_gap = 0.0;
             req.seed = 0;
             res = solve_highs(req);
@@ -1383,6 +1390,7 @@ std::vector<BracketRecord> find_bracket(const std::filesystem::path& original,
             req.integrality.assign(static_cast<std::size_t>(2 * m + 1), 1);
             req.iteration_limit = config.budget.lp_iterations;
             req.node_limit = config.budget.bracket_nodes;
+            req.time_limit = config.seconds;
             req.rel_gap = 0.0;
             req.seed = 0;
             if (stopped()) return {};
@@ -1672,6 +1680,7 @@ Json run_carry_discovery(const std::filesystem::path& raw,
             cfg.max_l1 = 20;
             cfg.max_coeff = 3;
             cfg.budget.exact_nodes = config.budget.retry_nodes;
+            cfg.seconds = 18;  // run_carry_discovery --retry-seconds
             const std::string name = "adaptive-" + std::to_string(i);
             try {
                 FitRun run = fit_sparse_carry_ranked(raw, frontier_dir / "augmented.aig",
@@ -1717,6 +1726,7 @@ Json run_carry_discovery(const std::filesystem::path& raw,
                 cfg.max_l1 = 60;
                 cfg.max_coeff = 4;
                 cfg.budget.exact_nodes = std::max(config.budget.retry_nodes, config.budget.exact_nodes);
+                cfg.seconds = 60;  // gap jobs: max(--retry-seconds, 60)
                 const std::string name = "gap-" + std::to_string(i);
                 try {
                     FitRun run = fit_sparse_carry_ranked(raw, frontier_dir / "augmented.aig",

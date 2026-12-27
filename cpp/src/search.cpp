@@ -1035,7 +1035,9 @@ void emit(const Json& value, std::ostringstream& os, int level) {
         case Json::Kind::Null: os << "null"; break;
         case Json::Kind::Bool: os << (value.as_bool() ? "true" : "false"); break;
         case Json::Kind::Int: os << value.as_int().get_str(); break;
-        case Json::Kind::Real: os << value.as_real().get_str(); break;
+        case Json::Kind::Real:
+            os << (value.real_literal().empty() ? value.as_real().get_str() : value.real_literal());
+            break;
         case Json::Kind::String: os << Json::string(value.as_string()).canonical_dump(); break;
         case Json::Kind::Array: {
             const auto& items = value.as_array();

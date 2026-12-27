@@ -87,6 +87,7 @@ struct FitConfig {
     int max_coeff{2};
     int max_l1{16};
     Budget budget;
+    double seconds{7};  // fit_sparse_carry_ranked.py --seconds (MILP time_limit)
 };
 
 // Port of fit_sparse_carry_ranked.py over an original.aig / augmented.aig /
@@ -117,6 +118,7 @@ struct BracketConfig {
     std::vector<int> cuts;
     int pool{160};
     Budget budget;
+    double seconds{6};  // find_bracket.py --time (MILP time_limit)
     // Non-owning and valid for this synchronous call.  Candidate discovery uses
     // the default null control and therefore keeps its deterministic in-process
     // HiGHS path unchanged.

@@ -119,8 +119,8 @@ struct ProofSourceResult {
 
 // ---- run_with_lean.py / run_word.py (P4 4.7 hybrid drivers) ------------------
 //
-// The P2 search front end stays Python, so the driver invokes the frozen
-// ``run_search.py`` front end as a subprocess, then does the *proof generation*
+// ``native_runner`` selects the pure C++ search chain (an empty value preserves
+// the historical Python front end), then the driver does the *proof generation*
 // with the ported C++ ``prepare_lean`` and the *independent audit* with the
 // out-of-library ``lean_build_graph.py``.  The driver owns the manifest binding,
 // the module prefix, the fresh/resume handling and the crash-recovery contract:
@@ -149,6 +149,7 @@ struct WithLeanInputs {
     fs::path support_dir;             // search/ support modules (BoothMathSign etc.)
     fs::path search_python;           // interpreter for the front-end search
     fs::path run_search_py;           // search/run_search.py
+    fs::path native_runner;           // optional affinity-run; selects the pure C++ search chain
     fs::path python;                  // interpreter for lean_build_graph.py
     fs::path lean_build_graph;        // search/lean_build_graph.py
     // M5 §"生成端与验收": the independent audit is the out-of-library ``ae-audit``
@@ -190,6 +191,7 @@ struct WordRunInputs {
     fs::path support_dir;
     fs::path search_python;
     fs::path run_search_py;
+    fs::path native_runner;
     fs::path python;
     fs::path lean_build_graph;
     fs::path ae_audit;
