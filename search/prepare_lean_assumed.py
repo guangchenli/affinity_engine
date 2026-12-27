@@ -98,6 +98,7 @@ def main():
                     entry=str(mp.dest(out, 'End2EndAssuming', P)),
                     roots=[str(out), str(out / 'rows')],
                     audit_theorem=f'{mp.namespace("End2EndAssuming", P)}.{assuming}',
+                    proof_interface_version=3,
                     transfer_root=receipt['root'], status='sources_generated_not_audited')
     (mp.prefixed_dir(out, P) / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(json.dumps(manifest, indent=2))
