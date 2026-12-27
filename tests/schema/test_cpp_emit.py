@@ -667,10 +667,21 @@ class BoothMathAuditTest(unittest.TestCase):
         out = Path(self.tmp.name) / 'cpp-rows'
         self._generate(out)
         names = ['FreshWord.lean', 'InputSpec.lean']
-        names += sorted(p.name for p in self.reference.glob('FreshRow*.lean'))
+        # The Python reference aggregates the row namespaces into FreshRows for
+        # the audited import graph but keeps the per-row modules; the granular
+        # ae-emit subcommands here write only the per-row modules and a
+        # per-row-importing InputSpec.
+        names += sorted(p.name for p in self.reference.glob('FreshRow*.lean')
+                        if p.name != 'FreshRows.lean')
         for name in names:
-            self.assertEqual((out / name).read_text(), (self.reference / name).read_text(),
-                             f'{name} differs from the reference emitter')
+            cpp = (out / name).read_text().replace(str(out), str(self.reference))
+            reference = (self.reference / name).read_text()
+            if name == 'InputSpec.lean':
+                rows = sorted(self.reference.glob('FreshRow[0-9]*.lean'),
+                              key=lambda p: int(p.stem.removeprefix('FreshRow')))
+                reference = reference.replace(
+                    'import FreshRows\n', ''.join(f'import {p.stem}\n' for p in rows))
+            self.assertEqual(cpp, reference, f'{name} differs from the reference emitter')
         for alias in sorted(self.reference.glob('FreshAlias*.lean')):
             cpp = (out / alias.name).read_text().replace(str(out), str(self.reference))
             self.assertEqual(cpp, alias.read_text(), f'{alias.name} differs (modulo output path)')
@@ -902,20 +913,25 @@ class PrepareLeanAuditTest(unittest.TestCase):
         # AEAudit request module are no longer copied into the proof bundle; the
         # reference run materialised them under its private ae-reference-support
         # snapshot, which the C++ tree's v3 entry imports (identical raw + spec).
+        # The audited import graph compiles the row/edge leaf namespaces through
+        # the shared FreshRows / CheckedEdges aggregates (M5 W2 parity); the
+        # original per-leaf sources remain on disk for the naming/replay tests.
         support = self.run_dir / 'ae-reference-support'
         lean_path_full = f'{out}:{out / "rows"}:{support}:{lean_path}' if support.is_dir() else \
             f'{out}:{out / "rows"}:{lean_path}'
         env = {**os.environ, 'LEAN_PATH': lean_path_full}
-        order = sorted(p.stem for p in out.glob('Run_*.lean'))
-        order += ['FreshRawInput']
+        order = ['FreshRawInput']
         order += [m for m in ('BoothMathSign', 'PartialProductModels', 'SignedArithmetic')
                   if (out / 'rows' / (m + '.lean')).exists()]
-        order += sorted(p.stem for p in out.glob('CheckedBound_*'))
-        order += sorted(p.stem for p in out.glob('CheckedEdge_*'))
         order += ['FreshWord']
-        order += sorted(p.stem for p in (out / 'rows').glob('FreshAlias*.lean'))
-        order += sorted(p.stem for p in (out / 'rows').glob('FreshRow*.lean'))
-        order += ['InputSpec', 'RawTerminal', 'WeightedChain', 'End2End']
+        # The terminal Run leaf stays its own module (the edges aggregate only
+        # folds the Run_*_search_edges_* / CheckedBound_* / CheckedEdge_* leaves).
+        order += sorted(p.stem for p in out.glob('Run_*.lean') if '_search_edges_' not in p.name)
+        if (out / 'rows' / 'FreshRows.lean').exists():
+            order.append('FreshRows')
+        if (out / 'CheckedEdges.lean').exists():
+            order.append('CheckedEdges')
+        order += ['RawTerminal', 'WeightedChain', 'InputSpec', 'End2End']
         for module in order:
             path = out / (module + '.lean')
             if not path.exists():

@@ -2319,8 +2319,9 @@ namespace {
         s += "  ring_nf\n";
     }
     s += "theorem " + vlemma + " (i : Nat → Bool) : AEAudit.v i " + op_expr + " = (" + word +
-         " : Int) := by\n  unfold AEAudit.v\n  rw [" + ulemma + " i]\n  simp only [R, " +
-         extra + req + "]\n  simp only [Bool.false_eq_true, ↓reduceIte, sub_zero]\n";
+         " : Int) := by\n  unfold AEAudit.v\n  rw [" + ulemma + " i]\n" +
+         "  have hsg : " + op_expr + ".signed = false := by native_decide\n"
+         "  rw [hsg]\n  simp only [Bool.false_eq_true, if_false, Int.sub_zero]\n";
     return s;
 }
 
@@ -2610,7 +2611,121 @@ namespace {
     return s;
 }
 
+struct CombinedSource {
+    std::set<std::string> skip;
+    std::set<std::string> files;
+    std::string text;
+};
+
+CombinedSource combine_source_files(const std::vector<fs::path>& paths, const std::string& prefix) {
+    CombinedSource result;
+    std::vector<std::string> imports, bodies;
+    for (const fs::path& path : paths) result.skip.insert(module_name(path.stem().string(), prefix));
+    for (const fs::path& path : paths) {
+        result.files.insert(fs::weakly_canonical(path).string());
+        std::istringstream input(read_file(path));
+        std::string body, line;
+        while (std::getline(input, line)) {
+            if (line.starts_with("import ")) {
+                const std::string name = line.substr(7);
+                if (!result.skip.count(name) &&
+                    std::find(imports.begin(), imports.end(), name) == imports.end())
+                    imports.push_back(name);
+            } else {
+                body += line + "\n";
+            }
+        }
+        if (!body.empty() && body.back() == '\n') body.pop_back();
+        bodies.push_back(std::move(body));
+    }
+    for (const std::string& name : imports) result.text += "import " + name + "\n";
+    result.text += joinstr(bodies, "\n") + "\n";
+    return result;
+}
+
+void rewrite_combined_imports(const fs::path& out, const fs::path& aggregate,
+                              const CombinedSource& combined, const std::string& module) {
+    const std::string aggregate_path = fs::weakly_canonical(aggregate).string();
+    for (const auto& entry : fs::recursive_directory_iterator(out)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".lean") continue;
+        const std::string canonical = fs::weakly_canonical(entry.path()).string();
+        if (canonical == aggregate_path || combined.files.count(canonical)) continue;
+        std::istringstream input(read_file(entry.path()));
+        std::string line, text;
+        bool changed = false, inserted = false;
+        while (std::getline(input, line)) {
+            if (line.starts_with("import ") && combined.skip.count(line.substr(7))) {
+                if (!inserted) {
+                    text += "import " + module + "\n";
+                    inserted = true;
+                }
+                changed = true;
+            } else {
+                text += line + "\n";
+            }
+        }
+        if (changed) write_file(entry.path(), text);
+    }
+}
+
 }  // namespace
+
+void combine_row_modules(const fs::path& rowdir, const fs::path& input_spec,
+                         std::size_t count, const std::string& prefix) {
+    if (count == 0) return;
+    std::vector<fs::path> paths;
+    for (std::size_t j = 0; j < count; ++j) {
+        paths.push_back(rowdir / ("FreshAlias" + std::to_string(j) + ".lean"));
+        paths.push_back(rowdir / ("FreshRow" + std::to_string(j) + ".lean"));
+    }
+    for (const fs::path& path : paths)
+        if (!fs::is_regular_file(path))
+            throw std::runtime_error("cannot combine incomplete FreshAlias/FreshRow modules");
+    const CombinedSource combined = combine_source_files(paths, prefix);
+    const fs::path aggregate = rowdir / "FreshRows.lean";
+    write_file(aggregate, combined.text);
+
+    std::istringstream input(read_file(input_spec));
+    std::string line, text;
+    bool inserted = false;
+    while (std::getline(input, line)) {
+        if (line.starts_with("import ") && combined.skip.count(line.substr(7))) {
+            if (!inserted) {
+                text += "import " + module_name("FreshRows", prefix) + "\n";
+                inserted = true;
+            }
+        } else {
+            text += line + "\n";
+        }
+    }
+    if (!inserted) throw std::runtime_error("InputSpec does not import the generated row modules");
+    write_file(input_spec, text);
+}
+
+void combine_edge_modules(const fs::path& out, const fs::path& datadir,
+                          const std::string& prefix) {
+    std::vector<fs::path> runs, bounds, edges;
+    for (const auto& entry : fs::directory_iterator(datadir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".lean") continue;
+        const std::string name = entry.path().filename().string();
+        if (name.starts_with("Run_") && name.find("_search_edges_") != std::string::npos)
+            runs.push_back(entry.path());
+        else if (name.starts_with("CheckedBound_")) bounds.push_back(entry.path());
+        else if (name.starts_with("CheckedEdge_")) edges.push_back(entry.path());
+    }
+    auto by_name = [](const fs::path& a, const fs::path& b) { return a.filename() < b.filename(); };
+    std::sort(runs.begin(), runs.end(), by_name);
+    std::sort(bounds.begin(), bounds.end(), by_name);
+    std::sort(edges.begin(), edges.end(), by_name);
+    std::vector<fs::path> paths = std::move(runs);
+    paths.insert(paths.end(), bounds.begin(), bounds.end());
+    paths.insert(paths.end(), edges.begin(), edges.end());
+    if (paths.empty()) return;
+    const CombinedSource combined = combine_source_files(paths, prefix);
+    const fs::path aggregate = datadir / "CheckedEdges.lean";
+    write_file(aggregate, combined.text);
+    rewrite_combined_imports(out, aggregate, combined, module_name("CheckedEdges", prefix));
+}
 
 PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const fs::path& out,
                            const std::string& solver, const fs::path& support_dir,
@@ -2766,6 +2881,8 @@ PrepareResult prepare_lean(const fs::path& raw, const fs::path& evidence, const 
     write_file(specfile, sp.canonical_json() + "\n");
     emit_booth_math(augmented, ir, rowdir, sp, "FreshRawInput", "F", model, math_rows, swapped, prefix);
     emit_math_join(sp, dest(rows_root, "InputSpec", prefix), "FreshRawInput", bit, model, swapped, prefix);
+    combine_row_modules(rowdir, dest(rows_root, "InputSpec", prefix), references.size(), prefix);
+    combine_edge_modules(odir, datadir, prefix);
 
     const long nc = sp.c ? static_cast<long>(sp.c->width) : 0;
     const std::string top_ref = is_signed ? "resultNat" : (nc ? "result" : "product");

@@ -310,17 +310,13 @@ std::map<std::string, std::string> bind_imported_sources(const fs::path& run_dir
                     prefix);
     emit_math_join(per, d / "InputSpec.lean", "FreshRawInput", per.result_bit, meta.model, meta.swap,
                    prefix);
-    std::vector<std::string> modules = {"FreshWord"};
-    std::vector<std::string> rows;
+    std::size_t row_count = 0;
     for (const auto& entry : fs::directory_iterator(d)) {
         const std::string name = entry.path().filename().string();
-        if (name.rfind("FreshRow", 0) == 0 && name.size() > 5 &&
-            name.substr(name.size() - 5) == ".lean")
-            rows.push_back(name.substr(0, name.size() - 5));
+        if (name.starts_with("FreshRow") && name.ends_with(".lean")) ++row_count;
     }
-    std::sort(rows.begin(), rows.end());
-    for (const std::string& row : rows) modules.push_back(row);
-    modules.push_back("InputSpec");
+    combine_row_modules(d, d / "InputSpec.lean", row_count, prefix);
+    std::vector<std::string> modules = {"FreshWord", "FreshRows", "InputSpec"};
 
     const Json artifacts =
         audit.find("proof_artifacts") ? audit.at("proof_artifacts") : Json::object({});

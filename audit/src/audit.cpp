@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -317,8 +318,8 @@ int run_command(const std::string& command, const std::map<std::string, std::str
 }
 
 // ---- independent module-graph compile --------------------------------------
-// Compile every generated Lean source under ``roots`` (the proof sources) to an
-// olean in dependency order, so the entry module the audit imports exists as a
+// Compile the entry module's generated Lean import closure under ``roots`` to
+// oleans in dependency order, so the entry module the audit imports exists as a
 // checked object.  The auditor rebuilds this itself; foundation oleans come from
 // LEAN_PATH (the separately installed support modules).
 struct LeanModule {
@@ -453,6 +454,29 @@ void compile_graph(const std::vector<std::string>& roots, const std::string& lea
                           " has no generated source under the declared roots");
         return;
     }
+    // Like the reference graph builder, rebuild only the entry's import closure.
+    // Aggregation keeps the original per-leaf sources for replay/differential
+    // users, but those unimported leaves must not pay another Lean startup.
+    std::set<std::string> reachable;
+    std::function<void(const std::string&)> visit = [&](const std::string& name) {
+        if (!reachable.insert(name).second) return;
+        const auto it = index.find(name);
+        if (it == index.end()) return;
+        for (const std::string& imported : modules[it->second].imports) visit(imported);
+    };
+    visit(entry_module);
+    std::vector<LeanModule> reachable_modules;
+    std::vector<GenSource> reachable_sources;
+    for (std::size_t i = 0; i < modules.size(); ++i) {
+        if (!reachable.count(modules[i].name)) continue;
+        reachable_sources.push_back(std::move(sources[i]));
+        reachable_modules.push_back(std::move(modules[i]));
+    }
+    modules = std::move(reachable_modules);
+    sources = std::move(reachable_sources);
+    index.clear();
+    for (std::size_t i = 0; i < modules.size(); ++i) index.emplace(modules[i].name, i);
+
     std::vector<bool> done(modules.size(), false);
     std::size_t remaining = modules.size();
     std::size_t progress = 1;
