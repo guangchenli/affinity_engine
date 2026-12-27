@@ -365,29 +365,27 @@ std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
                                           }),
                               unique_opts.end());
             opts = std::move(unique_opts);
+            std::vector<Int> gains(opts.size());
+            for (std::size_t k = 0; k < opts.size(); ++k) {
+                const auto& [j, factor] = opts[k];
+                Int gain = 0;
+                for (const auto& [l, c] : rules_[j].second) {
+                    if (l == -1) continue;
+                    auto it = w.find(l);
+                    const Int cur = it == w.end() ? Int(0) : it->second;
+                    const Int after = cur + factor * c;
+                    gain += (cur < 0 ? -cur : cur) - (after < 0 ? -after : after);
+                }
+                gains[k] = std::move(gain);
+            }
             order.assign(opts.size(), 0u);
             std::iota(order.begin(), order.end(), 0u);
             std::sort(order.begin(), order.end(), [&](std::size_t ai, std::size_t bi) {
+                // Match heapq.nsmallest(..., key=estimate): each action's gain
+                // is evaluated once, outside the ordering comparisons.
+                if (gains[ai] != gains[bi]) return gains[ai] > gains[bi];
                 const auto& a = opts[ai];
                 const auto& b = opts[bi];
-                const Row& ra = rules_[a.first].second;
-                const Row& rb = rules_[b.first].second;
-                Int ga = 0, gb = 0;
-                for (const auto& [l, c] : ra) {
-                    if (l == -1) continue;
-                    auto it = w.find(l);
-                    Int cur = it == w.end() ? Int(0) : it->second;
-                    Int after = cur + a.second * c;
-                    ga += (cur < 0 ? -cur : cur) - (after < 0 ? -after : after);
-                }
-                for (const auto& [l, c] : rb) {
-                    if (l == -1) continue;
-                    auto it = w.find(l);
-                    Int cur = it == w.end() ? Int(0) : it->second;
-                    Int after = cur + b.second * c;
-                    gb += (cur < 0 ? -cur : cur) - (after < 0 ? -after : after);
-                }
-                if (ga != gb) return ga > gb;  // -gain ascending == gain descending
                 if (a.first != b.first) return a.first < b.first;
                 return a.second > b.second ? false : (a.second < b.second);
             });
@@ -406,17 +404,24 @@ std::pair<Row, std::vector<std::pair<long long, Int>>> Rewriter::limit(
             }
         }
         if (found.empty()) break;
-        std::vector<Point*> items;
-        for (auto& entry : found) items.push_back(&entry.second);
-        std::sort(items.begin(), items.end(), [&](Point* a, Point* b) {
-            Rank ra = rank_of(a->row, threshold, lower);
-            Rank rb = rank_of(b->row, threshold, lower);
-            if (ra != rb) return ra < rb;
-            return row_less(a->row, b->row);
+        struct RankedPoint {
+            Rank rank;
+            Point* point;
+        };
+        std::vector<RankedPoint> items;
+        items.reserve(found.size());
+        // Python's heapq.nsmallest(..., key=...) evaluates each state's rank
+        // once.  Repeating bounds/GMP arithmetic in every comparison dominates
+        // large beams without changing the ordering key.
+        for (auto& entry : found)
+            items.push_back({rank_of(entry.second.row, threshold, lower), &entry.second});
+        std::sort(items.begin(), items.end(), [](const RankedPoint& a, const RankedPoint& b) {
+            if (a.rank != b.rank) return a.rank < b.rank;
+            return row_less(a.point->row, b.point->row);
         });
         const std::size_t keep = std::min<std::size_t>(static_cast<std::size_t>(width), items.size());
         beam.clear();
-        for (std::size_t k = 0; k < keep; ++k) beam.push_back(*items[k]);
+        for (std::size_t k = 0; k < keep; ++k) beam.push_back(*items[k].point);
         if (beam.empty()) break;
         for (const Point& point : beam) visited.insert(state_key(point.row));
         if (rank_of(beam[0].row, threshold, lower) < rank_of(best.row, threshold, lower))
