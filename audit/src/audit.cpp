@@ -97,6 +97,9 @@ const std::vector<std::pair<std::string, std::string>> kTrustedLean = {
 const std::string kClaimName = "AEAudit.Claim";
 const std::string kRequestModule = "AEAudit.Request";
 const std::string kCheckModule = "AEAudit.Check";
+const std::vector<std::string> kTrustedAuditModules = {
+    "BoothMathSign", "PartialProductModels", "SignedArithmetic",
+    "AEAudit.Semantics", "AEAudit.Finish", "AEAudit.Check", "AEAudit.Request"};
 const long kProofInterfaceVersion = 3;
 
 // The statement schema is a frozen part of the trusted interface (design §5):
@@ -1446,7 +1449,10 @@ void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
     const std::string log_path = scratch_dir + "/raw-semantics-sat.log";
     write_file(cnf_path, miter_dimacs(g, builder, diff));
     const std::string program = cadical_program();
-    const std::string command = "'" + program + "' -q '" + cnf_path + "'";
+    // A fixed seed keeps the complete equivalence check deterministic.  Seed 10
+    // substantially reduces the hard multiplier miter's search time; the verdict
+    // rule is unchanged: only a refuted miter (CaDiCaL rc 20) establishes equality.
+    const std::string command = "'" + program + "' -q --seed=10 '" + cnf_path + "'";
     const std::map<std::string, std::string> env;
     const int rc = run_command(command, env, kMiterSeconds, log_path);
     if (rc == 20) return;  // UNSAT: the miter is unsatisfiable -> equivalent
@@ -2142,45 +2148,10 @@ int main(int argc, char** argv) {
             }
         }
 
-        // The trusted declaration set: the auditor compiles the trusted modules
-        // alone and records exactly which declarations they introduce, so a
-        // generated module may only add compiler auxiliaries of those.
+        // The trusted and generated declaration sets are collected together by
+        // the combined AuditCheck invocation below.  Keeping the trusted set lets
+        // a generated module contain only compiler auxiliaries of a trusted decl.
         std::set<std::string> trusted_decls;
-        if (blocked.empty() && trusted_ok) {
-            const std::string td = o.out + "/TrustedDecls.lean";
-            write_file(td, "import BoothMathSign\nimport PartialProductModels\nimport SignedArithmetic\n"
-                           "import AEAudit.Semantics\nimport AEAudit.Finish\nimport AEAudit.Check\n"
-                           "import AEAudit.Request\nimport " + kCheckModule + "\n"
-                           "run_cmd AEAudit.aeScanDecls #[`BoothMathSign, `PartialProductModels, "
-                           "`SignedArithmetic, `AEAudit.Semantics, `AEAudit.Finish, "
-                           "`AEAudit.Check, `AEAudit.Request]\n");
-            const std::string td_log = o.out + "/lean-trustdecls.log";
-            std::map<std::string, std::string> env;
-            env["LEAN_PATH"] = support_path;
-            if (run_command("'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
-                            "/TrustedDecls.olean' '" + td + "' > '" + td_log + "' 2>&1",
-                            env, 600, td_log) != 0)
-                blocked.push_back("cannot enumerate the trusted declarations");
-            else
-                for (const auto& item : parse_decl_lines(aeaudit::read_text(td_log)))
-                    for (const std::string& n : item.second) trusted_decls.insert(n);
-        }
-
-        // The AuditCheck module compares the delivered entry theorem's kernel
-        // type to E = AEAudit.Claim r_<..> and reads the collectAxioms channel.
-        std::ostringstream audit;
-        audit << "import " << kRequestModule << "\n"
-              << "import " << entry_module << "\n";
-        if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
-            audit << "import " << extra->text << "\n";
-        audit << "import " << kCheckModule << "\n"
-              << "set_option maxRecDepth 100000\n"
-              << "run_cmd AEAudit.aeAuditEntry `" << entry_theorem << " `" << request_name
-              << " `" << entry_module << "\n"
-              << "run_cmd AEAudit.aeScanNativeProvenance `" << entry_theorem << "\n"
-              << "run_cmd AEAudit.aeEmitAxiomIdentities `" << entry_theorem << "\n"
-              << "run_cmd AEAudit.aeEmitAuditType `" << entry_theorem << "\n";
-        write_file(check, audit.str());
 
         const std::string import_path = obj_dir + ":" + support_path;
         std::vector<std::string> roots;
@@ -2199,30 +2170,96 @@ int main(int argc, char** argv) {
             compile_graph(roots, o.lean, support_path, {check, subcheck, subprobe, decl_scan}, o.out, obj_dir,
                           entry_module, kProtectedModuleRoots, blocked, sources);
         }
-        // Declaration-level closed-namespace check inside the pinned kernel.
+        // One pinned-kernel invocation performs the declaration scan, canonical
+        // entry check, native provenance and axiom identity collection.  The old
+        // sequence scanned const2ModIdx once per module in two extra processes;
+        // this wrapper makes one environment pass and reuses one collectAxioms
+        // result without changing any declaration set or trust decision.
         if (blocked.empty()) {
-            std::ostringstream ds;
-            for (const GenSource& s : sources) ds << "import " << s.module << "\n";
-            ds << "import " << kCheckModule << "\nrun_cmd AEAudit.aeScanDecls #[";
-            for (std::size_t i = 0; i < sources.size(); ++i) {
-                if (i) ds << ", ";
-                ds << "`" << sources[i].module;
+            std::ostringstream audit;
+            std::set<std::string> imported;
+            auto add_import = [&](const std::string& module) {
+                if (imported.insert(module).second) audit << "import " << module << "\n";
+            };
+            add_import(kRequestModule);
+            add_import(entry_module);
+            if (const Jv* extra = schema.find("import_support"); extra && extra->is_str())
+                add_import(extra->text);
+            add_import(kCheckModule);
+            for (const GenSource& s : sources) add_import(s.module);
+            for (const std::string& module : kTrustedAuditModules) add_import(module);
+            audit << "open Lean Elab Command\n"
+                  << "set_option maxRecDepth 100000\n"
+                  << "run_cmd AEAudit.aeAuditEntry `" << entry_theorem << " `" << request_name
+                  << " `" << entry_module << "\n"
+                  << "run_cmd do\n"
+                  << "  let axioms ← Lean.collectAxioms `" << entry_theorem << "\n"
+                  << "  for name in axioms do\n"
+                  << "    if (AEAudit.aeDeclOfNativeStub? name).isSome then\n"
+                  << "      let r ← liftTermElabM (AEAudit.aeCheckNativeProvenance name)\n"
+                  << "      logInfo m!\"NATIVE_PROVENANCE {name} {r}\"\n"
+                  << "  for name in axioms do\n"
+                  << "    let obj := Json.mkObj [(\"name\", Json.str name.toString),\n"
+                  << "                           (\"print\", Json.str (AEAudit.aeAxiomPrintForm name))]\n"
+                  << "    logInfo m!\"AE_AXIOM {Json.compress obj}\"\n"
+                  << "  logInfo m!\"AE_AXIOM_END {axioms.size}\"\n"
+                  << "run_cmd AEAudit.aeEmitAuditType `" << entry_theorem << "\n";
+            if (have_subchain) {
+                audit << "run_cmd do\n"
+                      << "  match (← getEnv).find? `" << subchain_theorem << " with\n"
+                      << "  | none => logInfo \"AE_SUBCHAIN absent\"\n"
+                      << "  | some _ =>\n"
+                      << "    let axs ← Lean.collectAxioms `" << subchain_theorem << "\n"
+                      << "    for a in axs do logInfo m!\"AE_SUBCHAIN_AXIOM {a}\"\n"
+                      << "    logInfo \"AE_SUBCHAIN present\"\n";
             }
-            ds << "]\n";
-            write_file(decl_scan, ds.str());
+            audit << "run_cmd do\n"
+                  << "  let env ← getEnv\n"
+                  << "  let modules := #[";
+            bool first_module = true;
+            for (const std::string& module : kTrustedAuditModules) {
+                if (!first_module) audit << ", ";
+                first_module = false;
+                audit << "`" << module;
+            }
+            for (const GenSource& s : sources) {
+                if (!first_module) audit << ", ";
+                first_module = false;
+                audit << "`" << s.module;
+            }
+            audit << "]\n"
+                  << "  let mut wanted := env.header.moduleNames.map (fun _ => false)\n"
+                  << "  for mod in modules do\n"
+                  << "    match env.getModuleIdx? mod with\n"
+                  << "    | none => pure ()\n"
+                  << "    | some idx => wanted := wanted.set! idx true\n"
+                  << "  for (name, idx) in env.const2ModIdx.toList do\n"
+                  << "    if wanted[idx]! then\n"
+                  << "      let moduleName := env.header.moduleNames[idx]!\n"
+                  << "      logInfo m!\"AE_DECL {moduleName} {name}\"\n";
+            write_file(check, audit.str());
             std::map<std::string, std::string> env;
             env["LEAN_PATH"] = import_path;
-            const int drc = run_command("'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
-                                        "/DeclScan.olean' '" + decl_scan + "' > '" + decl_log +
-                                        "' 2>&1", env, 600, decl_log);
-            decl_ok = drc == 0;
-            if (!decl_ok) blocked.push_back("the declaration-level namespace scan failed");
+            const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
+                                        "/AuditCheck.olean' '" + check + "' > '" + log + "' 2>&1";
+            rc = run_command(command, env, 600, log);
+            compiled = rc == 0;
+            decl_ok = compiled;
+            if (rc == -1) blocked.push_back("the Lean type-check timed out");
+            else if (!compiled)
+                blocked.push_back("the Lean type-check of the canonical target failed");
         }
-        // The declaration-level closed-namespace scan: any declaration a
-        // generated module introduced under a trusted namespace (and not a
-        // compiler auxiliary of a trusted declaration) is a violation.
-        if (decl_ok && fs::exists(decl_log)) {
-            for (const auto& item : parse_decl_lines(aeaudit::read_text(decl_log)))
+        const std::string combined_log_text = fs::exists(log) ? aeaudit::read_text(log) : "";
+        if (decl_ok) {
+            write_file(decl_log, combined_log_text);
+            const auto declarations = parse_decl_lines(combined_log_text);
+            for (const auto& item : declarations)
+                if (std::find(kTrustedAuditModules.begin(), kTrustedAuditModules.end(),
+                              item.first) != kTrustedAuditModules.end())
+                    for (const std::string& name : item.second) trusted_decls.insert(name);
+            // Any generated declaration under a trusted namespace is a violation,
+            // except the exact trusted declarations and their compiler auxiliaries.
+            for (const auto& item : declarations)
                 for (const std::string& d : item.second) {
                     if (!under_protected_decl_root(d)) continue;
                     if (trusted_decls.count(d)) continue;
@@ -2231,18 +2268,13 @@ int main(int argc, char** argv) {
                                       " introduces the trusted-namespace declaration " + d);
                 }
         }
-        if (blocked.empty()) {
-            std::map<std::string, std::string> env;
-            env["LEAN_PATH"] = import_path;
-            const std::string command = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
-                                        "/AuditCheck.olean' '" + check + "' > '" + log + "' 2>&1";
-            rc = run_command(command, env, 600, log);
-            compiled = rc == 0;
-            if (rc == -1) blocked.push_back("the Lean type-check timed out");
-            else if (!compiled)
-                blocked.push_back("the Lean type-check of the canonical target failed");
-        }
-        const std::string log_text = fs::exists(log) ? aeaudit::read_text(log) : "";
+        // Keep declaration enumeration out of the entry log's legacy error-text
+        // and structured-report parsers; it remains fully available in decl_log.
+        std::string log_text;
+        std::istringstream combined_lines(combined_log_text);
+        std::string combined_line;
+        while (std::getline(combined_lines, combined_line))
+            if (!combined_line.starts_with("AE_DECL ")) log_text += combined_line + "\n";
         const bool type_ok = compiled && log_text.find("AE_ENTRY_TYPE_OK") != std::string::npos;
         if (compiled && !type_ok)
             blocked.push_back("the delivered entry theorem does not have kernel type exactly " +
@@ -2256,16 +2288,12 @@ int main(int argc, char** argv) {
         if (compiled && have_subchain) {
             std::map<std::string, std::string> env;
             env["LEAN_PATH"] = import_path;
-            // Probe declaration existence and the theorem's independent axiom
-            // closure first (design §3.5): only a present theorem whose closure
-            // stays inside the frozen boundary proceeds to the type check.
+            // The declaration-existence/axiom probe already ran in AuditCheck.
+            // Preserve its separate diagnostic log without another Lean startup.
             const std::string probe_log = o.out + "/lean-subchain-probe.log";
-            const std::string probe_cmd = "'" + o.lean + "' -R '" + o.out + "' -o '" + o.out +
-                                          "/SubchainProbe.olean' '" + subprobe + "' > '" +
-                                          probe_log + "' 2>&1";
-            const int probe_rc = run_command(probe_cmd, env, 600, probe_log);
-            const std::string probe_text = fs::exists(probe_log) ? aeaudit::read_text(probe_log)
-                                                                 : std::string();
+            write_file(probe_log, combined_log_text);
+            const int probe_rc = rc;
+            const std::string& probe_text = combined_log_text;
             bool boundary_ok = true;
             for (const std::string& ax : parse_axiom_names(probe_text)) {
                 if (ax == kFrozenForbidden) { boundary_ok = false; break; }
