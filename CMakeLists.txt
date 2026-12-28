@@ -19,6 +19,10 @@ if(AFFINITY_ENGINE_BUILD_TESTS)
     enable_testing()
 endif()
 
+# M5 deps phase2: vendored, version-locked dependencies (static + PIC).  Built
+# before the C++ library so its imported targets (M5Deps::*) are defined.
+add_subdirectory(deps)
+
 add_subdirectory(cpp)
 
 if(AFFINITY_ENGINE_BUILD_FUZZ)

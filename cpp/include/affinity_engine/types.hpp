@@ -5,6 +5,8 @@
 // standard-library containers: no third-party type (GMP, Eigen, HiGHS, CaDiCaL,
 // zstd, OpenSSL) leaks through it (M5 P1.3/P1.4).  Everything lives in the
 // project root namespace affinity_engine.
+#include "affinity_engine/export.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -29,9 +31,9 @@ enum class CertMode { None, Lrat };
 // matching log text (M5 P1.4).
 enum class Stage { Request, Search, Emit, Tool, Timeout, Cancelled };
 
-[[nodiscard]] const char* to_string(Stage stage) noexcept;
-[[nodiscard]] const char* to_string(Model model) noexcept;
-[[nodiscard]] const char* to_string(CertMode mode) noexcept;
+[[nodiscard]] AE_API const char* to_string(Stage stage) noexcept;
+[[nodiscard]] AE_API const char* to_string(Model model) noexcept;
+[[nodiscard]] AE_API const char* to_string(CertMode mode) noexcept;
 
 // Structured error: stage, human reason, related files and free-form diagnostic.
 struct Error {

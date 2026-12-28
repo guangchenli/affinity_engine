@@ -1,0 +1,11 @@
+{
+  "name": "highs",
+  "version": "1.12.0",
+  "artifacts": ["libhighs.a"],
+  "tarball": "highs-1.12.0.tar.gz",
+  "url": "https://github.com/ERGO-Code/HiGHS/archive/refs/tags/v1.12.0.tar.gz",
+  "tag": "v1.12.0",
+  "sha256": "cd0daddaca57e66b55524588d715dc62dcee06b5ab9ad186412dc23bc71ae342",
+  "license": "MIT",
+  "build": "CMake: BUILD_SHARED_LIBS=OFF BUILD_CXX_EXE=OFF BUILD_TESTING=OFF BUILD_EXAMPLES=OFF ZLIB=OFF FAST_BUILD=ON HIGHS_NO_DEFAULT_THREADS=ON CMAKE_POSITION_INDEPENDENT_CODE=ON"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "gmp",
+  "version": "6.3.0",
+  "artifacts": ["libgmp.a", "libgmpxx.a"],
+  "tarball": "gmp-6.3.0.tar.xz",
+  "url": "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz",
+  "mirror": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+  "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+  "license": "LGPLv3+ / GPLv2+",
+  "abi": "libgmp.so.10.5.0 (64-bit limbs) required by the host; 6.3.0 is the matching source release",
+  "build": "autotools: ./configure --enable-static --disable-shared --with-pic --enable-cxx; CFLAGS='-O2 -std=gnu17' (GCC 15 defaults to C23, which breaks the 6.3.0 configure reliability probe)"
+}

@@ -3,9 +3,9 @@
 //
 // Ports ``search/run_carry_discovery.py``, ``search/fit_sparse_carry_ranked.py``
 // and ``search/find_bracket.py`` onto the P1.1 numerical layer: Eigen for the
-// dense/sparse views, LAPACKE DGELSD (OpenBLAS) for the OMP least-squares step
-// and HiGHS for the continuous LP and the MIP fits.  The Python front end may be
-// replaced by these routines behind the frozen ``candidate-roster.json``.
+// dense/sparse views and the OMP least-squares step (its SVD solve) and HiGHS
+// for the continuous LP and the MIP fits.  The Python front end may be replaced
+// by these routines behind the frozen ``candidate-roster.json``.
 //
 // The Python reference budgets the fits with wall-clock ``time_limit``.  A
 // candidate set that depends on host cores or the clock is exactly the P3 root

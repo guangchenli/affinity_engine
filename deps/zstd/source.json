@@ -1,0 +1,11 @@
+{
+  "name": "zstd",
+  "version": "1.5.7",
+  "artifacts": ["libzstd.a"],
+  "tarball": "zstd-1.5.7.tar.gz",
+  "url": "https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz",
+  "tag": "v1.5.7",
+  "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
+  "license": "BSD-3-Clause",
+  "build": "make -C lib libzstd.a CFLAGS='-O2 -fPIC' (single-threaded static lib)"
+}

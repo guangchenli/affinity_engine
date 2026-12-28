@@ -9,13 +9,14 @@
 //
 // The names freeze only after the first consumer passes.  No operation is
 // called audit: the Lean auditor is out of library and owns the audited flag.
+#include "affinity_engine/export.hpp"
 #include "affinity_engine/types.hpp"
 
 #include <memory>
 
 namespace affinity_engine {
 
-class Engine {
+class AE_API Engine {
 public:
     Engine();
     ~Engine();
