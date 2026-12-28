@@ -10,8 +10,10 @@ target_link_libraries(affinity-frontier-golden PRIVATE affinity_engine)
 add_executable(affinity-workspace-test workspace_test.cpp)
 target_link_libraries(affinity-workspace-test PRIVATE affinity_engine)
 
+# M5 deps phase4: this test uses only the public API, so it links the
+# self-contained shared library (validated by ctest).
 add_executable(affinity-engine-contract-test engine_contract_test.cpp)
-target_link_libraries(affinity-engine-contract-test PRIVATE affinity_engine)
+target_link_libraries(affinity-engine-contract-test PRIVATE affinity_engine_shared)
 
 add_executable(affinity-g3-consumer-test g3_consumer_test.cpp)
 target_link_libraries(affinity-g3-consumer-test PRIVATE affinity_engine)
