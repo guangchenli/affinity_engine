@@ -52,8 +52,10 @@ bool compress_to_zst(const std::filesystem::path& src, const std::filesystem::pa
     std::vector<char> inbuf(kChunk), outbuf(kChunk);
     ZSTD_inBuffer input{inbuf.data(), 0, 0};
     bool eof = false;
-    std::size_t remaining = 1;
-    while (remaining != 0) {
+    // Terminate on a finalized frame (``eof`` + nothing left to flush), not on
+    // ``remaining == 0``: with ``ZSTD_e_continue`` that only means the current
+    // input chunk was consumed and must not stop the outer read loop.
+    while (true) {
         if (run::poll(control) != 0) return false;
         if (!eof && input.pos == input.size) {
             const std::size_t read = std::fread(inbuf.data(), 1, inbuf.size(), in.get());
@@ -61,8 +63,8 @@ bool compress_to_zst(const std::filesystem::path& src, const std::filesystem::pa
             if (read == 0 || std::feof(in.get())) eof = true;
         }
         ZSTD_outBuffer output{outbuf.data(), outbuf.size(), 0};
-        remaining = ZSTD_compressStream2(cctx.get(), &output, &input,
-                                         eof ? ZSTD_e_end : ZSTD_e_continue);
+        const std::size_t remaining = ZSTD_compressStream2(cctx.get(), &output, &input,
+                                                           eof ? ZSTD_e_end : ZSTD_e_continue);
         if (ZSTD_isError(remaining)) return false;
         if (output.pos && std::fwrite(outbuf.data(), 1, output.pos, out.get()) != output.pos)
             return false;
