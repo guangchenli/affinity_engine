@@ -20,7 +20,13 @@ set(M5_DEPS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(M5_DEPS_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/prefix")
 # Visible to cpp/, which ships the static archives inside the SDK.
 set(M5_DEPS_PREFIX "${M5_DEPS_PREFIX}" PARENT_SCOPE)
-file(MAKE_DIRECTORY "${M5_DEPS_PREFIX}/include" "${M5_DEPS_PREFIX}/lib")
+# The imported targets below declare these directories as INTERFACE include dirs
+# (M5Deps::highs also needs the highs/ internal path and M5Deps::cadical the
+# cadical/ path).  CMake's generate step rejects INTERFACE_INCLUDE_DIRECTORIES
+# that do not exist yet, so create them here at configure time before the
+# ExternalProject install steps populate them on the first build.
+file(MAKE_DIRECTORY "${M5_DEPS_PREFIX}/include" "${M5_DEPS_PREFIX}/lib"
+     "${M5_DEPS_PREFIX}/include/highs" "${M5_DEPS_PREFIX}/include/cadical")
 
 # ---------------------------------------------------------------------------
 # Eigen 3.4.0 (header-only): extract at configure time and expose an interface
