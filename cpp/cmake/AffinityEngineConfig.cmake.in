@@ -38,6 +38,18 @@ if(NOT TARGET M5Deps::highs)
         IMPORTED_LOCATION "${_ae_deps_dir}/libhighs.a")
 endif()
 
+if(NOT TARGET M5Deps::cadical)
+    add_library(M5Deps::cadical STATIC IMPORTED)
+    set_target_properties(M5Deps::cadical PROPERTIES
+        IMPORTED_LOCATION "${_ae_deps_dir}/libcadical.a")
+endif()
+
+if(NOT TARGET M5Deps::zstd)
+    add_library(M5Deps::zstd STATIC IMPORTED)
+    set_target_properties(M5Deps::zstd PROPERTIES
+        IMPORTED_LOCATION "${_ae_deps_dir}/libzstd.a")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/AffinityEngineTargets.cmake")
 
 check_required_components(AffinityEngine)

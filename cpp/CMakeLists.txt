@@ -25,7 +25,8 @@ add_library(affinity_engine STATIC
     src/run_word.cpp
     src/sha256.cpp
     src/spec.cpp
-    src/workspace.cpp)
+    src/workspace.cpp
+    src/zstd_io.cpp)
 add_library(AffinityEngine::affinity_engine ALIAS affinity_engine)
 
 set_target_properties(affinity_engine PROPERTIES
@@ -40,13 +41,15 @@ target_include_directories(affinity_engine PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 find_package(Threads REQUIRED)
-# M5 deps phase2: vendor the numeric + integer dependencies instead of using
-# system GMP/Eigen/HiGHS or a numeric sysroot.  Eigen (header-only SVD least
-# squares), GMP/GMPXX (integer trace solver) and HiGHS (LP/MIP) are static, PIC
-# libraries built from the pinned deps/ tarballs (see deps/CMakeLists.txt).  No
-# public header exposes any of them (M5 P1.3), so they stay link-only.
+# M5 deps phase2/phase3: vendor the numeric, integer, SAT and compression
+# dependencies instead of using system GMP/Eigen/HiGHS, the `cadical`/`zstd`
+# CLIs or a numeric sysroot.  Eigen (header-only SVD), GMP/GMPXX (integer trace
+# solver) and HiGHS (LP/MIP) are static + PIC from deps/; CaDiCaL 2.1.3 is
+# linked in-process (no exec) and zstd 1.5.7 is linked as libzstd.  No public
+# header exposes any of them (M5 P1.3), so they stay link-only.
 target_link_libraries(affinity_engine PUBLIC
     M5Deps::eigen M5Deps::gmpxx M5Deps::gmp M5Deps::highs Threads::Threads)
+target_link_libraries(affinity_engine PRIVATE M5Deps::cadical M5Deps::zstd)
 add_dependencies(affinity_engine m5_vendored_deps)
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
@@ -116,6 +119,8 @@ install(FILES
     "${M5_DEPS_PREFIX}/lib/libgmp.a"
     "${M5_DEPS_PREFIX}/lib/libgmpxx.a"
     "${M5_DEPS_PREFIX}/lib/libhighs.a"
+    "${M5_DEPS_PREFIX}/lib/libcadical.a"
+    "${M5_DEPS_PREFIX}/lib/libzstd.a"
     DESTINATION ${M5_DEPS_SHIP_DIR} COMPONENT sdk)
 
 # The thin CLI is part of the SDK; generation needs no Python, Lean or solver.

@@ -32,6 +32,10 @@
 //            --out AUDIT_DIR [--lean LEAN] [--lean-path DIR]...
 #include "support.hpp"
 
+#if AE_AUDIT_INPROC_CADICAL
+#include "m5deps/cadical_solver.hpp"  // header-only; adds no affinity_engine symbol
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -1454,13 +1458,22 @@ void check_raw_semantics(const std::string& raw_bytes, const Jv& spec,
     const std::string cnf_path = scratch_dir + "/raw-semantics-miter.cnf";
     const std::string log_path = scratch_dir + "/raw-semantics-sat.log";
     write_file(cnf_path, miter_dimacs(g, builder, diff));
-    const std::string program = cadical_program();
     // A fixed seed keeps the complete equivalence check deterministic.  Seed 10
     // substantially reduces the hard multiplier miter's search time; the verdict
     // rule is unchanged: only a refuted miter (CaDiCaL rc 20) establishes equality.
+#if AE_AUDIT_INPROC_CADICAL
+    // M5 deps phase3: in-process CaDiCaL (was `cadical -q --seed=10 <cnf>`).
+    const m5deps::CadicalOutcome outcome = m5deps::run_cadical_inproc(
+        cnf_path, {}, /*conflicts=*/0, /*lrat=*/false, /*no_binary=*/false,
+        /*quiet=*/true, /*seed=*/10, kMiterSeconds, /*proof_cap_bytes=*/-1, {});
+    const int rc = outcome.status;
+    const std::string program = "cadical";
+#else
+    const std::string program = cadical_program();
     const std::string command = "'" + program + "' -q --seed=10 '" + cnf_path + "'";
     const std::map<std::string, std::string> env;
     const int rc = run_command(command, env, kMiterSeconds, log_path);
+#endif
     if (rc == 20) return;  // UNSAT: the miter is unsatisfiable -> equivalent
     if (rc == 10) {
         out.push_back("the trusted raw AIG output[" + std::to_string(output_index) +

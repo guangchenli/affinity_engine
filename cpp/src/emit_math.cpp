@@ -6,6 +6,7 @@
 
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/sha256.hpp"
+#include "m5deps/cadical_solver.hpp"
 
 #include <algorithm>
 #include <array>
@@ -242,11 +243,17 @@ void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, cons
             ple.push_back("⟨" + joinstr(q, ", ") + "⟩");
         }
         const std::string pairs_lean = "[" + joinstr(ple, ", ") + "]";
-        const std::string cmd = solver + " --lrat --no-binary '" + (f / "mismatch.cnf").string() +
-                                "' '" + (f / "proof.lrat").string() + "' > '" +
-                                (f / "solve.log").string() + "' 2>&1";
-        const int rc = std::system(cmd.c_str());
-        const int code = rc == -1 ? -1 : (WIFEXITED(rc) ? WEXITSTATUS(rc) : -1);
+        // M5 deps phase3: in-process CaDiCaL (was `cadical --lrat --no-binary
+        // <cnf> <proof> > solve.log`); reproduce the redirect and result lines.
+        (void)solver;
+        const fs::path cnf_path = f / "mismatch.cnf";
+        const fs::path proof = f / "proof.lrat";
+        m5deps::StdoutRedirect redirect(f / "solve.log");
+        const m5deps::CadicalOutcome outcome = m5deps::run_cadical_inproc(
+            cnf_path, proof, /*conflicts=*/0, /*lrat=*/true, /*no_binary=*/true,
+            /*quiet=*/false, /*seed=*/-1, /*seconds=*/0.0, /*proof_cap_bytes=*/-1,
+            /*cancel=*/{}, /*print_result=*/true);
+        const int code = outcome.status;
         if (code != 20)
             throw std::runtime_error("row " + std::to_string(ri) + " solver status " +
                                      std::to_string(code));

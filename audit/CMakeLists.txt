@@ -19,6 +19,31 @@ target_include_directories(ae-audit PRIVATE src)
 target_compile_features(ae-audit PRIVATE cxx_std_20)
 set_target_properties(ae-audit PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# M5 deps phase3: link the vendored CaDiCaL in-process for the raw<->spec miter
+# (no exec).  The shared helper is header-only, so ae-audit still links no
+# affinity_engine symbol (tests/test_g3_coexist.py).
+if(TARGET M5Deps::cadical)
+    target_include_directories(ae-audit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+    target_link_libraries(ae-audit PRIVATE M5Deps::cadical)
+    target_compile_definitions(ae-audit PRIVATE AE_AUDIT_INPROC_CADICAL=1)
+else()
+    # Standalone audit build: locate the vendored prefix built by the main tree.
+    set(AE_M5_DEPS_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/../build/deps/prefix" CACHE PATH
+        "Vendored M5 deps prefix holding libcadical.a")
+    if(EXISTS "${AE_M5_DEPS_PREFIX}/lib/libcadical.a")
+        add_library(AE_AUDIT::cadical STATIC IMPORTED)
+        set_target_properties(AE_AUDIT::cadical PROPERTIES
+            IMPORTED_LOCATION "${AE_M5_DEPS_PREFIX}/lib/libcadical.a"
+            INTERFACE_INCLUDE_DIRECTORIES "${AE_M5_DEPS_PREFIX}/include/cadical")
+        target_include_directories(ae-audit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+        target_link_libraries(ae-audit PRIVATE AE_AUDIT::cadical)
+        target_compile_definitions(ae-audit PRIVATE AE_AUDIT_INPROC_CADICAL=1)
+    else()
+        message(WARNING "M5 deps: vendored CaDiCaL not found at ${AE_M5_DEPS_PREFIX}; "
+                        "ae-audit keeps the external 'cadical' miter")
+    endif()
+endif()
+
 if(AFFINITY_ENGINE_AUDIT_INSTALL)
     include(GNUInstallDirs)
     install(TARGETS ae-audit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT audit)

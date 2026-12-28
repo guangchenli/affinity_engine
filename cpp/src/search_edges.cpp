@@ -4,6 +4,8 @@
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/run.hpp"
 #include "affinity_engine/detail/sha256.hpp"
+#include "affinity_engine/detail/zstd_io.hpp"
+#include "m5deps/cadical_solver.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -19,10 +21,6 @@
 
 namespace affinity_engine::detail::search {
 namespace {
-
-bool proof_limit_exceeded(int returncode) {
-    return returncode == -SIGXFSZ || returncode == 128 + SIGXFSZ;
-}
 
 struct RupScreenOutcome {
     bool accepted{false};
@@ -156,15 +154,12 @@ int run_argv_with_timeout(const std::vector<std::string>& argv, std::optional<do
     return -2;
 }
 
-// ``zstd -q --rm`` without a shell, so a proof path with spaces is removed intact.
+// In-process equivalent of ``zstd -q --rm`` (M5 deps phase3): compress the LRAT
+// proof into ``proof.lrat.zst`` with the pinned libzstd and drop the plain file.
 void remove_compressed(const std::filesystem::path& proof, const run::RunControl* control) {
     if (!std::filesystem::exists(proof)) return;
-    const std::filesystem::path log = proof.parent_path() / "zstd.log";
-    try {
-        run_argv_with_timeout({"zstd", "-q", "--rm", proof.string()}, 60, log, {}, control);
-    } catch (const std::exception&) {
-        std::filesystem::remove(proof);
-    }
+    const std::filesystem::path zst = proof.string() + ".zst";
+    if (!compress_to_zst(proof, zst, control)) std::filesystem::remove(proof);
 }
 
 Json pair_list(const std::vector<std::pair<long long, Int>>& items) {
@@ -206,22 +201,40 @@ std::string run_solver(const SolverConfig& cfg, const std::filesystem::path& fol
     // The independent RunControl still enforces wall_seconds/cancellation.
     std::optional<double> wall;
     if (seconds) wall = nconf > 0 ? std::max(*seconds, cfg.hang_seconds) : *seconds;
+    // M5 deps phase3: drive CaDiCaL in-process (no exec).  The option/limit/
+    // trace order matches the CLI, the redirect reproduces `> solver.log`, and
+    // the terminator reproduces the CLI's wall-clock kill and `ulimit -f`
+    // proof-size guard (retried at retry_mib).
+    const auto cancel = [&]() { return run::poll(cfg.control) != 0; };
     int limit = mib;
     while (true) {
-        std::vector<std::string> argv{"bash", "-c", "ulimit -f \"$1\"; shift; exec \"$@\"",
-                                      "bounded-solver", std::to_string(limit * 1024),
-                                      cfg.solver_path};
-        if (nconf > 0) { argv.push_back("-c"); argv.push_back(std::to_string(nconf)); }
-        if (!cfg.no_cert) { argv.push_back("--lrat"); argv.push_back("--no-binary"); }
-        argv.push_back(cnf.string());
-        if (!cfg.no_cert) argv.push_back(proof.string());
-        int rc;
-        try { rc = run_argv_with_timeout(argv, wall, folder / "solver.log", {}, cfg.control); }
-        catch (const std::exception&) { rc = -2; }
-        if (rc == -1) { std::filesystem::remove(proof); return "timeout"; }
-        if (rc == 10) { std::filesystem::remove(proof); return "counterexample_to_local_abstraction"; }
-        if (rc == 20) break;
-        if (!cfg.no_cert && limit < cfg.retry_mib && rc != -1 && proof_limit_exceeded(rc)) {
+        const long long cap_bytes = static_cast<long long>(limit) * 1024 * 1024;
+        m5deps::StdoutRedirect redirect(folder / "solver.log");
+        m5deps::CadicalOutcome outcome;
+        try {
+            outcome = m5deps::run_cadical_inproc(
+                cnf, cfg.no_cert ? std::filesystem::path{} : proof, nconf,
+                /*lrat=*/!cfg.no_cert, /*no_binary=*/true, /*quiet=*/false,
+                /*seed=*/-1, wall.value_or(0.0), cfg.no_cert ? -1 : cap_bytes,
+                cancel, /*print_result=*/true);
+        } catch (const std::exception&) {
+            std::filesystem::remove(proof);
+            return "solver_no_verdict";
+        }
+        if (outcome.open_failed || !outcome.error.empty()) {
+            std::filesystem::remove(proof);
+            return "solver_no_verdict";
+        }
+        if (outcome.cancelled || outcome.time_exceeded) {
+            std::filesystem::remove(proof);
+            return "timeout";
+        }
+        if (outcome.status == 10) {
+            std::filesystem::remove(proof);
+            return "counterexample_to_local_abstraction";
+        }
+        if (outcome.status == 20) break;
+        if (!cfg.no_cert && limit < cfg.retry_mib && outcome.size_exceeded) {
             std::filesystem::remove(proof);
             limit = static_cast<int>(cfg.retry_mib);
             continue;

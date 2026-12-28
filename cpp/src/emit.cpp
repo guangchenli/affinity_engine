@@ -3,6 +3,7 @@
 
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/run.hpp"
+#include "affinity_engine/detail/zstd_io.hpp"
 
 #include <algorithm>
 #include <array>
@@ -511,8 +512,9 @@ namespace {
 void ensure_lrat(const fs::path& folder) {
     fs::path l = folder / "proof.lrat";
     if (fs::exists(l)) return;
-    std::string cmd = "zstd -dc '" + (folder / "proof.lrat.zst").string() + "' > '" + l.string() + "'";
-    if (std::system(cmd.c_str()) != 0) throw std::runtime_error("zstd failed for " + folder.string());
+    // M5 deps phase3: in-process libzstd (was `zstd -dc <proof.lrat.zst> > <proof.lrat>`).
+    if (!decompress_zst(folder / "proof.lrat.zst", l))
+        throw std::runtime_error("zstd failed for " + folder.string());
 }
 
 std::string aig_hex_bytes(const fs::path& hex_path) {
