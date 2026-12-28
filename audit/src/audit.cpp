@@ -1561,8 +1561,22 @@ std::string operand_body(const Jv& spec, const char* name) {
 std::string build_request_module(const RawAig& g, const Jv& spec,
                                  const std::string& request_name) {
     const std::string def = request_name.substr(std::string("AEAudit.Request.").size());
+    // The graph is emitted as a flat ``#[...]`` literal, which Lean elaborates
+    // as a right-nested term: the recursion depth grows with the literal's
+    // size, so a circuit of a few thousand gates already exceeds the default
+    // ``maxRecDepth`` (~1000).  ``AEAudit/Request`` is compiled on its own
+    // (``compile_support_module``) and cannot inherit the option set on the
+    // ``AuditCheck`` wrapper, so it must carry its own limit here.  The bound is
+    // scaled to the literal size with a wide margin (the observed elaboration
+    // depth is well under 10 atoms per element) and the heartbeat cap is lifted
+    // so a large literal is never cut off mid-elaboration.
+    const std::size_t atoms = g.ands.size() + g.outputs.size() +
+                              static_cast<std::size_t>(g.inputs < 0 ? 0 : g.inputs);
+    const std::size_t rec_depth = 100000 + atoms * 64;
     std::ostringstream o;
     o << "import AEAudit.Semantics\n\n"
+      << "set_option maxRecDepth " << rec_depth << "\n"
+      << "set_option maxHeartbeats 0\n\n"
       << "namespace AEAudit.Request\n\n"
       << "def " << def << " : AEAudit.Request :=\n"
       << "  { graph := (" << aig_literal(g) << " : PacSat.Aig),\n"
