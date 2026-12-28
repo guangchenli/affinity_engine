@@ -46,12 +46,11 @@ find_package(Threads REQUIRED)
 find_package(Eigen3 REQUIRED)
 target_link_libraries(affinity_engine PUBLIC Eigen3::Eigen gmpxx gmp Threads::Threads)
 
-# M5 G numeric layer: Eigen / LAPACKE(DGELSD) / OpenBLAS / HiGHS.  The numerics
-# are exported as relocatable imported targets and ship inside the SDK (M5 line
-# J); Eigen is a build-time include only, because no public header exposes it
-# (M5 P1.3).
+# M5 G numeric layer: Eigen (SVD least squares) / HiGHS.  HiGHS is exported as a
+# relocatable imported target and ships inside the SDK (M5 line J); Eigen is a
+# build-time include only, because no public header exposes it (M5 P1.3).
 set(AFFINITY_ENGINE_NUMERIC_SYSROOT "" CACHE PATH
-    "Sysroot holding HiGHS/LAPACKE/OpenBLAS for the candidate-discovery port")
+    "Sysroot holding HiGHS for the candidate-discovery port")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AffinityEngineNumerics.cmake")
 target_include_directories(affinity_engine PRIVATE ${EIGEN3_INCLUDE_DIRS} ${M5_NUMERIC_INCLUDE_DIRS})
 target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
@@ -64,7 +63,7 @@ target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
 # relocatable ``$ORIGIN`` install rpath instead (see AFFINITY_ENGINE_BUILD_TOOLS).
 if(UNIX)
     target_link_options(affinity_engine INTERFACE
-        "$<INSTALL_INTERFACE:-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_openblas>>")
+        "$<INSTALL_INTERFACE:-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_highs>>")
 endif()
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
@@ -128,14 +127,10 @@ install(TARGETS affinity_engine
 # M5 line J: the pinned numerics ship inside the SDK (relocatable) under their
 # sonames, so the installed AffinityEngine link interface needs no absolute
 # paths and the consumer needs no separate numeric sysroot.  The companion
-# AffinityEngineConfig.cmake redefines the imported targets relative to the
+# AffinityEngineConfig.cmake redefines the imported target relative to the
 # package prefix.
 install(FILES "${M5_HIGHS_REALPATH}"
     DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_HIGHS_SONAME}" COMPONENT sdk)
-install(FILES "${M5_OPENBLAS_REALPATH}"
-    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_OPENBLAS_SONAME}" COMPONENT sdk)
-install(FILES "${M5_LAPACKE_REALPATH}"
-    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_LAPACKE_SONAME}" COMPONENT sdk)
 
 # The thin CLI is part of the SDK; generation needs no Python, Lean or solver.
 if(AFFINITY_ENGINE_BUILD_TOOLS)

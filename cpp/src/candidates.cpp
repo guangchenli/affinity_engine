@@ -9,10 +9,10 @@
 #include "affinity_engine/detail/search.hpp"
 #include "affinity_engine/detail/sha256.hpp"
 
-// M5 P1.1 numerical layer: Eigen (dense + sparse), LAPACKE DGELSD via OpenBLAS,
-// and the HiGHS continuous LP / MIP.  HiGHS is driven through its stable C
-// interface from this C++ adapter so no arbitrary-precision or solver type ever
-// reaches a public header (M5 P1.3).
+// M5 P1.1 numerical layer: Eigen (dense + sparse) for the least-squares fits and
+// the HiGHS continuous LP / MIP.  HiGHS is driven through its stable C interface
+// from this C++ adapter so no arbitrary-precision or solver type ever reaches a
+// public header (M5 P1.3).
 #include <highs/interfaces/highs_c_api.h>
 
 #include <Eigen/Dense>
@@ -26,7 +26,6 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
-#include <lapacke.h>
 #include <limits>
 #include <map>
 #include <memory>
@@ -402,30 +401,21 @@ SolveOutcome solve_highs(const HighsRequest& req, const run::RunControl* control
 }
 
 // -------------------------------------------------------------------------------
-// LAPACKE DGELSD least squares (NumPy ``linalg.lstsq(rcond=None)``).
+// SVD least squares (NumPy ``linalg.lstsq(rcond=None)``).
+//
+// The reference DGELSD call truncates the effective rank at
+// ``rcond * sigma_max`` with ``rcond = max(m, n) * eps``, i.e. singular values
+// below ``sigma_max * max(m, n) * eps`` are treated as zero and the
+// minimum-norm least-squares solution is returned.  Eigen's ``setThreshold``
+// takes that *ratio* (``rank()`` multiplies it by ``s[0]`` internally), so the
+// absolute cut-off reproduced here is exactly ``sigma_max * max(m, n) * eps``.
 // -------------------------------------------------------------------------------
-Eigen::VectorXd dgelsd(const Eigen::MatrixXd& A, const Eigen::VectorXd& b) {
+Eigen::VectorXd svd_least_squares(const Eigen::MatrixXd& A, const Eigen::VectorXd& b) {
     const Eigen::Index m = A.rows();
     const Eigen::Index n = A.cols();
-    // LAPACKE is column-major; copy A (m x n) into a dense column-major buffer.
-    std::vector<double> a_col(static_cast<std::size_t>(m) * static_cast<std::size_t>(n));
-    for (Eigen::Index c = 0; c < n; ++c)
-        for (Eigen::Index r = 0; r < m; ++r)
-            a_col[static_cast<std::size_t>(c) * static_cast<std::size_t>(m) + static_cast<std::size_t>(r)] =
-                A(r, c);
-    const Eigen::Index nrhs = 1;
-    std::vector<double> rhs(static_cast<std::size_t>(std::max(m, n)) * static_cast<std::size_t>(nrhs), 0.0);
-    for (Eigen::Index r = 0; r < m; ++r) rhs[static_cast<std::size_t>(r)] = b[r];
-    std::vector<double> sv(static_cast<std::size_t>(std::min(m, n)), 0.0);
-    // NumPy with rcond=None: cutoff = max(m, n) * eps.
-    const double rcond = static_cast<double>(std::max(m, n)) * 2.2204460492503131e-16;
-    lapack_int rank = 0;
-    LAPACKE_dgelsd(LAPACK_COL_MAJOR, static_cast<lapack_int>(m), static_cast<lapack_int>(n),
-                   static_cast<lapack_int>(nrhs), a_col.data(), static_cast<lapack_int>(m), rhs.data(),
-                   static_cast<lapack_int>(std::max(m, n)), sv.data(), rcond, &rank);
-    Eigen::VectorXd x(n);
-    for (Eigen::Index c = 0; c < n; ++c) x[c] = rhs[static_cast<std::size_t>(c)];
-    return x;
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    svd.setThreshold(static_cast<double>(std::max(m, n)) * std::numeric_limits<double>::epsilon());
+    return svd.solve(b);
 }
 
 // -------------------------------------------------------------------------------
@@ -974,7 +964,7 @@ FitRun fit_sparse_carry_ranked(const std::filesystem::path& original,
                 choose.push_back(j);
                 Eigen::MatrixXd U(T.rows(), static_cast<Eigen::Index>(choose.size()));
                 for (std::size_t c = 0; c < choose.size(); ++c) U.col(static_cast<Eigen::Index>(c)) = T.col(choose[c]);
-                Eigen::VectorXd beta = dgelsd(U, obs);
+                Eigen::VectorXd beta = svd_least_squares(U, obs);
                 rem = obs - U * beta;
                 std::vector<long long> coeff = rint_vec(beta);
                 Eigen::VectorXd xmean(static_cast<Eigen::Index>(choose.size()));
