@@ -2,25 +2,40 @@
 
 include(CMakeFindDependencyMacro)
 
-# Every package whose imported target the exported AffinityEngine link interface
-# references must be found here, or find_package(AffinityEngine) fails in the
-# consumer at generate time (M5 line H exported Eigen3::Eigen as PUBLIC; M5 line
-# J declares it).  Threads::Threads and the Eigen3 headers are provided by the
-# system/find_package; gmp/gmpxx are bare system libraries.
+# Only Threads is provided by the system; the integer/numeric dependencies
+# (GMP/GMPXX, Eigen, HiGHS) ship inside the SDK as vendored static archives
+# (M5 deps phase2), so no numeric sysroot or system copy is required.
 find_dependency(Threads)
-find_dependency(Eigen3)
 
-# The candidate-discovery numeric library (HiGHS) ships inside the SDK under its
-# soname; redefine the imported target the exported interface references
-# relative to the package prefix so the package is relocatable (no absolute
-# paths leak into AffinityEngineTargets.cmake).
-set(_ae_numerics_dir "@PACKAGE_CMAKE_INSTALL_LIBDIR@/affinity_engine/numerics")
+# Redefine the vendored imported targets the exported AffinityEngine link
+# interface references, relative to the package prefix, so the package stays
+# relocatable (no absolute build-tree paths leak into AffinityEngineTargets.cmake
+# and no numeric sysroot is needed).
+set(_ae_deps_dir "@PACKAGE_CMAKE_INSTALL_LIBDIR@/affinity_engine/deps")
 
-if(NOT TARGET AffinityEngine::m5_highs)
-    add_library(AffinityEngine::m5_highs SHARED IMPORTED)
-    set_target_properties(AffinityEngine::m5_highs PROPERTIES
-        IMPORTED_LOCATION "${_ae_numerics_dir}/libhighs.so.1"
-        IMPORTED_SONAME "libhighs.so.1")
+if(NOT TARGET M5Deps::eigen)
+    # Header-only; no public header exposes Eigen, so consumers need no include
+    # path and nothing is linked.
+    add_library(M5Deps::eigen INTERFACE IMPORTED)
+endif()
+
+if(NOT TARGET M5Deps::gmp)
+    add_library(M5Deps::gmp STATIC IMPORTED)
+    set_target_properties(M5Deps::gmp PROPERTIES
+        IMPORTED_LOCATION "${_ae_deps_dir}/libgmp.a")
+endif()
+
+if(NOT TARGET M5Deps::gmpxx)
+    add_library(M5Deps::gmpxx STATIC IMPORTED)
+    set_target_properties(M5Deps::gmpxx PROPERTIES
+        IMPORTED_LOCATION "${_ae_deps_dir}/libgmpxx.a"
+        INTERFACE_LINK_LIBRARIES "M5Deps::gmp")
+endif()
+
+if(NOT TARGET M5Deps::highs)
+    add_library(M5Deps::highs STATIC IMPORTED)
+    set_target_properties(M5Deps::highs PROPERTIES
+        IMPORTED_LOCATION "${_ae_deps_dir}/libhighs.a")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/AffinityEngineTargets.cmake")

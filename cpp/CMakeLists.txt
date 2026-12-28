@@ -40,31 +40,14 @@ target_include_directories(affinity_engine PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 find_package(Threads REQUIRED)
-# Eigen is the header-only linear-algebra backend for the carry-group fit
-# (M5 P1.1); the integer trace solver stays in GMP/GMPXX.  Both are declared
-# link dependencies of the exported target (M5 P1.2).
-find_package(Eigen3 REQUIRED)
-target_link_libraries(affinity_engine PUBLIC Eigen3::Eigen gmpxx gmp Threads::Threads)
-
-# M5 G numeric layer: Eigen (SVD least squares) / HiGHS.  HiGHS is exported as a
-# relocatable imported target and ships inside the SDK (M5 line J); Eigen is a
-# build-time include only, because no public header exposes it (M5 P1.3).
-set(AFFINITY_ENGINE_NUMERIC_SYSROOT "" CACHE PATH
-    "Sysroot holding HiGHS for the candidate-discovery port")
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/AffinityEngineNumerics.cmake")
-target_include_directories(affinity_engine PRIVATE ${EIGEN3_INCLUDE_DIRS} ${M5_NUMERIC_INCLUDE_DIRS})
-target_link_libraries(affinity_engine PUBLIC ${M5_NUMERIC_LIBRARIES})
-# The runtime rpath for the shipped numerics is expressed as a generator
-# expression over the imported target, so the exported interface stays
-# relocatable (for an installed consumer it resolves to the SDK's shipped
-# numerics directory).  It is scoped to the *install* interface only: the SDK's
-# own tools link this target while they are built (not installed), so they must
-# not bake the build-tree sysroot path into their RUNPATH.  Each SDK tool gets a
-# relocatable ``$ORIGIN`` install rpath instead (see AFFINITY_ENGINE_BUILD_TOOLS).
-if(UNIX)
-    target_link_options(affinity_engine INTERFACE
-        "$<INSTALL_INTERFACE:-Wl,-rpath,$<TARGET_FILE_DIR:AffinityEngine::m5_highs>>")
-endif()
+# M5 deps phase2: vendor the numeric + integer dependencies instead of using
+# system GMP/Eigen/HiGHS or a numeric sysroot.  Eigen (header-only SVD least
+# squares), GMP/GMPXX (integer trace solver) and HiGHS (LP/MIP) are static, PIC
+# libraries built from the pinned deps/ tarballs (see deps/CMakeLists.txt).  No
+# public header exposes any of them (M5 P1.3), so they stay link-only.
+target_link_libraries(affinity_engine PUBLIC
+    M5Deps::eigen M5Deps::gmpxx M5Deps::gmp M5Deps::highs Threads::Threads)
+add_dependencies(affinity_engine m5_vendored_deps)
 
 if(AFFINITY_ENGINE_BUILD_TOOLS)
     # Thin CLI: the affine extractor the Python search still drives.  main() is
@@ -124,13 +107,16 @@ install(TARGETS affinity_engine
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT sdk
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
 
-# M5 line J: the pinned numerics ship inside the SDK (relocatable) under their
-# sonames, so the installed AffinityEngine link interface needs no absolute
-# paths and the consumer needs no separate numeric sysroot.  The companion
-# AffinityEngineConfig.cmake redefines the imported target relative to the
-# package prefix.
-install(FILES "${M5_HIGHS_REALPATH}"
-    DESTINATION ${M5_NUMERIC_SHIP_DIR} RENAME "${M5_HIGHS_SONAME}" COMPONENT sdk)
+# M5 deps phase2: the vendored static dependencies ship inside the SDK so the
+# installed AffinityEngine link interface resolves without a numeric sysroot or
+# any system GMP/HiGHS.  The companion AffinityEngineConfig.cmake redefines the
+# imported targets relative to the package prefix.
+set(M5_DEPS_SHIP_DIR "${CMAKE_INSTALL_LIBDIR}/affinity_engine/deps")
+install(FILES
+    "${M5_DEPS_PREFIX}/lib/libgmp.a"
+    "${M5_DEPS_PREFIX}/lib/libgmpxx.a"
+    "${M5_DEPS_PREFIX}/lib/libhighs.a"
+    DESTINATION ${M5_DEPS_SHIP_DIR} COMPONENT sdk)
 
 # The thin CLI is part of the SDK; generation needs no Python, Lean or solver.
 if(AFFINITY_ENGINE_BUILD_TOOLS)
@@ -140,24 +126,10 @@ if(AFFINITY_ENGINE_BUILD_TOOLS)
     # M5 line I: the pure C++ chain CLIs (frontier -> discover -> carry -> emit)
     # ship with the SDK so the generation end runs without the source tree, Python,
     # Lean or any in-process helper.  They never enter the static library.
+    # M5 deps phase2: the numeric dependencies are now static PIC archives linked
+    # into these binaries, so no $ORIGIN numerics runpath is needed.
     install(TARGETS ae-frontier ae-discover ae-carry ae-emit
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT sdk)
-
-    # M5 line D3: the SDK's own CLI tools must find the shipped numerics relative
-    # to their install prefix (relocatable), so installing only the SDK suffices.
-    # The exported link interface above bakes the *build-tree* sysroot path into
-    # its consumers (including these tools) via a generator expression evaluated
-    # at build time; that absolute path must be replaced in the installed
-    # binaries.  ``$ORIGIN`` is the installed bin directory, so the SDK numerics
-    # directory is ``../<M5_NUMERIC_SHIP_DIR>``.
-    if(UNIX)
-        set(_ae_sdk_rpath "$ORIGIN/../${M5_NUMERIC_SHIP_DIR}")
-        foreach(_tool affinity-extract ae-frontier ae-discover ae-carry ae-emit)
-            set_target_properties(${_tool} PROPERTIES
-                INSTALL_RPATH "${_ae_sdk_rpath}"
-                INSTALL_RPATH_USE_LINK_PATH OFF)
-        endforeach()
-    endif()
 
     # M5 design §2: the fixed Lean support modules (BoothMathSign /
     # PartialProductModels / SignedArithmetic) are owned by the *audit* package
