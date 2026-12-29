@@ -65,7 +65,8 @@ struct Arguments {
 const std::map<std::string, std::set<std::string>> kValueOptions = {
     {"run_search.py", {"--input-spec", "--a-width", "--b-width", "--c-width",
         "--output-index", "--product-bit", "--solver", "--affine-extractor", "--out", "--jobs",
-        "--cpus", "--seconds", "--conflicts", "--refine-attempts", "--recovery-rounds",
+        "--cpus", "--seconds", "--conflicts", "--pred-candidates", "--probe-conflicts",
+        "--refine-attempts", "--recovery-rounds",
         "--early-terminal-seconds", "--model"}},
     {"run_with_lean.py", {"--solver", "--affine-extractor", "--lean", "--lean-path", "--out",
         "--a-width", "--b-width", "--c-width", "--input-spec", "--fixed", "--assume", "--layout",
@@ -333,6 +334,8 @@ int run_search(const Context& c, const Arguments& a) {
         (out / "candidates" / "candidate-roster.json").string(), "--out", out.string(),
         "--solver", solver, "--checker", "", "--seconds", seconds, "--conflicts", conflicts,
         "--jobs", jobs, "--refine-attempts", std::to_string(a.integer("--refine-attempts", 2)),
+        "--pred-candidates", std::to_string(a.integer("--pred-candidates", 3)),
+        "--probe-conflicts", std::to_string(a.integer("--probe-conflicts", 50000)),
         "--recovery-rounds", std::to_string(a.integer("--recovery-rounds", 4)),
         "--early-terminal-seconds", std::to_string(a.integer("--early-terminal-seconds", 300))};
     if (no_cert) carry.push_back("--no-cert");

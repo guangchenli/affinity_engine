@@ -361,26 +361,49 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             //   x.terms)`` (carry_edges.py:559-561).  It never compares ``x.offset``;
             // inserting an offset tiebreak ahead of ``terms`` (D13) reordered tied
             // predecessors and could miss a zero-round closure (audit G5).
+            // Prefer an adjacent exact predecessor (a width-zero state one cut
+            // below the target) ahead of Python's carry-group ordering: a wide
+            // group-backed edge can spend its whole per-query budget while the
+            // neighbouring one-bit edge closes at once (M5 c42-HC perf; the
+            // ``20 -> 27`` edge ate 5000000 conflicts while ``26 -> 27`` closed
+            // in milliseconds).  The rest keep Python's order, so a failed probe
+            // still falls back to the historical (group-backed) predecessor.
             std::stable_sort(opts.begin(), opts.end(), [&](const Opt& a, const Opt& b) {
-                if (a.has_group != b.has_group) return a.has_group;  // group-backed first
-                const int da = target.cut - a.state.cut + a.state.width * 3;
-                const int db = target.cut - b.state.cut + b.state.width * 3;
-                if (da != db) return da < db;
+                const int da = target.cut - a.state.cut;
+                const int db = target.cut - b.state.cut;
+                if ((a.state.width == 0 && da == 1) != (b.state.width == 0 && db == 1))
+                    return a.state.width == 0 && da == 1;  // adjacent exact first
+                if (a.has_group != b.has_group) return a.has_group;  // group-backed next
+                const int wa = da + a.state.width * 3;
+                const int wb = db + b.state.width * 3;
+                if (wa != wb) return wa < wb;
                 if (a.state.width != b.state.width) return a.state.width < b.state.width;
                 if (a.state.cut != b.state.cut) return a.state.cut > b.state.cut;
                 return std::lexicographical_compare(a.state.terms.begin(), a.state.terms.end(),
                                                     b.state.terms.begin(), b.state.terms.end());
             });
-            if (opts.size() > static_cast<std::size_t>(std::max(in.jobs, 1)))
-                opts.resize(static_cast<std::size_t>(std::max(in.jobs, 1)));
-            // Try the single most-preferred predecessor first; only fall back to
-            // the rest if it fails (carry_edges.py:562-567).
-            std::vector<std::vector<Opt>> batches(2);
-            if (!opts.empty()) batches[0].push_back(opts[0]);
-            for (std::size_t i = 1; i < opts.size(); ++i) batches[1].push_back(opts[i]);
+            // The predecessor cap is independent of the search's parallelism
+            // (``jobs``): a single-core run probes several predecessors instead
+            // of only the first, so a failed first predecessor no longer gives
+            // up on the whole target (M5 c42-HC perf).
+            const std::size_t cap = static_cast<std::size_t>(std::max(in.pred_candidates, 1));
+            if (opts.size() > cap) opts.resize(cap);
+            // Tiered budget (carry_edges.py:562-567 generalised): screen every
+            // candidate with a small conflict budget first, then retry the
+            // survivors -- or the whole list when the screen closed nothing --
+            // with the full budget.  One hard wide edge can thus no longer
+            // starve the later, cheaper candidates.
+            std::vector<long long> budgets;
+            const long long probe =
+                in.conflicts > 0 ? std::min(in.conflicts, in.probe_conflicts) : 0;
+            if (probe > 0 && probe < in.conflicts) budgets.push_back(probe);
+            budgets.push_back(in.conflicts);
+            search::SolverConfig tier_solver = solver;
             int k = 0;
-            for (auto& options : batches) {
-                for (const Opt& lo : options) {
+            for (const long long budget : budgets) {
+                if (latest.count(carry_key(target))) break;
+                tier_solver.conflicts = budget;
+                for (const Opt& lo : opts) {
                     // A late deadline (code 2) before an edge must abort here
                     // too; only checking cancel (1) consumed the timeout marker
                     // and let the round finish as a plain unclosed run (R4).
@@ -394,8 +417,8 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                     const fs::path folder = edges / name;
                     search::EdgeOutcome edge = search::run_edge(raw.input_count, augmented.ands,
                                                                 columns, lo.state, target, folder,
-                                                                rewriter, solver, in.seconds, in.beam,
-                                                                &identity);
+                                                                rewriter, tier_solver, in.seconds,
+                                                                in.beam, &identity);
                     if (edge.stop_code != 0) return edge.stop_code;
                     attempted.insert(carry_key(lo.state) + "->" + carry_key(target));
                     std::vector<std::pair<std::string, Json>> row;
@@ -414,7 +437,6 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                         break;
                     }
                 }
-                if (latest.count(carry_key(target))) break;
             }
         }
         publish_edges();
@@ -596,7 +618,15 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
                 const double left = ctl.remaining_seconds();
                 if (left <= 0) { abort_code = 2; return false; }
                 query_seconds = query_seconds ? std::min(*query_seconds, left) : left;
-                query_solver.hang_seconds = *query_seconds;
+                // The in-process solver terminator is bounded by the caller's
+                // remaining budget through ``cfg.control`` (polled by the
+                // adapter), so the per-query wall stays the reference's soft
+                // guard (``max(seconds, 600)``); overriding it with
+                // ``query_seconds`` capped the early terminal at the 16-second
+                // solver-seconds value and made it miss a ~15-second query that
+                // the Python reference closes within its 300-second stage
+                // budget (M5 DT_RP perf).
+                query_solver.hang_seconds = std::max(query_solver.hang_seconds, *query_seconds);
             }
             const std::string status =
                 search::run_solver(query_solver, cand, query_seconds, 32, in.conflicts);
