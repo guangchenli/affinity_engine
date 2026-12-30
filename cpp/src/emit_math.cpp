@@ -2353,7 +2353,7 @@ namespace {
          "  simp only [List.foldl, List.foldl_append, List.foldl_cons, List.foldl_nil,\n"
          "    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.map_some, Option.getD_some,\n"
          "    AEAudit.bitValue, AffinityEngine.FreeCutTruth.bitN, " + fw + ".wordOf,\n"
-         "    " + wordlist + ", Aig.denote_zero, Aig.denote_one]\n";
+         "    " + wordlist + ", Aig.denote_zero, Aig.denote_one, Bool.false_eq_true, if_false]\n";
     std::vector<std::string> pi;
     for (unsigned k = 0; k < op.width; ++k)
         if (op.bits[k].kind == BitSource::Kind::Pi) {
