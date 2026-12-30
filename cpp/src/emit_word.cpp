@@ -306,10 +306,28 @@ std::map<std::string, std::string> bind_imported_sources(const fs::path& run_dir
     const fs::path d = prefixed_dir(tmp, prefix);
     const fs::path spec_file = d / "input-spec.json";
     write_file(spec_file, per.canonical_json() + "\n");
+    // The audited reference for the alias/row modules: the recorded certificate
+    // compiled ``FreshRows`` from the resolved row directory (``emit_row_aliases``
+    // bakes that directory into every ``include_str``), so the regeneration must
+    // name the same directory to reproduce the sources byte for byte.  Resolving
+    // it through the manifest roots (not a fixed ``proof-source/rows`` path)
+    // keeps the same source-root-shadowing guarantee as the other modules.
+    const fs::path audited_rows = find_source(module_name("FreshRows", prefix), roots);
+    if (audited_rows.empty())
+        throw std::runtime_error(prefix + ": the audited FreshRows source is not present under the "
+                                 "manifest roots");
+    const fs::path reference_base = audited_rows.parent_path();
     emit_booth_math(ar, ir, d, per, "FreshRawInput", "F", meta.model, meta.math_sign, meta.swap,
                     prefix);
     emit_math_join(per, d / "InputSpec.lean", "FreshRawInput", per.result_bit, meta.model, meta.swap,
                    prefix);
+    // Regenerate the per-row alias modules (they carry the signed Booth row
+    // evidence) so ``combine_row_modules`` can rebuild ``FreshRows``; the previous
+    // code skipped this and ``combine_row_modules`` then refused the missing
+    // ``FreshAlias{j}`` modules ("cannot combine incomplete FreshAlias/FreshRow
+    // modules").  The reference base keeps the generated evidence references
+    // pointing at the audited directory.
+    emit_row_aliases(ir, ar, tmp, "", "FreshRawInput", "F", prefix, reference_base);
     std::size_t row_count = 0;
     for (const auto& entry : fs::directory_iterator(d)) {
         const std::string name = entry.path().filename().string();
@@ -573,6 +591,26 @@ std::string generate_request_spec(const fs::path& out_root, const std::string& r
     const fs::path spec_file = fs::path(target).replace_extension(".spec.json");
     write_file(spec_file, per.canonical_json() + "\n");
     emit_math_join(per, target, "FreshRawInput", per.result_bit, model, swap, ref);
+    // The per-bit proof compiled its row modules through the combined
+    // ``FreshRows`` module (``prepare_lean`` -> ``combine_row_modules``), so the
+    // individual ``FreshRow{j}`` oleans are not part of the rebuilt graph the
+    // aggregate imports.  Mirror the combined import here as well, or the freshly
+    // emitted request-spec module cannot resolve the shared row definitions.
+    std::istringstream input(read_file(target));
+    std::string line, text;
+    bool inserted = false;
+    const std::string row_prefix = "import " + ref + ".FreshRow";
+    while (std::getline(input, line)) {
+        if (line.rfind(row_prefix, 0) == 0) {
+            if (!inserted) {
+                text += "import " + ref + ".FreshRows\n";
+                inserted = true;
+            }
+            continue;
+        }
+        text += line + "\n";
+    }
+    write_file(target, text);
     return "ReqSpec." + ref + ".ReqInputSpec";
 }
 

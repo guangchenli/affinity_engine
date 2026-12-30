@@ -162,11 +162,17 @@ void emit_guard_bridge(const fs::path& evidence, const fs::path& out,
 // XOR/OR mismatch circuit of every row's aliases over ``prefix_aig``, solves it
 // with ``solver`` (CaDiCaL, writes ``proof.lrat``) and emits ``FreshAlias{i}``
 // for each row of ``manifest`` (the search's ``arithmetic-rows.json``).
+// ``reference_base`` (optional) is the *resolved audited module directory* the
+// generated Lean must name in its ``include_str`` evidence references; when empty
+// the evidence is both written and referenced under ``out``/``module_prefix``.
+// When set, the evidence files are still written under ``out`` and are checked
+// byte-for-byte against the referenced audited copies.
 void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig,
                       const fs::path& out, const std::string& solver,
                       const std::string& base_module = "CarryCut9Final",
                       const std::string& base_field = "frontier",
-                      const std::string& module_prefix = "");
+                      const std::string& module_prefix = "",
+                      const fs::path& reference_base = {});
 
 // ---- emit_booth_math.py -----------------------------------------------------
 // The partial-product model's geometry helpers shared by the emitters.

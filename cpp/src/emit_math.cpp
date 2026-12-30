@@ -166,11 +166,21 @@ std::vector<Lit> control_pins(const Operand& op, long row, int stride) {
 // ---- emit_row_aliases.py ----------------------------------------------------
 void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, const fs::path& out,
                       const std::string& solver, const std::string& base_module,
-                      const std::string& base_field, const std::string& prefix) {
+                      const std::string& base_field, const std::string& prefix,
+                      const fs::path& reference_base) {
     const aig::Aig aig = aig::Aig::parse(read_file(prefix_aig));
     const unsigned n = aig.input_count;
     const Json rows = parse_json(read_file(manifest), true);
     const fs::path base = prefixed_dir(out, prefix);
+    // The whole-word aggregate regenerates the row modules into a scratch tree so
+    // it can byte-compare them against the independently audited sources; those
+    // audited sources bake the *evidence directory* into every `include_str`.
+    // ``reference_base`` splits the two roots: evidence is still written under
+    // ``base`` (and must match the referenced bytes), while the generated Lean
+    // names the audited module directory the committed certificate actually
+    // compiled against.
+    const bool verify_reference = !reference_base.empty();
+    const fs::path ref_base = verify_reference ? reference_base : base;
 
     long ri = 0;
     for (const Json& row : rows.as_array()) {
@@ -204,6 +214,7 @@ void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, cons
         std::string tree = "(.leaf 0)";
         std::vector<std::array<Lit, 5>> pairs;
         const fs::path f = base / ("row" + std::to_string(ri));
+        const fs::path rf = ref_base / ("row" + std::to_string(ri));
         fs::create_directories(f);
         for (const auto& [l, r] : aliases) {
             const Lit x = b.land(l, static_cast<Lit>(r ^ 1));
@@ -265,12 +276,12 @@ void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, cons
             "set_option maxHeartbeats 0\n"
             "set_option maxRecDepth 100000\n"
             "abbrev F := AffinityEngine." + bm + "." + base_field + "\n"
-            "opaque graph : Aig := fromFile (include_str \"" + (f / "graph.hex").string() +
+            "opaque graph : Aig := fromFile (include_str \"" + (rf / "graph.hex").string() +
             "\") #[] #[]\n"
             "theorem graphPrefix : prefixCheck F graph = true := by native_decide\n"
-            "private def C := include_str \"" + (f / "mismatch.cnf").string() + "\"\n"
-            "private def P := include_str \"" + (f / "proof.lrat").string() + "\"\n"
-            "private def ns := readNodes (include_str \"" + (f / "nodes").string() + "\")\n"
+            "private def C := include_str \"" + (rf / "mismatch.cnf").string() + "\"\n"
+            "private def P := include_str \"" + (rf / "proof.lrat").string() + "\"\n"
+            "private def ns := readNodes (include_str \"" + (rf / "nodes").string() + "\")\n"
             "def tree : Tree := " + tree + "\n"
             "def pairs : List Pair := " + pairs_lean + "\n"
             "private theorem treeOk : tree.check graph = true := by native_decide\n"
@@ -299,6 +310,21 @@ void emit_row_aliases(const fs::path& manifest, const fs::path& prefix_aig, cons
             "    ((pairSound graph p (List.all_eq_true.mp pairsOk p h) i falseBad).trans\n"
             "      (prefixDenote graphPrefix i _ b.2).symm)\n"
             "end " + ns + "\n");
+        if (verify_reference) {
+            // The Lean above references the audited evidence directory, not this
+            // scratch copy.  Require every referenced byte to be exactly what was
+            // just regenerated, so a tampered `graph.hex`/`mismatch.cnf`/
+            // `proof.lrat`/`nodes` cannot be smuggled in through `include_str`
+            // (those inputs are not covered by the audit index's source hashes).
+            for (const char* name : {"graph.hex", "mismatch.cnf", "proof.lrat", "nodes"}) {
+                if (!fs::is_regular_file(rf / name))
+                    throw std::runtime_error("the audited row evidence " + (rf / name).string() +
+                                             " referenced by the regenerated module is missing");
+                if (read_file(f / name) != read_file(rf / name))
+                    throw std::runtime_error("the regenerated row evidence " + std::string(name) +
+                                             " disagrees with the audited " + (rf / name).string());
+            }
+        }
         ++ri;
     }
 }
@@ -2378,10 +2404,21 @@ namespace {
          "  rw [hw]\n";
     if (op.signed_) {
         const long signlit = static_cast<long>(op.pu_literal(op.width - 1));
-        s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
-             " (by decide) (by decide) (by decide)]\n"
-             "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
-             "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+        // The correction term is `2^width * bi (sign)`.  A primary-input sign bit
+        // is decomposed through `FreshWord.pi i l` (which requires an even,
+        // nonzero literal within range).  A *fixed* sign bit is a constant and
+        // must be reduced with `Aig.denote_zero`/`denote_one` instead; feeding the
+        // constant (0/1) to `pi` makes `decide` refute `0 ≠ 0` and the trailing
+        // `cases i 0` decompose a PI that does not exist.
+        if (op.bits[op.width - 1].kind == BitSource::Kind::Pi) {
+            s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
+                 " (by decide) (by decide) (by decide)]\n"
+                 "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
+                 "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+        } else {
+            s += "  simp [Aig.denote_zero, Aig.denote_one, AffinityEngine.FreshBoothBase.bi,\n"
+                 "    AffinityEngine.FreeCutTruth.bitN]\n";
+        }
     } else {
         s += "  simp\n";
     }
@@ -2473,6 +2510,7 @@ namespace {
                                                 const std::string& inp) {
     const long nc = static_cast<long>(op.width);
     const std::string wh = "(AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + inp + ".cNat : Int)";
+    const bool c_sign_pi = op.bits[op.width - 1].kind == BitSource::Kind::Pi;
     const std::string explicit_rhs = op.signed_
         ? (wh + " - (2:Int)^" + std::to_string(nc) +
            " * AffinityEngine.FreshBoothBase.bi (" + fw + ".F.denote i " +
@@ -2503,11 +2541,16 @@ namespace {
          "        (AffinityEngine.FreshBoothBase.cols " + inp + ".cNat 0)) =\n"
          "      (AffinityEngine.FreshBoothBase.wh " + fw + ".F i " + inp + ".cNat : Int) by\n"
          "    rw [AffinityEngine.FreshBoothBase.valTotal]\n"
-         "    simp only [pow_zero, one_mul, AffinityEngine.FreshBoothBase.wh]]\n"
-         "  simp only [AffinityEngine.FreshBoothBase.cols, AffinityEngine.WeightedTraceGeneric.total,\n"
-         "     AffinityEngine.WeightedTraceGeneric.weightAt, AffinityEngine.LinearTrace.eval,\n"
-         "     AffinityEngine.LinearTrace.valuation]\n"
-         "  norm_num\n  ring\n";
+         "    simp only [pow_zero, one_mul, AffinityEngine.FreshBoothBase.wh]]\n";
+    // The unsigned addend is already `wh` after the `wpSound` rewrite above; only
+    // a signed addend carries the `- 2^n * bi` correction that the trailing
+    // `eval`/`valuation` normalisation still has to close (otherwise the last
+    // tactic reports "No goals to be solved").
+    if (op.signed_)
+        s += "  simp only [AffinityEngine.FreshBoothBase.cols, AffinityEngine.WeightedTraceGeneric.total,\n"
+             "     AffinityEngine.WeightedTraceGeneric.weightAt, AffinityEngine.LinearTrace.eval,\n"
+             "     AffinityEngine.LinearTrace.valuation]\n"
+             "  norm_num\n  ring\n";
     s += "theorem cOp_c (i : Nat → Bool) : AEAudit.v i " + op_expr + " = " + explicit_rhs +
          " := by\n"
          "  unfold AEAudit.v\n"
@@ -2522,10 +2565,18 @@ namespace {
          "  rw [hw]\n";
     if (op.signed_) {
         const long signlit = static_cast<long>(op.pu_literal(op.width - 1));
-        s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
-             " (by decide) (by decide) (by decide)]\n"
-             "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
-             "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+        // Same fixed-sign-bit distinction as the operand bridge: a constant sign
+        // bit is reduced with `Aig.denote_zero`/`denote_one`, only a primary input
+        // is decomposed through `FreshWord.pi`.
+        if (c_sign_pi) {
+            s += "  rw [" + fw + ".pi i " + std::to_string(signlit) +
+                 " (by decide) (by decide) (by decide)]\n"
+                 "  simp only [AffinityEngine.FreeCutTruth.bitN, AffinityEngine.FreshBoothBase.bi]\n"
+                 "  cases i " + std::to_string(signlit) + " <;> rfl\n";
+        } else {
+            s += "  simp [Aig.denote_zero, Aig.denote_one, AffinityEngine.FreshBoothBase.bi,\n"
+                 "    AffinityEngine.FreeCutTruth.bitN]\n";
+        }
     } else {
         s += "  simp\n";
     }
