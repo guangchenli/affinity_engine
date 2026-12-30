@@ -239,10 +239,11 @@ std::vector<std::vector<long long>> guard_cubes(const SampleSet& sample, unsigne
 Refiner::Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<Pair>& gates0,
                  const std::vector<Column>& columns, const Rewriter& rewriter,
                  const SolverConfig& solver, std::optional<double> seconds, int beam,
-                 const std::filesystem::path& out, long long conflicts, const Json* identity)
+                 const std::filesystem::path& out, long long conflicts, const Json* identity,
+                 RefinerCachePtr cache)
     : n_(n), gates_(gates), gates0_(gates0), columns_(columns), rewriter_(rewriter),
       solver_(solver), seconds_(seconds), beam_(beam), out_(out), conflicts_(conflicts),
-      identity_(identity) {}
+      identity_(identity), cache_(std::move(cache)) {}
 
 bool Refiner::solve_query(Builder& b, long long root, const std::filesystem::path& folder,
                           const Json& trace) {
@@ -272,12 +273,41 @@ bool Refiner::solve_query(Builder& b, long long root, const std::filesystem::pat
     return status == "rup_checked";
 }
 
+namespace {
+// Deterministic key for one ``shrink`` input: the reduction is a pure function
+// of (row, threshold, side, P), so identical calls (``range``'s coarse bound and
+// ``equality``'s re-derivation share the same reduction) resolve once.
+std::string shrink_key(const Row& row, const Int& threshold, bool lower, const Int& P) {
+    std::string key;
+    for (const auto& [lit, coef] : row) {
+        key += std::to_string(lit);
+        key += ':';
+        key += coef.get_str();
+        key += ';';
+    }
+    key += '|';
+    key += threshold.get_str();
+    key += '|';
+    key += lower ? '1' : '0';
+    key += '|';
+    key += P.get_str();
+    return key;
+}
+}  // namespace
+
 std::pair<Row, std::vector<std::pair<long long, Int>>> Refiner::shrink(const Row& start,
                                                                        const Int& threshold,
                                                                        bool lower, const Int& P) {
+    const std::string key = shrink_key(start, threshold, lower, P);
+    if (cache_) {
+        auto it = cache_->shrink.find(key);
+        if (it != cache_->shrink.end()) return it->second;
+    }
     auto [end, trace] = rewriter_.limit(start, threshold, lower, beam_, 40, 72, 2 * P);
     rewriter_.recheck(n_, gates_, start, end, trace);
-    return {end, trace};
+    std::pair<Row, std::vector<std::pair<long long, Int>>> result{end, trace};
+    if (cache_) cache_->shrink.emplace(key, result);
+    return result;
 }
 
 bool Refiner::range(const Row& r, const Int& threshold, bool lower,
@@ -552,6 +582,7 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
                                   ? work.size()
                                   : static_cast<std::size_t>(in.attempts);
     int k = static_cast<int>(history.size());
+    const RefinerCachePtr cache = std::make_shared<RefinerCache>();
     for (std::size_t i = 0; i < limit; ++i) {
         outcome.stop_code = run::poll(in.control);
         if (outcome.stop_code != 0) return outcome;
@@ -560,7 +591,7 @@ EndpointOutcome run_endpoint_refinement(const EndpointInputs& in) {
                                                        std::to_string(item.src.cut) + "-" +
                                                        std::to_string(item.dst.cut));
         Refiner refiner(augmented.input_count, augmented.ands, raw.ands, columns, rewriter, solver,
-                        in.seconds, in.beam, folder, in.conflicts, &identity);
+                        in.seconds, in.beam, folder, in.conflicts, &identity, cache);
         const bool ok = refiner.bridge(item.chain, item.dst, in.samples);
         outcome.stop_code = run::poll(in.control);
         if (outcome.stop_code != 0) return outcome;

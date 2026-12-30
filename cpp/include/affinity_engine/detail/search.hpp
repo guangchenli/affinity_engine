@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -299,12 +300,23 @@ struct SubstituteResult {
 // guard of an equality edge is always carried into the query condition and the
 // receipt -- an equality that only holds under a guard is never replayed as an
 // unconditional rewrite.
+// Per-``run_endpoint_refinement`` cache.  Endpoint refinement re-derives the
+// same affine reductions (``Rewriter::limit``) as it walks the two endpoint
+// branches and the recursive correction chain -- ``range``'s coarse bound and
+// ``equality``'s re-derivation shrink the identical row/threshold/side -- so
+// caching that pure reduction keeps the emitted certificate identical while
+// computing each one once (M5 radix §3.3 "merge reusable work").
+struct RefinerCache {
+    std::map<std::string, std::pair<Row, std::vector<std::pair<long long, Int>>>> shrink;
+};
+using RefinerCachePtr = std::shared_ptr<RefinerCache>;
+
 class Refiner {
 public:
     Refiner(unsigned n, const std::vector<Pair>& gates, const std::vector<Pair>& gates0,
             const std::vector<Column>& columns, const Rewriter& rewriter, const SolverConfig& solver,
             std::optional<double> seconds, int beam, const std::filesystem::path& out,
-            long long conflicts, const Json* identity);
+            long long conflicts, const Json* identity, RefinerCachePtr cache = nullptr);
     // Bridge ``src -> dst`` (bridge(chain, dst, size)) into ``out_``; on success
     // writes the ``status.json`` the endpoint index advertises.
     bool bridge(const std::vector<Carry>& chain, const Carry& dst, int size);
@@ -322,6 +334,7 @@ private:
     std::filesystem::path out_;
     long long conflicts_;
     const Json* identity_;
+    RefinerCachePtr cache_;
     std::vector<Json> attempts_;
 
     bool solve_query(Builder& b, long long root, const std::filesystem::path& folder,

@@ -324,6 +324,23 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
             if (latest.count(carry_key(target))) continue;
             if (std::find(exclude.begin(), exclude.end(), target.cut) != exclude.end())
                 continue;
+            // A bracket-only unit interval whose column already carries a
+            // *certified exact* state is a redundant target: the exact state
+            // certifies that cut and dominates the interval as a predecessor,
+            // while the interval's own edge can be a hard pinned query that
+            // spends its whole budget without a verdict (M5 radix:
+            // radix4-area_speed-high's `interval-mid` cut 33 stalls the pass).
+            // Skip it so a stray interval candidate cannot block the chain.  The
+            // guard only fires once the exact is already in ``latest``; if the
+            // exact never screens, the interval stays eligible.
+            if (target.width > 0) {
+                bool exact_certified = false;
+                for (const std::string& key : state_order) {
+                    const Carry state = Carry::from_record(carry_records.at(key));
+                    if (state.cut == target.cut && state.width == 0) { exact_certified = true; break; }
+                }
+                if (exact_certified) continue;
+            }
             // A recognized carry group makes a window up to MAX_GROUP_WINDOW
             // eligible; a relaxed (wider) unit interval widens the plain window
             // only when ``allow_relaxed`` is set (carry_edges.py:543-560, M5).
