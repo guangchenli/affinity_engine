@@ -59,7 +59,16 @@ struct CarrySearchInputs {
     long long conflicts{5000000};
     int max_window{13};
     int beam{16};
-    int jobs{1};  // cap on predecessor options per target (carry_edges --jobs)
+    int jobs{1};  // search parallelism (carry_edges --jobs)
+    // Predecessor options probed per target.  Decoupled from ``jobs`` (which is
+    // only parallelism in the reference's thread pool) so a single-core run
+    // still tries several predecessors instead of only the first (M5 c42-HC
+    // perf); a failed probe falls back to the rest of the order.
+    int pred_candidates{3};
+    // Small conflict budget tried before the full one: screen every candidate
+    // cheaply, then retry the survivors (or the whole list) with ``conflicts``.
+    // A value >= conflicts disables the tiered screen.
+    long long probe_conflicts{50000};
     bool allow_relaxed_window{false};
     // Endpoint refinement (carry_refine.py) and the recovery rounds that follow
     // a stalled terminal check (carry_recovery.py).  ``recovery_rounds`` mirrors

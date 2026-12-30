@@ -29,6 +29,8 @@ struct Args {
     int max_window = 13;
     int beam = 16;
     int jobs = 1;
+    int pred_candidates = 3;
+    long long probe_conflicts = 50000;
     bool allow_relaxed_window = false;
     bool refine = false;
     int refine_attempts = 2;
@@ -45,7 +47,8 @@ struct Args {
               << "usage: ae-carry RAW.aig --frontier DIR --roster roster.json --out DIR\n"
                  "                --solver CADICAL --checker CMD\n"
                  "                [--seconds N] [--conflicts N] [--max-window N] [--beam N]\n"
-                 "                [--jobs N] [--allow-relaxed-window]\n"
+                 "                [--jobs N] [--pred-candidates N] [--probe-conflicts N]\n"
+                 "                [--allow-relaxed-window]\n"
                  "                [--refine] [--refine-attempts N] [--refine-samples N]\n"
                  "                [--prefer-short-chain] [--recovery-rounds N]\n"
                  "                [--early-terminal-seconds N]\n"
@@ -103,6 +106,8 @@ Args parse_args(int argc, char** argv) {
         else if (flag == "--max-window") args.max_window = parse_int(flag, next());
         else if (flag == "--beam") args.beam = parse_int(flag, next());
         else if (flag == "--jobs") args.jobs = parse_int(flag, next());
+        else if (flag == "--pred-candidates") args.pred_candidates = parse_int(flag, next());
+        else if (flag == "--probe-conflicts") args.probe_conflicts = parse_ll(flag, next());
         else if (flag == "--allow-relaxed-window") args.allow_relaxed_window = true;
         else if (flag == "--refine") args.refine = true;
         else if (flag == "--refine-attempts") args.refine_attempts = parse_int(flag, next());
@@ -128,6 +133,8 @@ Args parse_args(int argc, char** argv) {
     if (args.recovery_rounds < 0) usage("--recovery-rounds must be nonnegative");
     if (args.conflicts < 0) usage("--conflicts must be nonnegative");
     if (args.seconds < 0) usage("--seconds must be nonnegative");
+    if (args.probe_conflicts < 0) usage("--probe-conflicts must be nonnegative");
+    if (args.pred_candidates < 1) usage("--pred-candidates must be positive");
     return args;
 }
 
@@ -155,6 +162,8 @@ int main(int argc, char** argv) {
         in.max_window = args.max_window;
         in.beam = args.beam;
         in.jobs = args.jobs;
+        in.pred_candidates = args.pred_candidates;
+        in.probe_conflicts = args.probe_conflicts;
         in.allow_relaxed_window = args.allow_relaxed_window;
         in.refine = args.refine;
         in.refine_attempts = args.refine_attempts;
