@@ -3,6 +3,11 @@
 #include "affinity_engine/detail/io.hpp"
 #include "affinity_engine/detail/pyrng.hpp"
 
+// The relaxed span solve mirrors the reference's ``scipy.optimize.linprog``
+// fallback (carry_edges.Rewriter.span) and drives the vendored HiGHS LP directly
+// through its stable C interface, so no solver type reaches a public header.
+#include <highs/interfaces/highs_c_api.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -480,6 +485,55 @@ mpz_class lcm_int(const mpz_class& a, const mpz_class& b) {
     return (a / g) * b;
 }
 
+mpz_class floordiv(const mpz_class& a, const mpz_class& b) {
+    mpz_class q;
+    mpz_fdiv_q(q.get_mpz_t(), a.get_mpz_t(), b.get_mpz_t());
+    return q;
+}
+
+// ``Fraction(float(c)).limit_denominator(16)``: the reference rounds each
+// continuous LP coefficient to the nearest rational whose denominator is at
+// most 16 before the integer replay.  The input ``value`` is the *exact* binary
+// value of the double (``mpq_class`` of a double is exact), and this is CPython's
+// continued-fraction walk over it, including the final tie-break between the two
+// convergent bounds.
+mpq_class limit_denominator(const mpq_class& value, long max_denominator) {
+    if (value.get_den() <= max_denominator) return value;
+    mpz_class p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+    mpz_class n = value.get_num(), d = value.get_den();
+    const mpz_class bound(max_denominator);
+    while (true) {
+        const mpz_class a = floordiv(n, d);
+        const mpz_class q2 = q0 + a * q1;
+        if (q2 > bound) break;
+        const mpz_class p2 = p0 + a * p1;
+        p0 = p1;
+        q0 = q1;
+        p1 = p2;
+        q1 = q2;
+        const mpz_class nd = n - a * d;
+        n = d;
+        d = nd;
+    }
+    const mpz_class k = floordiv(bound - q0, q1);
+    const mpq_class bound1(p0 + k * p1, q0 + k * q1);
+    const mpq_class bound2(p1, q1);
+    mpq_class dist1 = bound1 - value;
+    if (dist1 < 0) dist1 = -dist1;
+    mpq_class dist2 = bound2 - value;
+    if (dist2 < 0) dist2 = -dist2;
+    return dist2 <= dist1 ? bound2 : bound1;
+}
+
+// RAII for the HiGHS C handle (never leaks on the early-return paths).
+struct HighsHandle {
+    void* raw;
+    HighsHandle() : raw(Highs_create()) {}
+    ~HighsHandle() { if (raw) Highs_destroy(raw); }
+    HighsHandle(const HighsHandle&) = delete;
+    HighsHandle& operator=(const HighsHandle&) = delete;
+};
+
 }  // namespace
 
 // Solve ``M lambda = target`` exactly over the rationals (the LP-free port of
@@ -683,6 +737,94 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
         return dfs(to_q(diff), std::move(combo), 3);
     };
 
+    // LP fallback (the reference's second ``linprog``, carry_edges.py:264-275).
+    // When the exact triangular/proportional/DFS solves cannot express the
+    // difference -- some part of the proposed operand sum is genuinely outside
+    // the rules' span -- the reference relaxes the equality with an identity
+    // slack and minimizes the L1 residual over the *full* rule matrix, then
+    // rounds every coefficient to a rational with denominator at most 16 and
+    // replays it exactly (``finalize``).  Reproducing this continuous solve is
+    // what turns the radix carry edges from an un-reduced pinned row back into
+    // the reference's small reduced row; the local-identity replay in
+    // ``finalize`` still guarantees the rewrite is an equivalent row.
+    auto relaxed_lp = [&]() -> std::optional<SpanResult> {
+        const std::size_t count = rules_.size();
+        if (count == 0) return std::nullopt;
+        std::set<long long> litset;
+        std::map<long long, std::vector<std::pair<std::size_t, Int>>> by_lit;
+        for (const auto& [l, c] : difference) litset.insert(l);
+        for (std::size_t j = 0; j < count; ++j)
+            for (const auto& [l, c] : rules_[j].second) {
+                by_lit[l].emplace_back(j, c);
+                litset.insert(l);
+            }
+        std::vector<long long> literals(litset.begin(), litset.end());
+        const HighsInt L = static_cast<HighsInt>(literals.size());
+        if (L == 0) return std::nullopt;
+        const HighsInt ncol = static_cast<HighsInt>(2 * count) + 2 * L;
+        // A_eq rowwise: rows are the literals; columns are
+        // [lambda+ | lambda- | slack+ | slack-].
+        std::vector<HighsInt> a_start(static_cast<std::size_t>(L) + 1, 0);
+        std::vector<HighsInt> a_index;
+        std::vector<double> a_value;
+        std::vector<double> row_lower(static_cast<std::size_t>(L));
+        std::vector<double> row_upper(static_cast<std::size_t>(L));
+        for (HighsInt i = 0; i < L; ++i) {
+            const long long lit = literals[static_cast<std::size_t>(i)];
+            const auto it = difference.find(lit);
+            const double rhs = it == difference.end() ? 0.0 : it->second.get_d();
+            row_lower[i] = rhs;
+            row_upper[i] = rhs;
+            const auto entries = by_lit.find(lit);
+            if (entries != by_lit.end())
+                for (const auto& [j, c] : entries->second) {
+                    a_index.push_back(static_cast<HighsInt>(j));
+                    a_value.push_back(c.get_d());
+                    a_index.push_back(static_cast<HighsInt>(count + j));
+                    a_value.push_back(-c.get_d());
+                }
+            a_index.push_back(2 * static_cast<HighsInt>(count) + i);
+            a_value.push_back(1.0);
+            a_index.push_back(2 * static_cast<HighsInt>(count) + L + i);
+            a_value.push_back(-1.0);
+            a_start[static_cast<std::size_t>(i) + 1] = static_cast<HighsInt>(a_index.size());
+        }
+        std::vector<double> cost(static_cast<std::size_t>(ncol), 1.0);
+        // The residual slack dominates; the rule coefficients carry a small
+        // penalty so that among choices with the same L1 residual the one that
+        // moves the fewest rules wins (the reference's ``linprog`` tie-break
+        // toward a minimal trace).  The penalty is kept above the solver's
+        // feasibility tolerance so the tie is resolved deterministically.
+        for (std::size_t j = 0; j < 2 * count; ++j) cost[j] = 1e-3;
+        std::vector<double> col_lower(static_cast<std::size_t>(ncol), 0.0);
+        std::vector<double> col_upper(static_cast<std::size_t>(ncol), 1e30);
+        HighsHandle handle;
+        if (handle.raw == nullptr) return std::nullopt;
+        void* h = handle.raw;
+        Highs_setBoolOptionValue(h, "output_flag", 0);
+        Highs_setBoolOptionValue(h, "log_to_console", 0);
+        Highs_setStringOptionValue(h, "presolve", "on");
+        Highs_setDoubleOptionValue(h, "time_limit", 15.0);
+        const HighsInt pass = Highs_passLp(
+            h, ncol, L, static_cast<HighsInt>(a_value.size()), kHighsMatrixFormatRowwise,
+            kHighsObjSenseMinimize, 0.0, cost.data(), col_lower.data(), col_upper.data(),
+            row_lower.data(), row_upper.data(), a_start.data(), a_index.data(), a_value.data());
+        if (pass == kHighsStatusError) return std::nullopt;
+        Highs_run(h);
+        if (Highs_getModelStatus(h) != kHighsModelStatusOptimal) return std::nullopt;
+        std::vector<double> x(static_cast<std::size_t>(ncol));
+        Highs_getSolution(h, x.data(), nullptr, nullptr, nullptr);
+        std::map<std::size_t, mpq_class> lam;
+        for (std::size_t j = 0; j < count; ++j) {
+            const double v = x[j] - x[count + j];
+            if (v == 0.0) continue;
+            const mpq_class w = limit_denominator(mpq_class(v), 16);
+            if (w != 0) lam[j] = w;
+        }
+        if (lam.empty()) return std::nullopt;
+        return finalize(std::move(lam));
+    };
+
     // Express the difference in the triangular basis.  A leading literal with no
     // basis vector means the triangular representation is incomplete.
     QRow d = to_q(difference);
@@ -723,7 +865,12 @@ std::optional<Rewriter::SpanResult> Rewriter::span(unsigned n, const std::vector
     }
     if (!solution) solution = try_combinations(difference);
     if (solution) return solution;
-    if (!expressible) return SpanResult{initial, Int(1), {}};
+    if (!expressible) {
+        // Never fall back to the un-reduced ``initial`` row: reproduce the
+        // reference's relaxed LP so the edge carries the small reduced row.
+        if (auto relaxed = relaxed_lp()) return relaxed;
+        return SpanResult{initial, Int(1), {}};
+    }
     return std::nullopt;
 }
 
