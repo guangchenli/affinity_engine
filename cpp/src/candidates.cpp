@@ -1737,49 +1737,37 @@ Json run_carry_discovery(const std::filesystem::path& raw,
         }
     }
 
-    // Terminal-cut guarantee (M5 radix §3.1).  ``product_bit == width - 1`` is
-    // the only cut the downstream edges/tail stage cannot substitute with a
-    // cheaper interval: when it is absent, every terminal query degrades to a
-    // ~300 s SAT attempt.  The reference SciPy MIP (presolve on, wall-clock
-    // limit) recovers it, but the cpp HiGHS MIP keeps presolve off for other
-    // cases and its wall-clock budget can drop this single cut under host
-    // contention, so the roster stops being load-independent exactly where it
-    // matters most.  Retry the terminal cut once with a *node-bounded, no
-    // wall-clock* solve: the node/seed budget is fixed, so the recovered cut is
-    // deterministic on a loaded or idle machine alike.
-    if (width - 1 >= 1 && (!known.count(width - 1) || unverified.count(width - 1))) {
-        FitConfig cfg;
-        cfg.first = 4;
-        cfg.last = width - 1;
-        cfg.only = {width - 1};
-        cfg.pool = 760;
-        cfg.budget = config.budget;
-        cfg.budget.omp_steps = 27;
-        cfg.max_l1 = 20;
-        cfg.max_coeff = 3;
-        cfg.budget.exact_nodes = config.budget.retry_nodes;
-        cfg.seconds = 0;  // node limit makes this solve independent of the clock
-        try {
-            FitRun run = fit_sparse_carry_ranked(raw, frontier_dir / "augmented.aig",
-                                                 frontier_dir, cfg);
-            for (const FitRecord& r : run.records) {
-                if (r.cut != width - 1 || !r.is_exact()) continue;
-                if (known.count(r.cut) && r.evidence == "alias") continue;
-                if (!exact_sigs.insert(r.to_json().canonical_dump()).second) continue;
-                exact.push_back(r);
-                known.insert(r.cut);
-            }
-            status_by_job["terminal"] = 0;
-        } catch (const std::exception& e) {
-            std::cerr << "terminal: " << e.what() << '\n';
-            status_by_job["terminal"] = 1;
-        }
-        search::save_json(out_dir / "candidate-roster.json", rebuild());
-    }
-
     Json roster = rebuild();
     search::save_json(out_dir / "candidate-roster.json", roster);
     return roster;
+}
+
+// ---- terminal-candidate recovery (deferred guarantee) -----------------------
+// See the header for why this is a separate, bounded re-solve driven by the
+// carry search after its early terminal fails (rather than part of discovery).
+std::optional<FitRecord> recover_terminal_candidate(
+    const std::filesystem::path& original,
+    const std::filesystem::path& augmented,
+    const std::filesystem::path& frontier,
+    const TerminalRetryConfig& config) {
+    if (config.product_bit < 1) return std::nullopt;
+    FitConfig cfg;
+    cfg.first = 4;
+    cfg.last = config.product_bit;
+    cfg.only = {config.product_bit};
+    cfg.pool = config.pool;
+    cfg.budget = config.budget;
+    cfg.budget.omp_steps = 27;
+    cfg.max_l1 = config.max_l1;
+    cfg.max_coeff = config.max_coeff;
+    // The node/seed budget is the deterministic bound; the wall-clock cap is the
+    // safety net for the LP-relaxation phase that no node count can bound.
+    cfg.budget.exact_nodes = config.budget.retry_nodes;
+    cfg.seconds = config.seconds;
+    FitRun run = fit_sparse_carry_ranked(original, augmented, frontier, cfg);
+    for (const FitRecord& r : run.records)
+        if (r.cut == config.product_bit && r.is_exact()) return r;
+    return std::nullopt;
 }
 
 }  // namespace affinity_engine::detail::candidates

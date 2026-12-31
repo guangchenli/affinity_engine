@@ -699,7 +699,7 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
     // first, tries a nearby early terminal, and only then spends the budget on
     // the deferred final edge (second pass).  Deferring it lets a nearby terminal
     // close without the expensive last edge (fullmac2 closes early from cut 3).
-    const Json initial_roster = parse_roster(in.roster);
+    Json initial_roster = parse_roster(in.roster);
     std::vector<int> pass1_exclude = in.exclude_cuts;
     if (std::find(pass1_exclude.begin(), pass1_exclude.end(), product_bit) == pass1_exclude.end())
         pass1_exclude.push_back(product_bit);
@@ -878,6 +878,64 @@ CarrySearchOutcome run_carry_search(const CarrySearchInputs& in, const RunContro
         }
         return false;
     };
+
+    // ---- deferred terminal-candidate guarantee --------------------------------
+    // Only reached when the early terminal did not close (an early success
+    // returned above): a nearby already-screened state might still close the
+    // proof without the deferred final edge, so the guarantee must not pre-empt
+    // it (M5 signed BP-AR-BL po63 closes from cut 60; the old discovery-side
+    // retry spent ~20 min on the hard cut-63 MILP before the first carry edge).
+    // When the roster still lacks a *verified* terminal-cut record, re-fit it
+    // once with the adaptive node budget and a wall-clock cap; the deferred
+    // final-edge pass below then screens it.  A missing terminal cut is the only
+    // candidate the edges/tail stage cannot substitute, so this preserves the
+    // radix remediation (radix8_mux-area-high po1 needs cut 29).
+    auto roster_has_terminal_exact = [&]() -> bool {
+        for (const Json& record : initial_roster.at("exact").as_array()) {
+            if (search::json_as_int(record.at("cut")) != product_bit) continue;
+            const Json* evidence = record.find("evidence");
+            if (evidence && evidence->is_string() && evidence->as_string() == "alias")
+                continue;  // an alias is unverified and the reference re-probes it
+            return true;
+        }
+        return false;
+    };
+    if (!final_verified() && !roster_has_terminal_exact()) {
+        const int p = poll(control);
+        if (p == 1) { outcome.cancelled = true; outcome.detail = "cancelled before terminal retry"; return outcome; }
+        if (p == 2) { outcome.timed_out = true; outcome.detail = "deadline before terminal retry"; return outcome; }
+        candidates::TerminalRetryConfig tc;
+        tc.product_bit = product_bit;
+        double cap = static_cast<double>(in.terminal_retry_seconds);
+        if (control.remaining_seconds) cap = std::min(cap, control.remaining_seconds());
+        tc.seconds = cap > 0 ? cap : 0;  // a spent budget disables the wall clock
+        std::optional<candidates::FitRecord> recovered;
+        try {
+            recovered = candidates::recover_terminal_candidate(
+                in.raw_aig, in.frontier / "augmented.aig", in.frontier, tc);
+        } catch (const std::exception& error) {
+            std::cerr << "terminal retry: " << error.what() << '\n';
+        }
+        // Re-check the cancel/deadline after the (possibly long) synchronous fit
+        // before the recovered candidate can influence the search (audit G6).
+        if (const int after = poll(control); after != 0) {
+            abort_code = after;
+            if (after == 1) { outcome.cancelled = true; outcome.detail = "cancelled after terminal retry"; }
+            else { outcome.timed_out = true; outcome.detail = "deadline after terminal retry"; }
+            return outcome;
+        }
+        if (recovered) {
+            std::vector<Json> exact = initial_roster.at("exact").as_array();
+            exact.push_back(recovered->to_json());
+            std::vector<std::pair<std::string, Json>> members;
+            for (const auto& [key2, value] : initial_roster.members())
+                if (key2 != "exact") members.emplace_back(key2, value);
+            members.emplace_back("exact", Json::array(std::move(exact)));
+            initial_roster = Json::object(std::move(members));
+            search::save_json(in.roster, initial_roster);
+        }
+    }
+
     // ---- second pass: un-defer the final bit, then refine ---------------------
     if (!final_verified()) {
         switch (run_edges(initial_roster, true, in.allow_relaxed_window, in.exclude_cuts)) {

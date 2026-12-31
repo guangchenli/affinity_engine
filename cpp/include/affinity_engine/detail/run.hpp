@@ -86,6 +86,15 @@ struct CarrySearchInputs {
     // not abort the run; the deferred final edge is chased instead.  A value <= 0
     // disables the separate budget (the early terminal then shares the run budget).
     int early_terminal_seconds{300};
+    // Wall-clock cap for the deferred terminal-candidate retry (M5 radix §3.1):
+    // after the early terminal fails, the search re-fits the terminal cut once
+    // with the adaptive node budget *and* this wall-clock cap.  A missing
+    // terminal cut otherwise degrades every terminal query to a multi-hundred-
+    // second SAT attempt; the cap keeps the retry from hanging on a hard MILP
+    // (the signed BP-AR-BL po63 cut-63 fit) and the search then falls back to the
+    // highest already-screened state, like the Python reference.  ``<= 0``
+    // disables the separate cap (the retry keeps its node budget only).
+    int terminal_retry_seconds{60};
     bool no_cert{false};
 };
 
