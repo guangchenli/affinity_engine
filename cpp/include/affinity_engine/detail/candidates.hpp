@@ -151,6 +151,33 @@ struct DiscoveryConfig {
                                        const DiscoveryConfig& config,
                                        std::map<std::string, int>& status_by_job);
 
+// ---- terminal-candidate recovery (deferred guarantee) -----------------------
+// A missing terminal cut (``cut == product_bit == width - 1``) is the only
+// candidate the downstream edges/tail cannot substitute with a cheaper interval:
+// without it every terminal query degrades to a multi-hundred-second SAT
+// attempt.  The adaptive/exact fits sometimes drop it under load, so it is worth
+// one bounded retry -- but only *after* a nearby already-screened state has had
+// its chance to close the proof without the final edge (M5 signed BP-AR-BL
+// po63, where the terminal is closed from cut 60 and the retry would otherwise
+// spend >20 min before the first carry edge).  The retry keeps the adaptive fit's
+// deterministic node/seed budget *and* a wall-clock cap; on timeout it recovers
+// nothing and the carry search falls back to the highest already-screened state,
+// exactly like the Python reference.  Returns the exact terminal record, or
+// nullopt when the retry fails or its budget expires.
+struct TerminalRetryConfig {
+    int product_bit{-1};  // terminal cut to fit (== width - 1)
+    Budget budget;        // ``retry_nodes`` supplies the MIP node cap
+    double seconds{60};   // wall-clock cap (fit_sparse_carry --seconds); 0 = unbounded
+    int pool{760};
+    int max_l1{20};
+    int max_coeff{3};
+};
+[[nodiscard]] std::optional<FitRecord> recover_terminal_candidate(
+    const std::filesystem::path& original,
+    const std::filesystem::path& augmented,
+    const std::filesystem::path& frontier,
+    const TerminalRetryConfig& config);
+
 // Read a weighted-frontiers.json ``after`` list: (weight, literal, coefficient).
 [[nodiscard]] std::vector<FrontierTerm> load_frontier_terms(
     const std::filesystem::path& frontier);
